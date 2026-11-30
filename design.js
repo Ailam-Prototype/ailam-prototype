@@ -1,0 +1,55 @@
+(function designWorkspace(){
+ const $=id=>document.getElementById(id);
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const modes={ministry:'Министерство',uo:'Управление образования',school:'Школа',kindergarten:'Дошкольное учреждение',college:'СПО',student:'Ученик / студент',parent:'Родитель'};
+ const defaultPeople={ministry:[{id:'minister',title:'Министр'}],uo:[{id:'education-head',title:'Руководитель УО'}],school:[{id:'school-director',title:'Директор школы'},{id:'school-deputy',title:'Заместитель директора'},{id:'teacher',title:'Учитель'}],kindergarten:[{id:'rainbow-director',title:'Заведующая ДО'}],college:[{id:'economy-director',title:'Директор СПО'}],student:[{id:'student-school',title:'Ученик школы'},{id:'student-college',title:'Студент СПО'}],parent:[{id:'parent',title:'Родитель'}]};
+ let mode='school',actor='school-director',mid='tasks',onlyVersion=false,inspector=false,inspect=false,drawerTab='interface',selected=null,people=[],ctx,frame,ready=false,notice='',requestView='';
+ const view=m=>m?.id==='assessments'?'control-works':m?.id?.startsWith('4ef89')?'':m?.id;
+ const mod=()=>ctx.catalog.modules.find(m=>m.id===mid);
+ const v=()=>ctx.version;
+ const cfg=()=>v().designConfig||(v().designConfig={patches:[],specs:{}});
+ const specs=()=>cfg().specs[mid]||(cfg().specs[mid]={});
+ const profileList=()=>{
+ if(mode==='parent')return defaultPeople.parent;
+ const matches=people.filter(p=>mode==='student'?p.role==='student':p.role!=='student'&&p.role!=='parent'&&(mode==='ministry'?p.type==='Министерство'||p.org==='ministry':mode==='uo'?p.type==='Управление образования'||p.org.startsWith('education'):mode==='school'?['Школа','ОО'].includes(p.type)||['1','2','3'].includes(p.org):mode==='kindergarten'?p.type==='ДО':p.type==='СПО'));
+ return matches.length?matches:defaultPeople[mode];};
+ const modules=()=>ctx.catalog.modules.filter(m=>!m.archived&&(!onlyVersion||Object.hasOwn(v().items,m.id)));
+ function send(kind,data={}){if(ready&&frame?.contentWindow)frame.contentWindow.postMessage({ailam:true,kind,...data},location.origin)}
+ function presentation(){send('presentation',{versionName:v().name.replace(/^Айлам\s*/i,''),scope:onlyVersion?modules().map(view).filter(Boolean):null,patches:cfg().patches});}
+ function warn(s){notice=s;const b=$('designNotice');if(b){b.hidden=!s;b.textContent=s}}
+ function chooseView(){if(!mod())return;const m=mod();selected=null;requestView=view(m);if(mode==='parent'){warn('В Rev26 отдельный интерфейс родителя ещё не реализован.');return}if(!requestView){warn('У модуля «'+m.name+'» пока нет экрана в Rev26.');return}warn('');send('context',{actor,view:requestView});presentation();send('inspect',{enabled:inspect});}
+ function updateSelectors(){const list=profileList();if(!list.some(p=>p.id===actor))actor=list[0].id;$('previewActor').innerHTML=list.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('');$('previewActor').value=actor;const ms=modules();$('previewModule').innerHTML=ms.length?ms.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}${Object.hasOwn(v().items,m.id)?'':' · вне версии'}</option>`).join(''):'<option value="">Нет модулей</option>';if(!ms.some(m=>m.id===mid))mid=ms[0]?.id||'';$('previewModule').value=mid;$('previewMode').value=mode;$('versionScope').checked=onlyVersion;$('previewMode').disabled=false;if(!mid)warn('В выбранной версии пока нет модулей. Добавьте их в разделе «Версии».');}
+ function drawer(){
+ const d=$('designDrawer');if(!d)return;d.hidden=!inspector;if(!inspector)return;const m=mod();if(!m){d.innerHTML='<div class="drawer-head">Модуль не выбран <button id="closeInspector">×</button></div>';$('closeInspector').onclick=()=>toggleInspector(false);return}
+ const i=v().items[mid];let buttons=`<button id="closeInspector" title="Свернуть">×</button>`;
+ const tabs={interface:'Интерфейс',functions:'Функции',data:'Данные',process:'Процессы',roles:'Роли',requirements:'ТЗ'};
+ d.innerHTML=`<div class="drawer-head"><div><strong>${esc(m.name)}</strong><small>${esc(v().name)} · ${esc(profileList().find(p=>p.id===actor)?.title||actor)}</small></div>${buttons}</div><div class="drawer-tabs">${Object.entries(tabs).map(([k,n])=>`<button data-designtab="${k}" class="${drawerTab===k?'active':''}">${n}</button>`).join('')}</div><div class="drawer-body" id="drawerBody"></div><div class="drawer-footer">${i?`<button id="openWorkflow" class="primary">Требования / согласование</button>`:`<button id="addToRelease" class="primary" ${ctx.role!=='owner'?'disabled':''}>Добавить в версию</button>`}</div>`;
+ $('closeInspector').onclick=()=>toggleInspector(false);d.querySelectorAll('[data-designtab]').forEach(b=>b.onclick=()=>{drawerTab=b.dataset.designtab;inspect=drawerTab==='interface'&&inspect;send('inspect',{enabled:inspect});drawer()});
+ if($('addToRelease'))$('addToRelease').onclick=()=>{ctx.add(mid);ctx.save();updateSelectors();drawer();presentation()};
+ if($('openWorkflow'))$('openWorkflow').onclick=()=>ctx.openModule(mid);
+ const db=$('drawerBody'),edit=ctx.role==='owner'&&(!i||['draft','returned'].includes(i.status));
+ if(drawerTab==='interface'){
+ db.innerHTML=`<p class="muted">Нажмите на элемент внутри настоящего Rev26. Изменения хранятся отдельно для версии, профиля и экрана. Это локальные демонстрационные правки, не изменение серверных прав.</p><button id="inspectToggle" ${!edit?'disabled':''} class="${inspect?'primary':''}">${inspect?'Завершить выбор':'Выбрать элемент на экране'}</button>${selected?`<div class="fields"><label>Элемент <small>${esc(selected.tag)} · ${esc(selected.action||'без действия')}</small></label><label>Текст<input id="elementText" value="${esc(selected.text)}" ${!edit?'disabled':''}></label><label><input id="elementHidden" type="checkbox" ${selected.hidden?'checked':''} ${!edit?'disabled':''}> Скрыть в этом профиле</label><label><input id="elementDisabled" type="checkbox" ${selected.disabled?'checked':''} ${!edit?'disabled':''}> Заблокировать действие</label><button class="primary" id="saveElement" ${!edit?'disabled':''}>Применить</button><button id="resetElement" ${!edit?'disabled':''}>Сбросить</button></div>`:'<p class="muted">Элемент пока не выбран.</p>'}<p class="muted">Сложное поведение, новые кнопки и экраны изменяются в исходном коде через ChatGPT и GitHub.</p>`;
+ $('inspectToggle').onclick=()=>{inspect=!inspect;send('inspect',{enabled:inspect});drawer()};
+ if($('saveElement'))$('saveElement').onclick=()=>{if(!selected.locator)return;let p={actor,view:view(m),locator:selected.locator,text:$('elementText').value,hidden:$('elementHidden').checked,disabled:$('elementDisabled').checked};cfg().patches=cfg().patches.filter(x=>!(x.actor===p.actor&&x.view===p.view&&x.locator===p.locator)).concat(p);ctx.log('Изменён элемент интерфейса',mid,p.locator);ctx.save();inspect=false;send('inspect',{enabled:false});presentation();selected={...selected,...p};drawer()};
+ if($('resetElement'))$('resetElement').onclick=()=>{cfg().patches=cfg().patches.filter(x=>!(x.actor===actor&&x.view===view(m)&&x.locator===selected.locator));ctx.save();selected=null;chooseView();drawer()};
+ }else{
+ const hints={functions:'Действия пользователя, кнопки, проверки и ожидаемые результаты.',data:'Поля, типы данных, источники и связи.',process:'Последовательность действий, переходы и статусы.',roles:'Разграничение прав по режимам и ролям.',requirements:'Функциональные требования, ограничения и критерии приёмки.'};
+ const k=drawerTab,roleKey=k==='roles'?k+':'+mode+':'+actor:k;db.innerHTML=`<p class="muted">${hints[k]}</p><textarea id="specText" placeholder="Добавьте описание…" ${!edit?'readonly':''}>${esc(specs()[roleKey]||'')}</textarea><button id="saveSpec" class="primary" ${!edit?'disabled':''}>Сохранить</button>`;$('saveSpec').onclick=()=>{specs()[roleKey]=$('specText').value;ctx.log('Изменено описание: '+tabs[k],mid);ctx.save();drawer()};
+ }}
+ function toggleInspector(enabled){inspector=enabled;if(!enabled){inspect=false;send('inspect',{enabled:false});selected=null}$('inspectorToggle').setAttribute('aria-expanded',String(enabled));$('inspectorToggle').classList.toggle('active',enabled);drawer()}
+ function mount(args){
+ ctx=args;const root=$('content');if(!$('designWorkspace')){
+ root.innerHTML=`<div id="designWorkspace"><div class="preview-strip"><select id="previewModule" aria-label="Модуль"></select><label class="version-scope"><input id="versionScope" type="checkbox"> Только состав версии</label><div class="strip-spacer"></div><button id="inspectorToggle" aria-expanded="false">Свойства модуля</button><button id="fullPreview" title="Скрыть панель управления">⛶</button></div><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=1"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div></div></div>`;
+ ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=()=>{document.body.classList.toggle('preview-full');$('fullPreview').textContent=document.body.classList.contains('preview-full')?'↙':'⛶';};}
+ $('previewMode').onchange=e=>{mode=e.target.value;actor=profileList()[0].id;updateSelectors();chooseView();drawer()};$('previewActor').onchange=e=>{actor=e.target.value;chooseView();drawer()};updateSelectors();chooseView();drawer();$('inspectorToggle').setAttribute('aria-expanded',String(inspector));
+ }
+ window.addEventListener('message',e=>{if(e.origin!==location.origin||!frame||e.source!==frame.contentWindow||!e.data?.ailam||!$('designWorkspace'))return;const d=e.data;
+ if(d.kind==='ready'){people=d.people||[];ready=true;updateSelectors();chooseView();drawer();}
+ if(d.kind==='presentation-ready'){presentation();send('inspect',{enabled:inspect});}
+ if(d.kind==='unavailable')warn(d.reason||'Экран не подготовлен');
+ if(d.kind==='view'){const found=ctx.catalog.modules.find(m=>view(m)===d.view);if(found&&(!onlyVersion||Object.hasOwn(v().items,found.id))&&(!requestView||d.view===requestView||!notice)){if(mid!==found.id){mid=found.id;selected=null;$('previewModule').value=mid;drawer()}requestView='';presentation()}else if(onlyVersion&&found&&!Object.hasOwn(v().items,found.id)){warn('Этот модуль не входит в состав выбранной версии.');}}
+ if(d.kind==='element'&&inspect){const current=cfg().patches.find(p=>p.actor===actor&&p.view===view(mod())&&p.locator===d.locator);selected={...d,...current};drawer()}
+ });
+ window.AilamDesign={mount,modes,leave(){ready=false;frame=null;document.body.classList.remove('preview-full');},snapshot(version,mid){return {patches:(version.designConfig?.patches||[]).filter(p=>p.view===view(ctx?.catalog.modules.find(m=>m.id===mid))),specs:JSON.parse(JSON.stringify(version.designConfig?.specs?.[mid]||{}))}}};
+})();
