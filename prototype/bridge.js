@@ -14,8 +14,8 @@ const permission=(action,view)=>({action,view:view||currentView()});
 const classify=(attr,action,el)=>{
  if(!action)return null;
  const groups={
- 'data-office':{view:'documents',create:'new new-template use-template reply forward',edit:'edit register add-files replace-file read work no-reply prepare answer-received delivery awareness ack apply-ai',sign:'signature',send:'dispatch',approve:'resolution',export:'archive-export archive-sample export-document movement-csv report-csv',delete:'delete remove archive-commit'},
- 'data-citizen':{view:'documents',create:'new-question reply',edit:'edit edit-question applicant link response',agree:'approval',approve:'close-case',return:'back-close',send:'movement'},
+ 'data-office':{view:'documents',create:'new new-template use-template reply forward archive-commit',edit:'edit register add-files replace-file read work no-reply prepare answer-received delivery awareness ack apply-ai',sign:'signature',send:'dispatch',approve:'resolution',export:'archive-export archive-sample export-document movement-csv report-csv',delete:'delete remove'},
+ 'data-citizen':{view:'documents',create:'new-question reply',edit:'edit edit-question applicant link',approve:'close-case'},
  'data-wf':{create:'new-task task-from new-doc reply forward',edit:'edit-doc register set-status set-task-status move-task add-task-stage apply-ai recommend',agree:'request-approval',approve:'approve',return:'reject',delete:'remove-task-stage',send:'dispatch',sign:'signature'},
  'data-ops':{create:'new from-parent from-stage',edit:'deadline',agree:'review',approve:'accept',return:'return'},
  'data-cc':{create:'new-chat new-meeting direct',edit:'edit-meeting save-message pin',send:'reply',delete:'cancel-meeting confirm-cancel',approve:'finish-call'},
@@ -51,7 +51,7 @@ function formRule(f,submitter){
  if(id==='ops-form')return permission('create','worktasks');
  if(['ops-result-form','ops-comment-form'].includes(id))return permission('edit','worktasks');
  if(id==='ops-execution-form')return permission(v==='accept'?'approve':v==='return'?'return':v==='review'?'agree':'edit','tasks');
- if(id==='cc-create-form')return permission('create','conferences');
+ if(id==='cc-create-form')return permission('create',currentView());
  if(id==='cc-message-form')return permission('send','messenger');
  if(['cc-finish-form','cc-summary-form'].includes(id))return permission('edit','conferences');
  if(id==='p-course-form')return permission(d.course?'edit':'create',currentView());
