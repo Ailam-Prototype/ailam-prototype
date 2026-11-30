@@ -1,0 +1,428 @@
+{
+  "project": {
+    "schema": 1,
+    "title": "Айлам · конструктор платформы",
+    "sections": [
+      {
+        "id": "s1",
+        "name": "Управление",
+        "archived": false
+      },
+      {
+        "id": "s9",
+        "name": "Моя учёба",
+        "archived": false
+      },
+      {
+        "id": "communication",
+        "name": "Коммуникация",
+        "archived": false
+      },
+      {
+        "id": "s2",
+        "name": "Отчёты и мониторинг",
+        "archived": false
+      },
+      {
+        "id": "s3",
+        "name": "Образовательный процесс",
+        "archived": false
+      },
+      {
+        "id": "assessments-section",
+        "name": "Контрольные мероприятия",
+        "archived": false
+      },
+      {
+        "id": "s4",
+        "name": "Дополнительное образование",
+        "archived": false
+      },
+      {
+        "id": "s5",
+        "name": "Учебно-методическое планирование",
+        "archived": false
+      },
+      {
+        "id": "s6",
+        "name": "Кадры",
+        "archived": false
+      },
+      {
+        "id": "s7",
+        "name": "Финансы",
+        "archived": false
+      },
+      {
+        "id": "s8",
+        "name": "Администрирование",
+        "archived": false
+      },
+      {
+        "id": "s0",
+        "name": "Экран руководителя",
+        "archived": true
+      }
+    ],
+    "modules": [
+      {
+        "id": "overview",
+        "name": "Дашборд",
+        "sectionId": "",
+        "description": "Ключевые показатели, сигналы мониторинга и быстрые переходы для руководителя.",
+        "archived": false
+      },
+      {
+        "id": "passport",
+        "name": "Цифровой паспорт",
+        "sectionId": "",
+        "description": "Сводные показатели организации: контингент, кадры, материальная база и финансы.",
+        "archived": false
+      },
+      {
+        "id": "documents",
+        "name": "Канцелярия",
+        "sectionId": "",
+        "description": "Подготовка, регистрация, согласование и отправка документов.",
+        "archived": false
+      },
+      {
+        "id": "events",
+        "name": "События",
+        "sectionId": "",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "tasks",
+        "name": "Поручения",
+        "sectionId": "s1",
+        "description": "Постановка поручений, назначение исполнителей, контроль сроков и приёмка результата.",
+        "archived": false
+      },
+      {
+        "id": "worktasks",
+        "name": "Задачи",
+        "sectionId": "s1",
+        "description": "Рабочие задачи сотрудников и отслеживание их выполнения.",
+        "archived": false
+      },
+      {
+        "id": "messenger",
+        "name": "Чаты",
+        "sectionId": "communication",
+        "description": "Переписка между участниками образовательной платформы.",
+        "archived": false
+      },
+      {
+        "id": "conferences",
+        "name": "Конференции",
+        "sectionId": "communication",
+        "description": "Планирование конференций и совещаний, состав участников и итоги.",
+        "archived": false
+      },
+      {
+        "id": "reports",
+        "name": "Отчёты",
+        "sectionId": "s2",
+        "description": "Формирование и просмотр отчётов по данным организаций.",
+        "archived": false
+      },
+      {
+        "id": "monitoring",
+        "name": "Мониторинг",
+        "sectionId": "s2",
+        "description": "Контроль показателей и выявление записей, требующих внимания.",
+        "archived": false
+      },
+      {
+        "id": "learners",
+        "name": "Обучающиеся",
+        "sectionId": "s3",
+        "description": "Учёт обучающихся и их принадлежности к классам и группам.",
+        "archived": false
+      },
+      {
+        "id": "parents",
+        "name": "Родители",
+        "sectionId": "s3",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "classes",
+        "name": "Классы и группы",
+        "sectionId": "s3",
+        "description": "Состав классов и учебных групп организации.",
+        "archived": false
+      },
+      {
+        "id": "lms-schedule",
+        "name": "Расписание",
+        "sectionId": "s3",
+        "description": "Расписание занятий с учётом преподавателей, классов, групп и кабинетов.",
+        "archived": false
+      },
+      {
+        "id": "lms-journal",
+        "name": "Журнал",
+        "sectionId": "s3",
+        "description": "Посещаемость, темы уроков, домашние задания, текущие и итоговые отметки.",
+        "archived": false
+      },
+      {
+        "id": "rooms",
+        "name": "Кабинеты",
+        "sectionId": "s3",
+        "description": "Реестр кабинетов, доступность помещений и использование в расписании.",
+        "archived": false
+      },
+      {
+        "id": "gia",
+        "name": "ГИА",
+        "sectionId": "assessments-section",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "vpr",
+        "name": "ВПР",
+        "sectionId": "assessments-section",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "assessments",
+        "name": "Контрольные работы",
+        "sectionId": "assessments-section",
+        "description": "Планирование контрольных мероприятий и учёт результатов.",
+        "archived": false
+      },
+      {
+        "id": "course-builder",
+        "name": "Конструктор курсов",
+        "sectionId": "s4",
+        "description": "Создание и настройка курсов дополнительного образования: содержание, преподаватель, расписание, материалы и состав группы.",
+        "archived": false
+      },
+      {
+        "id": "catalog",
+        "name": "Каталог курсов",
+        "sectionId": "s4",
+        "description": "Каталог доступных курсов дополнительного образования.",
+        "archived": false
+      },
+      {
+        "id": "courses",
+        "name": "Мои курсы",
+        "sectionId": "s4",
+        "description": "Курсы организации и участие учащихся в дополнительном образовании.",
+        "archived": false
+      },
+      {
+        "id": "materials",
+        "name": "База материалов",
+        "sectionId": "s4",
+        "description": "База учебных материалов для использования в курсах и занятиях.",
+        "archived": false
+      },
+      {
+        "id": "programs",
+        "name": "Рабочие программы",
+        "sectionId": "s5",
+        "description": "Разработка и согласование рабочих программ по предметам и направлениям.",
+        "archived": false
+      },
+      {
+        "id": "plans",
+        "name": "Учебные планы",
+        "sectionId": "s5",
+        "description": "Учебные планы по классам и группам на учебный год.",
+        "archived": false
+      },
+      {
+        "id": "planner",
+        "name": "Конструктор расписания",
+        "sectionId": "s5",
+        "description": "Создание расписания из учебных планов с учётом занятости ресурсов.",
+        "archived": false
+      },
+      {
+        "id": "periods",
+        "name": "Учебные периоды",
+        "sectionId": "s5",
+        "description": "Учебные периоды, календарь и справочники образовательного процесса.",
+        "archived": false
+      },
+      {
+        "id": "directories",
+        "name": "Справочники",
+        "sectionId": "s5",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "employees",
+        "name": "Сотрудники",
+        "sectionId": "s6",
+        "description": "Справочник сотрудников организации и их должностей.",
+        "archived": false
+      },
+      {
+        "id": "positions",
+        "name": "Штатное расписание",
+        "sectionId": "s6",
+        "description": "Плановые и фактические штатные единицы организации.",
+        "archived": false
+      },
+      {
+        "id": "hr-docs",
+        "name": "Кадровые документы",
+        "sectionId": "s6",
+        "description": "Подготовка и хранение кадровых документов.",
+        "archived": false
+      },
+      {
+        "id": "hr-reports",
+        "name": "Кадровые отчёты",
+        "sectionId": "s6",
+        "description": "Отчётность по кадровому составу и нагрузке.",
+        "archived": false
+      },
+      {
+        "id": "fhd",
+        "name": "План ФХД",
+        "sectionId": "s7",
+        "description": "Планирование финансово-хозяйственной деятельности.",
+        "archived": false
+      },
+      {
+        "id": "procurement",
+        "name": "Закупки",
+        "sectionId": "s7",
+        "description": "Учёт закупок, сумм, сроков и стадий исполнения.",
+        "archived": false
+      },
+      {
+        "id": "budget",
+        "name": "Бюджет",
+        "sectionId": "s7",
+        "description": "Плановые и фактические бюджетные показатели.",
+        "archived": false
+      },
+      {
+        "id": "payroll",
+        "name": "ФОТ",
+        "sectionId": "s7",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "assets",
+        "name": "МТБ",
+        "sectionId": "s7",
+        "description": "Материально-техническая база, оборудование и инвентаризация.",
+        "archived": false
+      },
+      {
+        "id": "settings",
+        "name": "Настройка платформы",
+        "sectionId": "s8",
+        "description": "Общие настройки образовательной платформы.",
+        "archived": false
+      },
+      {
+        "id": "integrations",
+        "name": "Интеграции",
+        "sectionId": "s8",
+        "description": "Описание и настройка интеграций платформы.",
+        "archived": false
+      },
+      {
+        "id": "ai-agent",
+        "name": "ИИ-агент",
+        "sectionId": "s8",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "my-schedule",
+        "name": "Моё расписание",
+        "sectionId": "s9",
+        "description": "Личное расписание занятий учащегося.",
+        "archived": false
+      },
+      {
+        "id": "my-performance",
+        "name": "Мои показатели",
+        "sectionId": "s9",
+        "description": "Посещаемость и результаты обучения учащегося.",
+        "archived": false
+      },
+      {
+        "id": "online",
+        "name": "Онлайн-кабинет",
+        "sectionId": "s4",
+        "description": "Онлайн-занятия в рамках дополнительного образования.",
+        "archived": false
+      },
+      {
+        "id": "registry",
+        "name": "Организации",
+        "sectionId": "s0",
+        "description": "Единый реестр организаций и карточка своей организации.",
+        "archived": true
+      },
+      {
+        "id": "course-students",
+        "name": "Ученики",
+        "sectionId": "s4",
+        "description": "Списки учащихся, зачисленных на курсы дополнительного образования.",
+        "archived": true
+      },
+      {
+        "id": "users",
+        "name": "Пользователи и права",
+        "sectionId": "s8",
+        "description": "Учёт пользователей и настройка прав доступа.",
+        "archived": true
+      },
+      {
+        "id": "library",
+        "name": "Библиотека",
+        "sectionId": "",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "nutrition",
+        "name": "Питание",
+        "sectionId": "",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "content-management",
+        "name": "Управление контентом",
+        "sectionId": "",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "4ef89a6d-c098-4bde-9832-5af4988bbe30",
+        "name": "Рейтинги",
+        "sectionId": "",
+        "description": "",
+        "archived": false
+      },
+      {
+        "id": "competitions",
+        "name": "Соревнования и олимпиады",
+        "sectionId": "",
+        "description": "",
+        "archived": false
+      }
+    ]
+  },
+  "version": 86
+}
