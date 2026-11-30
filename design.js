@@ -3,7 +3,7 @@
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const modes={ministry:'Министерство',uo:'Управление образования',school:'Школа',kindergarten:'Дошкольное учреждение',college:'СПО',student:'Ученик / студент',parent:'Родитель'};
  const defaultPeople={ministry:[{id:'minister',title:'Министр'}],uo:[{id:'education-head',title:'Руководитель УО'}],school:[{id:'school-director',title:'Директор школы'},{id:'school-deputy',title:'Заместитель директора'},{id:'teacher',title:'Учитель'}],kindergarten:[{id:'rainbow-director',title:'Заведующая ДО'}],college:[{id:'economy-director',title:'Директор СПО'}],student:[{id:'student-school',title:'Ученик школы'},{id:'student-college',title:'Студент СПО'}],parent:[{id:'parent',title:'Родитель'}]};
- let mode='school',actor='school-director',mid='tasks',onlyVersion=false,inspector=false,inspect=false,drawerTab='interface',selected=null,people=[],ctx,frame,ready=false,notice='',requestView='';
+ let mode='school',actor='school-director',mid='tasks',onlyVersion=true,requestedRole='',inspector=false,inspect=false,drawerTab='interface',selected=null,people=[],ctx,frame,ready=false,notice='',requestView='';
  const view=m=>m?.id==='assessments'?'control-works':m?.id?.startsWith('4ef89')?'':m?.id;
  const mod=()=>ctx.catalog.modules.find(m=>m.id===mid);
  const v=()=>ctx.version;
@@ -13,12 +13,30 @@
  if(mode==='parent')return defaultPeople.parent;
  const matches=people.filter(p=>mode==='student'?p.role==='student':p.role!=='student'&&p.role!=='parent'&&(mode==='ministry'?p.type==='Министерство'||p.org==='ministry':mode==='uo'?p.type==='Управление образования'||p.org.startsWith('education'):mode==='school'?['Школа','ОО'].includes(p.type)||['1','2','3'].includes(p.org):mode==='kindergarten'?p.type==='ДО':p.type==='СПО'));
  return matches.length?matches:defaultPeople[mode];};
- const modules=()=>ctx.catalog.modules.filter(m=>!m.archived&&(!onlyVersion||Object.hasOwn(v().items,m.id)));
+ const currentRole=()=>requestedRole||window.AilamAccess.roleKey(profileList().find(p=>p.id===actor)||actor);
+ const access=m=>window.AilamAccess.evaluate(v(),m,mode,currentRole(),!onlyVersion);
+ const modules=()=>ctx.catalog.modules.filter(m=>!m.archived&&access(m).available);
  function send(kind,data={}){if(ready&&frame?.contentWindow)frame.contentWindow.postMessage({ailam:true,kind,...data},location.origin)}
- function presentation(){send('presentation',{versionName:v().name.replace(/^Айлам\s*/i,''),scope:onlyVersion?modules().map(view).filter(Boolean):null,patches:cfg().patches});}
+ function presentation(){
+ const all=ctx.catalog.modules,knownViews=[...new Set(all.map(view).filter(Boolean))],allowed=modules().map(view).filter(Boolean);
+ const rightsByView=Object.fromEntries(all.filter(m=>view(m)).map(m=>[view(m),access(m).actions]));
+ send('presentation',{actor,mode,role:currentRole(),versionName:v().name.replace(/^Айлам\s*/i,''),scope:allowed,knownViews,rightsByView,patches:cfg().patches||[]});
+ }
  function warn(s){notice=s;const b=$('designNotice');if(b){b.hidden=!s;b.textContent=s;b.parentElement.classList.toggle('is-unavailable',!!s)}}
- function chooseView(){if(!mod())return;const m=mod();selected=null;requestView=view(m);if(mode==='parent'){warn('В Rev26 отдельный интерфейс родителя ещё не реализован.');return}if(!requestView){warn('У модуля «'+m.name+'» пока нет экрана в Rev26.');return}warn('');send('context',{actor,view:requestView});presentation();send('inspect',{enabled:inspect});}
- function updateSelectors(){const list=profileList();if(!list.some(p=>p.id===actor))actor=list[0].id;$('previewActor').innerHTML=list.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('');$('previewActor').value=actor;const ms=modules();$('previewModule').innerHTML=ms.length?ms.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}${Object.hasOwn(v().items,m.id)?'':' · вне версии'}</option>`).join(''):'<option value="">Нет модулей</option>';if(!ms.some(m=>m.id===mid))mid=ms[0]?.id||'';$('previewModule').value=mid;$('previewMode').value=mode;$('versionScope').checked=onlyVersion;$('previewMode').disabled=false;if(!mid)warn('В выбранной версии пока нет модулей. Добавьте их в разделе «Версии».');}
+ function chooseView(){
+ const m=mod();selected=null;requestView='';
+ if(mode==='parent'){warn('В Rev26 отдельный интерфейс родителя ещё не реализован. Права можно настроить в разделе «Версии».');return}
+ if(requestedRole&&!profileList().some(p=>window.AilamAccess.roleKey(p)===requestedRole)){warn('Для роли «'+(window.AilamAccess.roles[mode]?.[requestedRole]||requestedRole)+'» нет демонстрационного профиля в Rev26.');return}
+ if(!m){warn('Нет доступных модулей в выбранной версии и роли. Проверьте раздел «Состав и права».');presentation();return}
+ const a=access(m);if(!a.available){warn(a.reason);presentation();return}
+ requestView=view(m);if(!requestView){warn('У модуля «'+m.name+'» пока нет экрана в Rev26.');return}
+ warn('');presentation();send('context',{actor,view:requestView});send('inspect',{enabled:inspect});
+ }
+ function updateSelectors(){const list=profileList(),matching=requestedRole?list.find(p=>window.AilamAccess.roleKey(p)===requestedRole):null;
+ if(requestedRole&&matching)actor=matching.id;
+ else if(!list.some(p=>p.id===actor))actor=list[0]?.id||'';
+ $('previewActor').innerHTML=list.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')+(requestedRole&&!matching?`<option value="__missing__">${esc(window.AilamAccess.roles[mode]?.[requestedRole]||requestedRole)} · нет профиля</option>`:'');
+ $('previewActor').value=requestedRole&&!matching?'__missing__':actor;const ms=modules();$('previewModule').innerHTML=ms.length?ms.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}${Object.hasOwn(v().items,m.id)?'':' · вне версии'}</option>`).join(''):'<option value="">Нет модулей</option>';if(!ms.some(m=>m.id===mid))mid=ms[0]?.id||'';$('previewModule').value=mid;$('previewMode').value=mode;$('versionScope').checked=onlyVersion;$('previewMode').disabled=false;if(!mid)warn('Нет доступных модулей. Проверьте состав версии и права роли.');}
  function drawer(){
  const d=$('designDrawer');if(!d)return;d.hidden=!inspector;if(!inspector)return;const m=mod();if(!m){d.innerHTML='<div class="drawer-head">Модуль не выбран <button id="closeInspector">×</button></div>';$('closeInspector').onclick=()=>toggleInspector(false);return}
  const i=v().items[mid];let buttons=`<button id="closeInspector" title="Свернуть">×</button>`;
@@ -28,7 +46,9 @@
  if($('addToRelease'))$('addToRelease').onclick=()=>{ctx.add(mid);ctx.save();updateSelectors();drawer();presentation()};
  if($('openWorkflow'))$('openWorkflow').onclick=()=>ctx.openModule(mid);
  const db=$('drawerBody'),edit=ctx.role==='owner'&&(!i||['draft','returned'].includes(i.status));
- if(drawerTab==='interface'){
+ if(drawerTab==='roles'){
+ const a=access(m);db.innerHTML=`<p class="muted">${esc(window.AilamAccess.modes[mode])} / ${esc(window.AilamAccess.roles[mode]?.[currentRole()]||currentRole())}</p><p><strong>${a.available?'Нет явного запрета на модуль':esc(a.reason)}</strong></p><div class="access-detail-grid">${Object.entries(window.AilamAccess.rights).map(([k,n])=>`<label><span>${esc(n)}</span><strong>${a.actions[k]===true?'Да':a.actions[k]===false?'Нет':'Не задано'}</strong></label>`).join('')}</div><p class="muted">Область данных: ${esc(window.AilamAccess.scopes[a.scope]||a.scope)}</p>${a.notes?`<p>${esc(a.notes)}</p>`:''}<p class="muted">Для изменения используйте «Версии → Состав и права». Прежнее текстовое описание, если оно было, сохраняется отдельно.</p>`;const previous=specs()['roles:'+mode+':'+actor];if(previous)db.innerHTML+=`<details><summary>Предыдущее описание роли</summary><p>${esc(previous)}</p></details>`;
+ }else if(drawerTab==='interface'){
  db.innerHTML=`<p class="muted">Нажмите на элемент внутри настоящего Rev26. Изменения хранятся отдельно для версии, профиля и экрана. Это локальные демонстрационные правки, не изменение серверных прав.</p><button id="inspectToggle" ${!edit?'disabled':''} class="${inspect?'primary':''}">${inspect?'Завершить выбор':'Выбрать элемент на экране'}</button>${selected?`<div class="fields"><label>Элемент <small>${esc(selected.tag)} · ${esc(selected.action||'без действия')}</small></label><label>Текст<input id="elementText" value="${esc(selected.text)}" ${!edit?'disabled':''}></label><label><input id="elementHidden" type="checkbox" ${selected.hidden?'checked':''} ${!edit?'disabled':''}> Скрыть в этом профиле</label><label><input id="elementDisabled" type="checkbox" ${selected.disabled?'checked':''} ${!edit?'disabled':''}> Заблокировать действие</label><button class="primary" id="saveElement" ${!edit?'disabled':''}>Применить</button><button id="resetElement" ${!edit?'disabled':''}>Сбросить</button></div>`:'<p class="muted">Элемент пока не выбран.</p>'}<p class="muted">Сложное поведение, новые кнопки и экраны изменяются в исходном коде через ChatGPT и GitHub.</p>`;
  $('inspectToggle').onclick=()=>{inspect=!inspect;send('inspect',{enabled:inspect});drawer()};
  if($('saveElement'))$('saveElement').onclick=()=>{if(!selected.locator)return;let p={actor,view:view(m),locator:selected.locator,text:$('elementText').value,hidden:$('elementHidden').checked,disabled:$('elementDisabled').checked};cfg().patches=cfg().patches.filter(x=>!(x.actor===p.actor&&x.view===p.view&&x.locator===p.locator)).concat(p);ctx.log('Изменён элемент интерфейса',mid,p.locator);ctx.save();inspect=false;send('inspect',{enabled:false});presentation();selected={...selected,...p};drawer()};
@@ -40,17 +60,23 @@
  function toggleInspector(enabled){inspector=enabled;if(!enabled){inspect=false;send('inspect',{enabled:false});selected=null}$('inspectorToggle').setAttribute('aria-expanded',String(enabled));$('inspectorToggle').classList.toggle('active',enabled);drawer()}
  function mount(args){
  ctx=args;const root=$('content');if(!$('designWorkspace')){
- $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=1"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div></div></div>`;
+ $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=4"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div></div></div>`;
  ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}
- $('previewMode').onchange=e=>{mode=e.target.value;actor=profileList()[0].id;if(!onlyVersion){if(mode==='student')mid='my-schedule';else if(['my-schedule','my-performance'].includes(mid))mid='overview'}updateSelectors();chooseView();drawer()};$('previewActor').onchange=e=>{actor=e.target.value;chooseView();drawer()};updateSelectors();chooseView();drawer();$('inspectorToggle').setAttribute('aria-expanded',String(inspector));
+ $('previewMode').onchange=e=>{mode=e.target.value;requestedRole='';actor=profileList()[0]?.id||'';if(!onlyVersion){if(mode==='student')mid='my-schedule';else if(['my-schedule','my-performance'].includes(mid))mid='overview'}updateSelectors();chooseView();drawer()};$('previewActor').onchange=e=>{if(e.target.value==='__missing__')return;requestedRole='';actor=e.target.value;updateSelectors();chooseView();drawer()};updateSelectors();chooseView();drawer();$('inspectorToggle').setAttribute('aria-expanded',String(inspector));
  }
  window.addEventListener('message',e=>{if(e.origin!==location.origin||!frame||e.source!==frame.contentWindow||!e.data?.ailam||!$('designWorkspace'))return;const d=e.data;
  if(d.kind==='ready'){people=d.people||[];ready=true;updateSelectors();chooseView();drawer();}
  if(d.kind==='presentation-ready'){presentation();send('inspect',{enabled:inspect});}
  if(d.kind==='unavailable')warn(d.reason||'Экран не подготовлен');
- if(d.kind==='view'){if(requestView&&d.view!==requestView)return;const found=ctx.catalog.modules.find(m=>view(m)===d.view);if(found&&(!onlyVersion||Object.hasOwn(v().items,found.id))&&(!requestView||d.view===requestView||!notice)){if(mid!==found.id){mid=found.id;selected=null;$('previewModule').value=mid;drawer()}requestView='';presentation()}else if(onlyVersion&&found&&!Object.hasOwn(v().items,found.id)){warn('Этот модуль не входит в состав выбранной версии.');}}
+ if(d.kind==='view'){
+ if(d.actor&&d.actor!==actor)return;
+ if(requestView&&d.view!==requestView)return;
+ const found=ctx.catalog.modules.find(m=>view(m)===d.view);
+ if(found&&access(found).available){if(mid!==found.id){mid=found.id;selected=null;$('previewModule').value=mid;drawer()}requestView='';warn('');presentation()}
+ else if(found){warn(access(found).reason||'Модуль недоступен для этой роли.')}
+ }
  if(d.kind==='element'&&inspect){const current=cfg().patches.find(p=>p.actor===actor&&p.view===view(mod())&&p.locator===d.locator);selected={...d,...current};drawer()}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('preview-full')});
- window.AilamDesign={mount,modes,leave(){ready=false;frame=null;document.body.classList.remove('preview-full');},snapshot(version,mid){return {patches:(version.designConfig?.patches||[]).filter(p=>p.view===view(ctx?.catalog.modules.find(m=>m.id===mid))),specs:JSON.parse(JSON.stringify(version.designConfig?.specs?.[mid]||{}))}}};
+ window.AilamDesign={mount,modes,selectContext(selection){if(Object.hasOwn(modes,selection.mode)){mode=selection.mode;requestedRole=selection.role||'';actor=profileList().find(p=>window.AilamAccess.roleKey(p)===requestedRole)?.id||profileList()[0]?.id||'';}mid=selection.mid||mid;onlyVersion=true;requestView='';selected=null;},leave(){ready=false;frame=null;document.body.classList.remove('preview-full');},snapshot(version,mid){return {patches:(version.designConfig?.patches||[]).filter(p=>p.view===view(ctx?.catalog.modules.find(m=>m.id===mid))),specs:JSON.parse(JSON.stringify(version.designConfig?.specs?.[mid]||{}))}}};
 })();
