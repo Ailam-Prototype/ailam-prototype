@@ -42,8 +42,8 @@ const className=(id,key)=>catName(id,'classes',key);
 const studentName=(id,key)=>catName(id,'students',key);
 const groupName=(id,key)=>catName(id,'groups',key);
 const subjects=(id,ids)=>cat(id).subjects.filter(s=>(ids||[]).includes(s.id)).map(s=>s.name).join(', ');
-function groupAt(id,s,date=A.today()){
- const rows=data(id).memberships.filter(x=>x.studentId===s.id).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
+function groupAt(id,s,date=A.today(),snapshot=data(id)){
+ const rows=snapshot.memberships.filter(x=>x.studentId===s.id).sort((a,b)=>(a.start||'').localeCompare(b.start||''));
  const match=rows.filter(x=>(!x.start||x.start<=date)&&(!x.end||x.end>=date)).at(-1);
  if(match)return match.groupId;
  if(rows.some(x=>!x.start||x.start<=date))return '';
@@ -176,7 +176,7 @@ function staffBody(tab){
 }
 function staffOpen(key){
  const tab=context.pu.tab,id=context.id,x=staffRows(id,tab).find(r=>r.id===key);if(!x)return;
- modal(x.name,fieldRows([{label:tab==='teachers'?'Предметы':'Должность',value:x.title},...(tab==='teachers'?[{label:'Нагрузка, ч/нед.',value:x.hours}]:x.description?[{label:'Обязанности',value:x.description}]:[])])+`<div class="pp-inline-actions">${allowed('edit')?button('staff-form','Редактировать',key):''}${allowed('delete')&&data(id).appointments.some(a=>a.id===key)?button('staff-remove','Удалить назначение',key):''}</div>`)
+ modal(x.name,fieldRows([{label:tab==='teachers'?'Предметы':'Должность',value:x.title},...(tab==='teachers'?[{label:'Нагрузка, ч/нед.',value:x.hours}]:x.description?[{label:'Обязанности',value:x.description}]:[])])+`<div class="pp-inline-actions">${allowed('edit')?button('staff-form','Редактировать',key):''}${tab!=='teachers'&&allowed('delete')&&data(id).appointments.some(a=>a.id===key)?button('staff-remove','Удалить назначение',key):''}</div>`)
 }
 function staffForm(key=''){
  const tab=context.pu.tab,id=context.id,edit=!!key,action=edit?'edit':'create';if(!allowed(action))return;
@@ -282,6 +282,15 @@ function membersBody(){
  const id=context.id,rows=membershipRows(id).filter(m=>selectedSource(m.source)).map(m=>({id:m.id,cells:[groupName(id,m.groupId)+' · '+className(id,by(cat(id).groups,m.groupId)?.classId),studentName(id,m.studentId),fullDate(m.start),fullDate(m.end)],edit:'member-form',remove:m.source==='ailam'?'member-delete':''})).filter(r=>searchMatch(...r.cells));
  return search('Поиск','',allowed('create')?button('member-form','＋ Добавить','','',true):'')+table('members',['Подгруппа','Ученик','Начало','Окончание'],rows,true)
 }
+function preservePastRoster(id,old,next,studentIds){
+ if(typeof A.lessons!=='function')return;
+ const year=A.yearNow(),years=new Set([year]);
+ for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith('ailam.school-lessons.v1.'+id+'.')){const y=Number(k.split('.').at(-1));if(Number.isInteger(y))years.add(y)}}
+ for(const y of years)for(const l of A.lessons(id,y)){
+ if(!l.groupId||!A.past(l))continue;
+ for(const sid of studentIds){const st=by(cat(id).students,sid);if(st?.classId===l.classId&&(groupAt(id,st,l.date,old)===l.groupId)!==(groupAt(id,st,l.date,next)===l.groupId))throw Error('Нельзя изменить состав уже проведённого занятия. Укажите будущий период или дату после проведённых уроков.')}
+ }
+}
 function memberForm(key=''){
  const id=context.id,m=key?membershipRows(id).find(x=>x.id===key):null,action=key?'edit':'create';if(!allowed(action)||key&&!m)return;
  const groups=cat(id).groups.map(g=>({...g,name:className(id,g.classId)+' · '+g.name}));
@@ -291,7 +300,7 @@ function memberForm(key=''){
  if(!g||!s||g.classId!==s.classId)throw Error('Ученик должен относиться к классу выбранной подгруппы.');
  if(start)A.date(start);if(end)A.date(end);if(start&&end&&end<start)throw Error('Окончание не может быть раньше начала.');
  if(d.memberships.some(x=>x.id!==key&&x.studentId===studentId&&(!end||!x.start||x.start<=end)&&(!x.end||!start||x.end>=start)))throw Error('У ученика уже есть подгруппа в указанный период.');
- d.memberships=d.memberships.filter(x=>x.id!==key);d.memberships.push({id:m?.source==='ailam'?m.id:uid(),groupId,studentId,start,end,passportManual:true})
+ if(s.passportCreatedOn&&(!start||start<s.passportCreatedOn))throw Error('Начало участия не может быть раньше даты добавления ученика.');d.memberships=d.memberships.filter(x=>x.id!==key);d.memberships.push({id:m?.source==='ailam'?m.id:uid(),groupId,studentId,start,end,passportManual:true});preservePastRoster(id,data(id),d,[...new Set([studentId,m?.studentId].filter(Boolean))])
  },action)
 }
 function shiftsBody(){
@@ -322,7 +331,7 @@ function studentForm(key=''){
  if(!name||!by(cat(id).classes,classId))throw Error('Укажите ФИО и класс.');
  if(birthDate){A.date(birthDate);if(birthDate>A.today())throw Error('Дата рождения не может быть в будущем.')}
  if(s&&classId!==s.classId)throw Error('Перевод существующего ученика требует оформления движения обучающегося.');
- const row={...(s||{id:id+'-student-pp-'+uid(),groupId:'',parentStatus:'Нет контакта',demo:true}),name,birthDate,classId,className:className(id,classId)};
+ const row={...(s||{id:id+'-student-pp-'+uid(),groupId:'',parentStatus:'Нет контакта',demo:true,passportCreatedOn:A.today()}),name,birthDate,classId,className:className(id,classId)};
  row.groupId=s?.passportBaseGroup??s?.groupId??'';delete row.passportBaseGroup;writeCatalog(id,d,'students',row)
  },action)
 }
@@ -414,7 +423,7 @@ function render(id,hooks){
  else if(primary==='students')body=({students:studentsBody,representatives:representativesBody,studentdocs:documentBody}[tab]||studentsBody)();
  else if(primary==='assets')body=hooks.assets();
  }catch(e){body=`<p class="pp-error" role="alert">${esc(e.message)}</p>`}
- const html=`<section class="mg-root mg-passport pp-root"><header class="mg-heading"><div><h1>Цифровой паспорт</h1></div><div class="mg-actions">${id!==P.actor().org?button('own-passport','Свой паспорт',P.actor().org):''}${hooks.sourceFilter()}</div></header>${tabs(visibleCategories,primary,'primary-tab','pp-primary-tabs')}${Object.keys(sub).length?tabs(org(id).type||primary!=='staff'?sub:Object.fromEntries(Object.entries(sub).filter(([k])=>k!=='teachers')),tab,'secondary-tab','pp-secondary-tabs'):''}${body}</section>`;
+ const html=`<section class="mg-root mg-passport pp-root"><header class="mg-heading"><div><h1>Цифровой паспорт</h1></div><div class="mg-actions">${id!==P.actor().org?button('own-passport','Свой паспорт',P.actor().org):''}${accessView('users')&&P.canAdmin?.()?button('accounts','Учётные записи'):''}${hooks.sourceFilter()}</div></header>${tabs(visibleCategories,primary,'primary-tab','pp-primary-tabs')}${Object.keys(sub).length?tabs(org(id).type||primary!=='staff'?sub:Object.fromEntries(Object.entries(sub).filter(([k])=>k!=='teachers')),tab,'secondary-tab','pp-secondary-tabs'):''}${body}</section>`;
  if(primary==='structure'&&treeFocus!==id){treeFocus=id;requestAnimationFrame(fit)}else if(primary!=='structure')treeFocus='';
  return html
 }
@@ -441,6 +450,7 @@ document.addEventListener('click',e=>{
  if(k==='primary-tab'){p.tab=initialTab(v);p.query='';p.highlight='';p.pp=null;close();repaint();return}
  if(k==='secondary-tab'){p.tab=v;p.query='';p.highlight='';u.page={};if(v!=='students')u.classId='';close();repaint();return}
  if(k==='own-passport'){close();window.AilamPortalUI.organization(v);return}
+ if(k==='accounts'){if(accessView('users')&&P.canAdmin?.())window.AilamPortalUI.navigate('users');return}
  if(k==='info-edit')editInfo(v);
  else if(k==='founder-form')recordForm('founders',v);
  else if(k==='representative-form')recordForm('representatives',v);
@@ -460,7 +470,7 @@ document.addEventListener('click',e=>{
  else if(k==='group-form')groupForm(v);
  else if(k==='group-delete')groupDelete(v);
  else if(k==='member-form')memberForm(v);
- else if(k==='member-delete'){if(allowed('delete')&&confirm('Удалить запись о составе подгруппы?')){const d=clone(data(id));d.memberships=d.memberships.filter(x=>x.id!==v);persist(id,d);repaint()}}
+ else if(k==='member-delete'){if(allowed('delete')&&confirm('Удалить запись о составе подгруппы?')){const d=clone(data(id)),m=by(d.memberships,v);if(!m)return;d.memberships=d.memberships.filter(x=>x.id!==v);preservePastRoster(id,data(id),d,[m.studentId]);persist(id,d);repaint()}}
  else if(k==='shift-form')shiftForm(v);
  else if(k==='student-open')studentOpen(v);
  else if(k==='student-form')studentForm(v);
