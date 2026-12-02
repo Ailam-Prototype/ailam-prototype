@@ -59,7 +59,7 @@ function queuePublication(){
 }
 async function copyPublishedLink(){
  const link=Pub.url(location.href);
- modal(`<h2>Общая ссылка на Айлам</h2><p class="muted">Всегда открывает последнюю опубликованную конфигурацию.</p><div class="fields"><input id="publicationLink" readonly aria-label="Общая ссылка"></div><p id="publicationCopyStatus" class="muted" role="status"></p><div class="toolbar"><button type="button" class="primary" id="copyPublicationLink">Скопировать</button><button type="button" id="closePublicationLink">Закрыть</button></div>`);
+ modal(`<h2>Общая ссылка на Айлам</h2><p class="muted">Открывает зафиксированную версию 1.3.</p><div class="fields"><input id="publicationLink" readonly aria-label="Общая ссылка"></div><p id="publicationCopyStatus" class="muted" role="status"></p><div class="toolbar"><button type="button" class="primary" id="copyPublicationLink">Скопировать</button><button type="button" id="closePublicationLink">Закрыть</button></div>`);
  const input=$('publicationLink');input.value=link;input.focus();input.select();
  $('copyPublicationLink').onclick=async()=>{try{await navigator.clipboard.writeText(link);$('publicationCopyStatus').textContent='Ссылка скопирована.'}catch{input.focus();input.select();$('publicationCopyStatus').textContent='Нажмите Ctrl+C.'}};
  $('closePublicationLink').onclick=()=>$('modal').close();
@@ -104,8 +104,8 @@ function applyPublished(doc,initial){
  $('role').value='viewer';$('role').disabled=true;
  $('returnLocalVersions').hidden=false;$('returnLocalVersions').textContent='Открыть мой редактор';
  $('import').closest('label').hidden=true;$('import').disabled=true;
- $('shareContextNotice').textContent='Общая опубликованная версия. Настройки доступны для просмотра.';$('shareContextNotice').hidden=false;
- $('publishVersion').hidden=true;$('stopAutoPublish').hidden=true;$('refreshPublished').hidden=false;
+ $('shareContextNotice').textContent='Статическая демонстрация Айлам 1.3. Настройки доступны для просмотра.';$('shareContextNotice').hidden=false;
+ $('publishVersion').hidden=true;$('stopAutoPublish').hidden=true;$('refreshPublished').hidden=true;
  if(initial){tab='design';window.AilamDesign.restoreSharedContext(s.preview)}
  publicationStatus={kind:'saved',message:'Опубликовано: '+new Date(doc.updatedAt).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
  $('workspaceHeader').hidden=false;render();updatePublicationStatus()
@@ -114,7 +114,8 @@ async function loadPublished(initial=false){
  if(publishedBusy)return;
  publishedBusy=true;
  try{
- const r=await Pub.read();
+ const response=await fetch('published-version.json',{cache:'no-store'});if(!response.ok)throw Error('Не удалось загрузить статическую версию.');
+ const publishedDocument=Pub.validate(await response.json()),r={document:publishedDocument,sha:JSON.stringify(publishedDocument)};
  if(!r.document.published){if(initial)publishedError('Версия ещё не опубликована владельцем.');else{publicationStatus={kind:'error',message:'Общая версия снята с публикации'};updatePublicationStatus()}return}
  if(initial||r.sha!==publishedSha){
  // Do not replace the UI under an open modal. The next check applies the update.
@@ -124,7 +125,7 @@ async function loadPublished(initial=false){
  }catch(e){if(initial)publishedError(e.message);else{publicationStatus={kind:'error',message:'Не удалось обновить общую версию'};updatePublicationStatus()}}
  finally{publishedBusy=false}
 }
-$('publishVersion').onclick=publishCurrentVersion;
+$('publishVersion').hidden=true;$('publishVersion').onclick=()=>{};
 $('shareVersion').onclick=copyPublishedLink;
 $('refreshPublished').onclick=()=>loadPublished(false);
 $('stopAutoPublish').onclick=()=>{try{publisher.disconnect()}catch(e){alert(e.message)}};
@@ -133,11 +134,12 @@ window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#share=')
 
 $('newVersion').onclick=newVersion;$('role').onchange=e=>{if(publishedView){$('role').value='viewer';return}role=e.target.value;render()};document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||!state)return;let d=b.dataset;if(d.versionPane){versionPane=d.versionPane;render();return}if(d.tab){tab=d.tab;query='';filter='all';render()}if(d.version)selectVersion(d.version);if(d.action==='new-version')newVersion();if(d.module)openModule(d.module);if(d.add&&role==='owner'){add(d.add);save();render()}if(d.action==='add'){tab='catalog';query='';render()}if(d.action==='settings'){let v=version();modal(`<h2>Настройки версии</h2><div class="fields"><label>Название<input id="vn" value="${esc(v.name)}" ${role==='owner'?'':'readonly'}></label><label>Описание<textarea id="vd" ${role==='owner'?'':'readonly'}>${esc(v.description)}</textarea></label></div>${role==='owner'?'<button id="vs" class="primary">Сохранить</button>':''}`);if($('vs'))$('vs').onclick=()=>act(()=>{v.name=$('vn').value.trim()||v.name;v.description=$('vd').value;log('Изменены настройки')})}});document.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;render();$('search').focus();$('search').setSelectionRange(query.length,query.length)}});document.addEventListener('change',e=>{if(e.target.id==='filter'){filter=e.target.value;render()}});$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='ailam-product-state.json';a.click();URL.revokeObjectURL(a.href)};$('import').onchange=async e=>{if(sharedSnapshot){e.target.value='';return}try{let s=JSON.parse(await e.target.files[0].text());if(!Array.isArray(s.versions)||!s.versions.length||!Array.isArray(s.history)||s.versions.some(v=>!v.id||!v.items||typeof v.items!=='object'||Object.values(v.items).some(i=>!i||!Object.hasOwn(labels,i.status)||!Array.isArray(i.comments)||!Number.isInteger(i.rev))))throw Error();if(confirm('Заменить локальное состояние импортом?')){state=s;vid=s.versions.some(v=>v.id===s.activeVersionId)?s.activeVersionId:s.versions[0].id;save();render()}}catch{alert('Некорректный файл состояния')}e.target.value=''};
 
+function hasLocalVersions(){try{return !!JSON.parse(localStorage.getItem('ailam-product-v1'))?.versions?.length}catch{return false}}
 fetch('catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(async d=>{
  catalog=d.project;
- if(Pub.isPublished(location.href)){
+ if(Pub.isPublished(location.href)||(!new URL(location.href).searchParams.has('edit')&&!location.hash&&!hasLocalVersions())){
   publishedView=true;await loadPublished(true);
-  if(state){publishedTimer=setInterval(()=>{if(!document.hidden)loadPublished(false)},120000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadPublished(false)})}
+  // Static release: load the same committed configuration for every visitor.
   return
  }
  try{sharedSnapshot=window.AilamShare.readHash(location.hash)}catch(e){alert('Не удалось открыть старую ссылку на версию. '+e.message)}
