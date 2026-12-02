@@ -12,7 +12,7 @@ const METRICS={
 };
 const CHOICES={school:['average','attendance','quality','pass'],class:['average','attendance','activity'],student:['average','attendance','activity'],teacher:['activity']};
 const periodNames={'7':'Последние 7 дней','30':'Последние 30 дней',year:'Учебный год',custom:'Произвольный период'};
-const ui={actor:'',dimension:'school',metric:'average',period:'30',start:'',end:'',org:'',classId:'',subject:'',query:'',page:1};
+const ui={actor:'',dimension:'school',metric:'average',period:'30',start:'',end:'',org:'',classId:'',subject:'',query:'',page:1,sortKey:'metric',sortDir:'desc'};
 let cache=null;
 const number=new Intl.NumberFormat('ru-RU');
 const n=x=>number.format(x);
@@ -93,18 +93,32 @@ const descriptions={
  student:'Сравнение учеников по текущим оценкам, посещаемости и активности на уроках.',
  teacher:'Сравнение учителей по числу оценок за работу на уроке на 100 ученико-уроков. Это показатель интенсивности оценивания, не оценка качества работы учителя.'
 };
+function sortRows(rows,key,dir,metric){
+ const field=key==='metric'?metric:key;
+ const get=r=>key==='rank'?r.place:r[field];
+ return [...rows].sort((a,b)=>{
+ const av=get(a),bv=get(b),am=av==null||av==='',bm=bv==null||bv==='';
+ if(am||bm)return am&&bm?String(a.name).localeCompare(String(b.name),'ru'):am?1:-1;
+ const cmp=typeof av==='number'&&typeof bv==='number'?(field===metric?rounded(av,metric)-rounded(bv,metric):av-bv):String(av).localeCompare(String(bv),'ru',{numeric:true,sensitivity:'base'});
+ return cmp*(dir==='asc'?1:-1)||String(a.name).localeCompare(String(b.name),'ru')||String(a.id).localeCompare(String(b.id));
+ });
+}
+function sortHeader(key,title,cls=''){
+ const active=ui.sortKey===key,dir=active?ui.sortDir:'none';
+ const next=active?(dir==='asc'?'по убыванию':'по возрастанию'):(key==='name'||key==='rank'?'по возрастанию':'по убыванию');
+ return '<th class="'+cls+'" aria-sort="'+(dir==='asc'?'ascending':dir==='desc'?'descending':'none')+'"><button type="button" class="rt-sort" data-rating-action="sort" data-rating-value="'+esc(key)+'" title="Сортировать '+esc(title)+' '+next+'"><span>'+esc(title)+'</span><span class="rt-sort-arrow" aria-hidden="true">'+(dir==='asc'?'↑':dir==='desc'?'↓':'↕')+'</span></button></th>';
+}
 function renderTable(rows,metric,dimension){
  const name={school:'Школа',class:'Класс',student:'Ученик',teacher:'Учитель'}[dimension];
  const pageSize=25,pages=Math.max(1,Math.ceil(rows.length/pageSize));ui.page=Math.max(1,Math.min(ui.page,pages));
  const from=(ui.page-1)*pageSize,shown=rows.slice(from,from+pageSize);
  const context=dimension==='school'?r=>D.orgs[r.org]?.municipality||'':dimension==='student'?r=>orgName(r.org)+' · '+r.className:dimension==='teacher'?r=>orgName(r.org)+(r.subjectNames?' · '+r.subjectNames:''):r=>orgName(r.org);
- const supporting=metric==='attendance'?['Присутствия','Отмечено']:metric==='activity'?['Оценок на уроках','Ученико-уроков']:metric==='quality'?['Оценок 4–5','Всего оценок']:metric==='pass'?['Оценок 3–5','Всего оценок']:['Сумма оценок','Всего оценок'];
- const evidence=r=>metric==='attendance'?[r.present,r.known]:metric==='activity'?[r.inClassMarks,r.learnerLessons]:metric==='quality'?[r.good,r.marks]:metric==='pass'?[r.passed,r.marks]:[r.sum,r.marks];
- return `<div class="rt-tablewrap"><table class="p-table rt-table"><thead><tr><th class="rt-place">Место</th><th>${name}</th><th class="rt-num rt-active-metric">${esc(METRICS[metric].name)} ↓</th>${supporting.map(h=>`<th class="rt-num">${esc(h)}</th>`).join('')}<th class="rt-num">Уроков</th>${dimension!=='student'?'<th class="rt-num">Учеников</th>':''}<th class="rt-num" title="Доля ученико-уроков, включённых в расчёт посещаемости (без неизвестных и освобождённых)">Учтено посещений</th></tr></thead><tbody>${shown.map(r=>`<tr><td class="rt-place"><span class="rt-rank ${r.place===1?'rt-first':''}">${r.place??'—'}</span></td><td><strong class="rt-name">${esc(r.name)}</strong><small>${esc(context(r))}</small></td><td class="rt-num rt-value">${format(r[metric],metric)}</td>${evidence(r).map(v=>`<td class="rt-num">${n(v)}</td>`).join('')}<td class="rt-num">${n(r.lessons)}</td>${dimension!=='student'?`<td class="rt-num">${n(r.learners)}</td>`:''}<td class="rt-num">${format(r.coverage,'attendance')}</td></tr>`).join('')||`<tr><td colspan="${dimension==='student'?7:8}"><div class="rt-empty">Нет записей по выбранным условиям.</div></td></tr>`}</tbody></table></div><footer class="rt-footer"><span>${rows.length?'Записи '+(from+1)+'–'+Math.min(from+pageSize,rows.length)+' из '+rows.length:'Нет совпадений'}</span><div>${button('page','←',''+(ui.page-1),ui.page===1?'disabled':'')}<span>${ui.page} / ${pages}</span>${button('page','→',''+(ui.page+1),ui.page===pages?'disabled':'')}</div></footer>`;
+ const supporting=metric==='attendance'?[['present','Присутствия'],['known','Отмечено']]:metric==='activity'?[['inClassMarks','Оценок на уроках'],['learnerLessons','Ученико-уроков']]:metric==='quality'?[['good','Оценок 4–5'],['marks','Всего оценок']]:metric==='pass'?[['passed','Оценок 3–5'],['marks','Всего оценок']]:[['sum','Сумма оценок'],['marks','Всего оценок']];
+ return '<div class="rt-tablewrap"><table class="p-table rt-table"><thead><tr>'+sortHeader('rank','Место','rt-place')+sortHeader('name',name)+sortHeader('metric',METRICS[metric].name,'rt-num rt-active-metric')+supporting.map(([k,h])=>sortHeader(k,h,'rt-num')).join('')+sortHeader('lessons','Уроков','rt-num')+(dimension!=='student'?sortHeader('learners','Учеников','rt-num'):'')+sortHeader('coverage','Учтено посещений','rt-num')+'</tr></thead><tbody>'+shown.map(r=>'<tr><td class="rt-place"><span class="rt-rank '+(r.place===1?'rt-first':'')+'">'+(r.place??'—')+'</span></td><td><strong class="rt-name">'+esc(r.name)+'</strong><small>'+esc(context(r))+'</small></td><td class="rt-num rt-value">'+format(r[metric],metric)+'</td>'+supporting.map(([k])=>'<td class="rt-num">'+n(r[k])+'</td>').join('')+'<td class="rt-num">'+n(r.lessons)+'</td>'+(dimension!=='student'?'<td class="rt-num">'+n(r.learners)+'</td>':'')+'<td class="rt-num">'+format(r.coverage,'attendance')+'</td></tr>').join('')+(shown.length?'':'<tr><td colspan="'+(dimension==='student'?7:8)+'"><div class="rt-empty">Нет записей по выбранным условиям.</div></td></tr>')+'</tbody></table></div><footer class="rt-footer"><span>'+(rows.length?'Записи '+(from+1)+'–'+Math.min(from+pageSize,rows.length)+' из '+rows.length:'Нет совпадений')+'</span><div>'+button('page','←',''+(ui.page-1),ui.page===1?'disabled':'')+'<span>'+ui.page+' / '+pages+'</span>'+button('page','→',''+(ui.page+1),ui.page===pages?'disabled':'')+'</div></footer>';
 }
 function render(){
  if(!P.actor()||P.student()||!P.allowed('rankings')||window.AilamPreviewPermissions?.allowed('rankings','view')===false)return '<div class="p-empty">Модуль недоступен для текущего профиля.</div>';
- if(ui.actor!==P.actor().id){Object.assign(ui,{actor:P.actor().id,dimension:'school',metric:'average',period:'30',start:'',end:'',org:'',classId:'',subject:'',query:'',page:1});cache=null}
+ if(ui.actor!==P.actor().id){Object.assign(ui,{actor:P.actor().id,dimension:'school',metric:'average',period:'30',start:'',end:'',org:'',classId:'',subject:'',query:'',page:1,sortKey:'metric',sortDir:'desc'});cache=null}
  const orgs=availableOrgs();
  if(!orgs.length)return '<section class="rt-root"><h1>Рейтинги</h1><div class="rt-empty">Школьные рейтинги не применяются к этому типу организации. В базовой редакции используются данные общеобразовательных организаций.</div></section>';
  if(ui.org&&!orgs.some(o=>o.id===ui.org)){ui.org='';ui.classId=''}
@@ -118,7 +132,7 @@ function render(){
  let dates=null,error='';try{dates=range(ui.period,ui.start,ui.end)}catch(e){error=e.message}
  const data=dates?getData(selected,dates,ui.subject,ui.classId):{school:[],class:[],student:[],teacher:[],errors:[]};
  const all=rank(data[ui.dimension],ui.metric),q=ui.query.toLocaleLowerCase('ru').trim();
- const list=all.filter(r=>!q||[r.name,r.className,r.subjectNames,orgName(r.org)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q));
+ const list=sortRows(all.filter(r=>!q||[r.name,r.className,r.subjectNames,orgName(r.org)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)),ui.sortKey,ui.sortDir,ui.metric);
  const measured=all.filter(r=>r.place!=null).length,leader=all.find(r=>r.place===1);
  return `<section class="rt-root"><div class="rt-heading"><div><h1>Рейтинги</h1><p>${esc(D.orgs[P.actor().org]?.name||'')} · Данные журнала · Демо</p></div>${button('refresh','Обновить')}</div>
  <div class="rt-tabs" role="group" aria-label="Категории рейтинга">${Object.entries(TYPES).map(([k,t])=>button('dimension',t,k,`aria-pressed="${ui.dimension===k}"`)).join('')}</div>
@@ -133,8 +147,9 @@ function repaint(){if(window.AilamEntry?.isActive()&&state.view==='rankings')win
 document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-rating-action]');if(!b||b.disabled||window.AilamPreviewPermissions?.allowed('rankings','view')===false)return;
  const k=b.dataset.ratingAction,v=b.dataset.ratingValue;
- if(k==='dimension'&&Object.hasOwn(TYPES,v)){ui.dimension=v;if(!CHOICES[v].includes(ui.metric))ui.metric=CHOICES[v][0];if(v==='school')ui.classId='';ui.page=1}
- else if(k==='metric'&&CHOICES[ui.dimension].includes(v)){ui.metric=v;ui.page=1}
+ if(k==='dimension'&&Object.hasOwn(TYPES,v)){ui.dimension=v;if(!CHOICES[v].includes(ui.metric))ui.metric=CHOICES[v][0];if(v==='school')ui.classId='';ui.sortKey='metric';ui.sortDir='desc';ui.page=1}
+ else if(k==='metric'&&CHOICES[ui.dimension].includes(v)){ui.metric=v;ui.sortKey='metric';ui.sortDir='desc';ui.page=1}
+ else if(k==='sort'&&['rank','name','metric','present','known','inClassMarks','learnerLessons','good','marks','passed','sum','lessons','learners','coverage'].includes(v)){ui.sortDir=ui.sortKey===v?(ui.sortDir==='asc'?'desc':'asc'):['name','rank'].includes(v)?'asc':'desc';ui.sortKey=v;ui.page=1}
  else if(k==='page'){ui.page=Math.max(1,Number(v)||1)}
  else if(k==='refresh'){cache=null;ui.page=1}
  else return;
@@ -147,5 +162,5 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{if(e.target.id!=='rt-query')return;ui.query=e.target.value;ui.page=1;const pos=e.target.selectionStart;repaint();const f=document.getElementById('rt-query');f?.focus();try{f?.setSelectionRange(pos,pos)}catch{}});
 window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.ailam&&e.data.kind==='presentation'&&window.AilamEntry?.isActive()&&state.view==='rankings'){const p=e.data.rightsByView?.rankings?.view;if(p===false)repaint()}});
-window.AilamRankings={render,aggregate,rank,grades,range,availableOrgs,METRICS,CHOICES};
+window.AilamRankings={render,aggregate,rank,grades,range,sortRows,availableOrgs,METRICS,CHOICES};
 })();
