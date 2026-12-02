@@ -235,7 +235,7 @@ function dashboard(){
  if(allowed('worktasks')){addStat('Задачи в работе',w.tasks.filter(activeTest).length,'tasks');if(show('tasks'))cards.push(listPanel('tasks','Задачи',w.tasks,workOpts,'worktasks'))}
  if(allowed('events')){const a=eventRows(ids);addStat('Предстоящие события',a.filter(r=>r.upcoming).length,'events');if(show('events')){cards.push(listPanel('events','События',a,[['upcoming','Предстоящие',r=>r.upcoming],['low','Оценка < 3',r=>r.low],['all','Все',allTest]],'events'));cards.push(eventAudiencePanel(a))}}
  if(allowed('rankings')&&show('rankings'))cards.push(rankingPanel(ids));
- return `<section class="mg-root mg-dashboard"><header class="mg-heading"><div><h1>Дашборд</h1><p>${esc(window.AilamPortalUI?.ui?.scope?D.orgs[currentOrg()]?.name:p.org==='ministry'||D.orgs[p.org]?.level==='Управление образования'?'Доступная сеть · '+orgName(p.org):D.orgs[p.org]?.name)} · ${esc(dateText(today()))}</p></div>${button('refresh','Обновить')}</header>
+ return `<section class="mg-root mg-dashboard">
  <nav class="mg-tabs">${available.map(([k,n])=>button('dash-section',n,k,`aria-pressed="${du.section===k}"`)).join('')}</nav>
  ${stats.length?`<div class="mg-kpis">${stats.map(([n,v,k])=>`<button type="button" data-mg="dash-section" data-mg-value="${k}"><span>${esc(n)}</span><strong>${num(v)}</strong></button>`).join('')}</div>`:''}
  <div class="mg-dashboard-grid ${du.section==='all'?'':'mg-single'}">${cards.join('')||'<p class="mg-empty">В выбранной версии и роли нет доступных источников для этого представления.</p>'}</div>
