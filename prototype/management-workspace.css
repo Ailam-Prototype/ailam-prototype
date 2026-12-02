@@ -85,3 +85,6 @@
 .mg-dialog::backdrop{background:#25324455}.mg-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e1e5eb;padding:15px 18px}.mg-dialog>header h2{font-size:17px;margin:0;line-height:1.3}.mg-dialog>header>button{background:none;border:0;font-size:23px;cursor:pointer;color:#7a8797}.mg-dialog-body{padding:12px 18px 18px}.mg-dialog .mg-fields{padding:0}
 @media(max-width:1050px){.mg-rank-blocks{grid-template-columns:1fr}.mg-source-legend{order:3;flex-basis:100%}}
 @media(max-width:800px){.mg-dashboard-grid{grid-template-columns:1fr}.mg-heading{flex-wrap:wrap}.mg-fields{grid-template-columns:1fr}.mg-kpis>button{flex-basis:140px}.mg-rank-pair{grid-template-columns:1fr}.mg-rank-pair>div+div{border-left:0;border-top:1px solid #e8ebef}}
+
+/* Source names are shown only in the Source menu; field and cell colors are retained. */
+.mg-passport .mg-toolbar>.mg-btn[data-mg="pass-missing"]{margin-left:auto}
