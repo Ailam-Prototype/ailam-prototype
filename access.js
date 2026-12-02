@@ -16,7 +16,7 @@ const rights={view:'Просмотр',create:'Создание',edit:'Редак
 const primary=['view','create','edit','agree','approve','delete'];
 const scopes={default:'По правилам модуля',own:'Только собственные записи',assigned:'Назначенные / участие',org:'Своя организация',network:'Подведомственные организации',region:'Регион'};
 const roleKey=p=>{const r=typeof p==='string'?p:p?.role||p?.id||'';if(r==='school-director'||/^(college|economy|rainbow|kindergarten|lyceum|kantyshevo)-director$/.test(r))return 'director';if(['ministry-specialist','education-specialist','school-employee','lyceum-employee','kantyshevo-employee'].includes(r))return 'specialist';if(r==='city-head')return 'education-head';if(r==='education-department-head')return 'department-head';if(/-office$/.test(r))return 'office';if(/^student-/.test(r))return 'student';return r};
-const moduleView=m=>m?.id==='assessments'?'control-works':m?.id?.startsWith('4ef89')?'':m?.id||'';
+const moduleView=m=>m?.id==='assessments'?'control-works':m?.id==='4ef89a6d-c098-4bde-9832-5af4988bbe30'?'rankings':m?.id||'';
 const own=(o,k)=>!!o&&Object.hasOwn(o,k);
 const value=x=>x===true?true:x===false?false:null;
 const read=(v,kind,id,mode,role)=>{const entry=v?.accessConfig?.[kind]?.[id];return role?entry?.roles?.[mode]?.[role]||{}:entry?.modes?.[mode]||{}};
