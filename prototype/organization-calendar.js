@@ -35,7 +35,7 @@ function validateConfig(c){
  const bells=c.bells.filter(b=>b.shift===n).sort((a,b)=>a.number-b.number);
  if(!bells.length)throw Error('Добавьте хотя бы один интервал в '+n+' смену.');
  for(const [i,b] of bells.entries()){
- if(b.number!==i+1)throw Error('Интервалы смены должны быть пронумерованы последовательно.');
+ if(!Number.isInteger(b.number)||b.number<1||b.number>8)throw Error('Проверьте номер интервала.');
  if(!validTime(b.start)||!validTime(b.end)||b.start>=b.end||b.start<s.start||b.end>s.end)throw Error(n+' смена, урок '+b.number+': интервал выходит за границы смены или имеет неверную длительность.');
  if(i&&b.start<bells[i-1].end)throw Error(n+' смена: интервалы уроков пересекаются.');
  }
@@ -114,7 +114,7 @@ function workRow(n,c){
  return `<tr data-oc-workday="${n}"><td>${DAYS[n-1]}</td><td><label class="oc-check"><input name="workDay" type="checkbox" value="${n}" ${active?'checked':''} data-oc-work-check><span>Рабочий</span></label></td><td><input aria-label="${DAYS[n-1]}: начало работы" name="workStart${n}" type="time" value="${esc(h.start)}" ${active?'required':'disabled'}></td><td><input aria-label="${DAYS[n-1]}: окончание работы" name="workEnd${n}" type="time" value="${esc(h.end)}" ${active?'required':'disabled'}></td></tr>`
 }
 function bellRow(b,n){
- return `<tr data-oc-bell><td data-oc-number>${b.number}</td><td><input type="time" name="bellStart${n}" required value="${esc(b.start)}" aria-label="Начало урока"></td><td><input type="time" name="bellEnd${n}" required value="${esc(b.end)}" aria-label="Окончание урока"></td><td data-oc-length>${length(b.start,b.end)>0?length(b.start,b.end)+' мин':'—'}</td><td>${btn('bell-remove','×',String(n),'aria-label="Убрать интервал"')}</td></tr>`
+ return `<tr data-oc-bell><td data-oc-number>${b.number}<input type="hidden" name="bellNumber${n}" value="${b.number}"></td><td><input type="time" name="bellStart${n}" required value="${esc(b.start)}" aria-label="Начало урока"></td><td><input type="time" name="bellEnd${n}" required value="${esc(b.end)}" aria-label="Окончание урока"></td><td data-oc-length>${length(b.start,b.end)>0?length(b.start,b.end)+' мин':'—'}</td><td>${btn('bell-remove','×',String(n),'aria-label="Убрать интервал"')}</td></tr>`
 }
 function shiftEditor(c,n){
  const s=c.shiftHours[n],bells=c.bells.filter(b=>b.shift===n).sort((a,b)=>a.number-b.number);
@@ -145,7 +145,7 @@ function formElement(name){return $('oc-form')?.elements.namedItem(name)}
 function renumber(n){
  const rows=$('oc-bells-'+n)?.querySelectorAll('[data-oc-bell]')||[];
  [...rows].forEach((r,i)=>{
- r.querySelector('[data-oc-number]').textContent=String(i+1);
+ // Slot numbers remain stable; removing one must not reassign existing lessons.
  const a=r.querySelector('input[name="bellStart'+n+'"]').value,b=r.querySelector('input[name="bellEnd'+n+'"]').value;
  r.querySelector('[data-oc-length]').textContent=length(a,b)>0?length(a,b)+' мин':'—';
  });
@@ -156,11 +156,12 @@ function addBell(n){
  ensure();const root=$('oc-bells-'+n),rows=[...root.querySelectorAll('[data-oc-bell]')];if(rows.length>=8)throw Error('В смене предусмотрено до 8 интервалов.');
  const from=formElement('shiftStart'+n).value,to=formElement('shiftEnd'+n).value;
  const last=rows.at(-1),start=last?.querySelector('input[name="bellEnd'+n+'"]').value||from;
+ const number=1+Math.max(0,...rows.map(r=>Number(r.querySelector('input[name="bellNumber'+n+'"]').value)));if(number>8)throw Error('Доступные номера интервалов: от 1 до 8.');
  let a=validTime(start)?mins(start):0,b=validTime(to)?mins(to):0,begin=a+(last?10:0);
- if(begin>=b)begin=a;
+ if(begin>=b)throw Error('Увеличьте длительность смены, чтобы добавить интервал.');
  const nextEnd=Math.min(begin+45,b);
  if(nextEnd<=begin)throw Error('Увеличьте длительность смены, чтобы добавить интервал.');
- root.insertAdjacentHTML('beforeend',bellRow({number:rows.length+1,start:clock(begin),end:clock(nextEnd)},n));renumber(n)
+ root.insertAdjacentHTML('beforeend',bellRow({number,start:clock(begin),end:clock(nextEnd)},n));renumber(n)
 }
 function generateShift(n){
  ensure();
@@ -173,7 +174,7 @@ function collect(fd,s){
  c.workDays=[...new Set(fd.getAll('workDay').map(Number))].sort((a,b)=>a-b);c.week=c.workDays.length;
  c.workHours=Object.fromEntries(DAYS.map((_,i)=>{const n=i+1;return [n,{start:fd.has('workStart'+n)?value('workStart'+n):c.workHours[n].start,end:fd.has('workEnd'+n)?value('workEnd'+n):c.workHours[n].end}]}));
  c.shiftHours=Object.fromEntries([1,2].map(n=>[n,{start:value('shiftStart'+n),end:value('shiftEnd'+n)}]));
- c.bells=[1,2].flatMap(n=>{const starts=fd.getAll('bellStart'+n),ends=fd.getAll('bellEnd'+n);if(starts.length!==ends.length||starts.length<1||starts.length>8)throw Error('Укажите от 1 до 8 интервалов для каждой смены.');return starts.map((start,i)=>({shift:n,number:i+1,start,end:ends[i]}))});
+ c.bells=[1,2].flatMap(n=>{const starts=fd.getAll('bellStart'+n),ends=fd.getAll('bellEnd'+n),numbers=fd.getAll('bellNumber'+n).map(Number);if(starts.length!==ends.length||numbers.length!==starts.length||new Set(numbers).size!==numbers.length||starts.length<1||starts.length>8)throw Error('Укажите от 1 до 8 интервалов для каждой смены.');return starts.map((start,i)=>({shift:n,number:numbers[i],start,end:ends[i]})).sort((a,b)=>a.number-b.number)});
  validateConfig(c)
  }else if(s.action==='periods'){
  c.start=value('yearStart');c.end=value('yearEnd');const starts=fd.getAll('quarterStart'),ends=fd.getAll('quarterEnd');if(starts.length!==c.quarters.length||ends.length!==c.quarters.length)throw Error('Заполните границы четвертей.');
@@ -196,7 +197,8 @@ function report(err){const d=$('oc-dialog'),box=$('oc-error');if(d?.open&&box)bo
 document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-oc]');if(!b||b.disabled||document.body.classList.contains('ailam-inspect'))return;const k=b.dataset.oc,v=b.dataset.ocValue||'';
  if(k==='close'){close();return}
- if(!ctx||state.view!=='lms-schedule'||window.AilamAcademicUI.state().scheduleTab!=='calendar'||!canView(ctx.id))return;
+ if(!ctx||state.view!=='lms-schedule'||!canView(ctx.id))return;
+ if(window.AilamAcademicUI.state().scheduleTab!=='calendar')return;
  try{
  if(k==='edit')settings();
  else if(k==='periods')periods();
@@ -230,5 +232,5 @@ document.addEventListener('submit',e=>{
  }catch(err){report(err)}
 });
 window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.ailam&&e.data.kind==='presentation'&&session&&e.data.actor!==session.actor)close()});
-window.AilamOrgCalendar={render,normalized,validateConfig,generate,collect,daysIn,saveCalendar};
+window.AilamOrgCalendar={render,openSettings:settings,normalized,validateConfig,generate,collect,daysIn,saveCalendar};
 })();
