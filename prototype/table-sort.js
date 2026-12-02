@@ -11,6 +11,9 @@ function value(raw){
  if(d)return {type:1,value:Number(d[3]+d[2]+d[1])};
  const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:\s|T|$)/);
  if(iso)return {type:1,value:Number(iso[1]+iso[2]+iso[3])};
+ const ru=s.match(/^(\d{1,2})\s+([а-яё]+)\.?\s+(\d{4})/i),months=['янв','фев','мар','апр','ма','июн','июл','авг','сен','окт','ноя','дек'];
+ if(ru){const m=months.findIndex(x=>ru[2].toLowerCase().startsWith(x));if(m>=0)return {type:1,value:Number(ru[3])*10000+(m+1)*100+Number(ru[1])}}
+ const hm=s.match(/^(\d{1,2}):(\d{2})(?:\s|$|–|-)/);if(hm)return {type:1,value:Number(hm[1])*60+Number(hm[2])};
  if(/^[+-]?\d[\d ]*(?:[.,]\d+)?\s*(?:%|₽|руб\.?)?$/.test(s)){const v=Number(s.replace(/[\s%₽]/g,'').replace(/руб\.?$/,'').replace(',','.'));if(Number.isFinite(v))return {type:1,value:v}}
  return {type:2,value:s};
 }
