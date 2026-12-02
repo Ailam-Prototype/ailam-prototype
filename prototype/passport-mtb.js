@@ -84,7 +84,8 @@ const filtered=x=>ctx.rowFilter(x,'ailam');
 const optsForRooms=(id)=>[['',orgOnly(id)],...roomRows(read(),id).map(r=>[r.number,roomTitle(r)])];
 function roomBody(){
  const id=orgId(),u=ctx.settings(),source=read(),rooms=roomRows(source,id);
- const rows=rooms.filter(r=>filtered(r)&&ctx.searchMatch(r.number,r.name,subjectText(r,id),responsibleName(r,id))).map(r=>({id:r.id,cells:[roomTitle(r),subjectText(r,id),responsibleName(r,id),r.capacity??'',internet(r.wiredInternet),internet(r.wifi),inRoom(source,id,r.number).reduce((n,x)=>n+Number(x.count||0),0)],open:'mtb-room-open',edit:'mtb-room-edit',remove:'mtb-room-delete'}));
+ const allSubjects=A.catalog(id).subjects;
+ const rows=rooms.filter(r=>filtered(r)&&ctx.searchMatch(r.number,r.name,subjectText(r,id),responsibleName(r,id))).map(r=>({id:r.id,cells:[roomTitle(r),allSubjects.length&&allSubjects.every(s=>(r.subjects||[]).includes(s.id))?'Все предметы':subjectText(r,id),responsibleName(r,id),r.capacity??'',internet(r.wiredInternet),internet(r.wifi),inRoom(source,id,r.number).reduce((n,x)=>n+Number(x.count||0),0)],open:'mtb-room-open',edit:'mtb-room-edit',remove:'mtb-room-delete'}));
  return ctx.search('Поиск кабинета','',can('create')?btn('mtb-room-add','＋ Добавить кабинет','','',true):'')+rowsTable('mtb-rooms',['Кабинет','Предметы','Ответственный','Посадочных мест','Проводной интернет','Wi-Fi','Оборудование, шт.'],rows,true)
 }
 function equipmentBody(){
