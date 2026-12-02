@@ -85,7 +85,7 @@ function passport(id){
  const fields=p.fields[pu.tab]||[],tables=p.tables[pu.tab]||[];
  return `<section class="mg-root mg-passport"><header class="mg-heading"><div><h1>Цифровой паспорт</h1></div><div class="mg-actions">${id!==P.actor().org?button('pass-org','Свой паспорт',P.actor().org):''}${sourceFilter()}</div></header>
  <nav class="mg-tabs" aria-label="Вкладки цифрового паспорта">${order.map(k=>button('pass-tab',p.school&&D.orgs[id].type!=='ОО'&&k==='classes'?'Группы':p.school&&D.orgs[id].type!=='ОО'&&k==='students'?'Обучающиеся':tabs[k],k,`aria-pressed="${pu.tab===k}"`)).join('')}</nav>
- <div class="mg-toolbar"><input id="mg-pass-search" type="search" value="${esc(pu.query)}" placeholder="Поиск по вкладке">${button('pass-missing','Незаполненные поля · '+missingFields(id).length,id)}</div>
+ <div class="mg-toolbar"><input id="mg-pass-search" type="search" value="${esc(pu.query)}" placeholder="Поиск по вкладке"></div>
  ${fields.length?`<section class="mg-panel"><header><h2>${esc(tabs[pu.tab])}</h2></header>${fieldGrid(fields)}</section>`:''}${tables.map(passportTable).join('')}${!fields.length&&!tables.length?'<p class="mg-empty">Сведения по вкладке пока не загружены.</p>':''}
  ${pu.tab==='services'?'<p class="mg-note">В прототипе нет подтверждённого источника перечня базовых услуг и мер поддержки. Эти сведения оставлены незаполненными.</p>':''}
  <p class="mg-note">Источники указаны по демонстрационной схеме. Значения демонстрационные; СГ, 1С и сайт в реальном времени не подключены. Паспорт не редактирует первичные сведения.</p></section>`;
