@@ -5,7 +5,7 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const TYPES={lesson:'Уроки',course:'Дополнительные занятия',event:'События',meeting:'Конференции',document:'Канцелярия',assignment:'Поручения',task:'Задачи',procurement:'Закупки'};
 const MODULE={lesson:'lms-schedule',course:'courses',event:'events',meeting:'conferences',document:'documents',assignment:'tasks',task:'worktasks',procurement:'procurement'};
 const DEADLINES=['document','assignment','task','procurement'];
-const ui={context:'',date:'',mode:'month',kinds:new Set(Object.keys(TYPES)),completed:false,query:'',scope:'',notice:'',filtersOpen:false};
+const ui={context:'',date:'',mode:'grid',span:'month',kinds:new Set(Object.keys(TYPES)),completed:false,query:'',scope:'',notice:'',filtersOpen:false};
 let releaseId='standalone',permissionsSignature='',lastEntries=[],timer=0;
 const dateOnly=v=>{if(typeof v!=='string')return '';const iso=v.match(/^\d{4}-\d{2}-\d{2}(?=$|T| )/)?.[0],parts=v.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);const d=iso||(parts?parts[3]+'-'+parts[2]+'-'+parts[1]:'');try{A.date(d);return d}catch{return ''}};
 const today=()=>A.today();
@@ -126,7 +126,7 @@ function compare(a,b){return (a.date||'9999-12-31').localeCompare(b.date||'9999-
 const overdue=e=>e.deadline&&!e.done&&!!e.date&&e.date<today();
 const onDay=(e,d)=>!!e.date&&e.date<=d&&e.endDate>=d;
 function daysFor(date,mode){
- const first=date.slice(0,7)+'-01',start=mode==='week'?monday(date):monday(first);
+ if(mode==='day')return [date];const first=date.slice(0,7)+'-01',start=mode==='week'?monday(date):monday(first);
  const last=A.plus(monthShift(first,1),-1);
  const count=mode==='week'?7:Math.ceil((Math.round((A.date(last)-A.date(start))/86400000)+1)/7)*7;
  return Array.from({length:count},(_,i)=>A.plus(start,i));
@@ -144,9 +144,9 @@ function entry(e,mini=false){
 }
 function allowedList(rows){const q=ui.query.toLowerCase().trim();return rows.filter(e=>ui.kinds.has(e.kind)&&(ui.completed||!e.done||!e.deadline&&!e.cancelled)&&(!q||[e.title,e.sub,e.number,e.parentTitle].filter(Boolean).join(' ').toLowerCase().includes(q)))}
 function calendarGrid(days,rows){
- return `<div class="pc-grid-shell"><div class="pc-weekdays">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>'<span>'+d+'</span>').join('')}</div><div class="pc-grid ${ui.mode==='week'?'pc-week':''}">${days.map(d=>{
- const items=rows.filter(e=>onDay(e,d)),shown=items.slice(0,ui.mode==='week'?8:3);
- return `<div class="pc-day ${d===ui.date?'pc-selected':''} ${d===today()?'pc-today':''} ${d.slice(0,7)!==ui.date.slice(0,7)&&ui.mode!=='week'?'pc-other':''}"><button type="button" class="pc-day-head" data-pcal="day" data-pcal-value="${d}" aria-pressed="${d===ui.date}"><span>${Number(d.slice(8))}</span><small>${items.length||''}</small></button>${shown.map(e=>entry(e,true)).join('')}${items.length>shown.length?button('day','Ещё '+(items.length-shown.length),d):''}</div>`
+ return `<div class="pc-grid-shell"><div class="pc-weekdays">${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d=>'<span>'+d+'</span>').join('')}</div><div class="pc-grid ${ui.span==='week'?'pc-week':''}">${days.map(d=>{
+ const items=rows.filter(e=>onDay(e,d)),shown=items.slice(0,ui.span==='week'?8:3);
+ return `<div class="pc-day ${d===ui.date?'pc-selected':''} ${d===today()?'pc-today':''} ${d.slice(0,7)!==ui.date.slice(0,7)&&ui.mode!=='week'?'pc-other':''}"><button type="button" class="pc-day-head" data-pcal="open-day" data-pcal-value="${d}" aria-pressed="${d===ui.date}"><span>${Number(d.slice(8))}</span><small>${items.length||''}</small></button>${shown.map(e=>entry(e,true)).join('')}${items.length>shown.length?button('open-day','Ещё '+(items.length-shown.length),d):''}</div>`
  }).join('')}</div></div>`
 }
 function agenda(rows,day){return `<aside class="pc-agenda"><header><strong>${esc(dayText(day,true))}</strong><small>${rows.length} записей</small></header><div>${rows.map(e=>entry(e)).join('')||'<p class="pc-empty">На эту дату нет записей.</p>'}</div></aside>`}
@@ -157,22 +157,27 @@ function listView(rows,days){
 function render(compact=false){
  const p=P.actor();if(!p)return '';
  const ctx=releaseId+'|'+p.id;
- if(ui.context!==ctx){ui.context=ctx;ui.date=today();ui.mode='month';ui.kinds=new Set(Object.keys(TYPES));ui.query='';ui.completed=false;ui.notice='';ui.filtersOpen=false}
+ if(ui.context!==ctx){ui.context=ctx;ui.date=today();ui.mode='grid';ui.span='month';ui.kinds=new Set(Object.keys(TYPES));ui.query='';ui.completed=false;ui.notice='';ui.filtersOpen=false}
  if(compact){const d=today(),data=collect(d,A.plus(d,6)),rows=data.entries.filter(e=>e.date>=d&&e.date<=A.plus(d,6)&&!e.done).slice(0,4);lastEntries=data.entries;return `<div class="pc-compact">${rows.map(e=>entry(e)).join('')||'<p class="pc-empty">На ближайшую неделю нет записей.</p>'}<button type="button" data-p="view" data-id="my-calendar" class="button secondary">Открыть личный календарь</button></div>`}
- const days=daysFor(ui.date,ui.mode==='list'?'month':ui.mode),data=collect(days[0],days.at(-1)),rows=allowedList(data.entries);
+ const days=daysFor(ui.date,ui.mode==='list'?'month':ui.span),data=collect(days[0],days.at(-1)),rows=allowedList(data.entries);
  lastEntries=data.entries;
  const late=rows.filter(overdue),undated=rows.filter(e=>e.deadline&&!e.date&&!e.done),period=rows.filter(e=>e.date&&e.endDate>=days[0]&&e.date<=days.at(-1));
  const selected=period.filter(e=>onDay(e,ui.date)).sort(compare);
  const available=Object.keys(TYPES).filter(access),todayEntries=days.includes(today())?data.entries:collect(today(),today()).entries;
- return `<section class="pc-root"><header class="pc-heading"><div><h1>Мой календарь</h1><p>${esc(p.name||p.title)} · Московское время</p></div><div class="pc-segment">${[['month','Месяц'],['week','Неделя'],['list','Список']].map(([k,n])=>button('mode',n,k,`aria-pressed="${ui.mode===k}"`)).join('')}</div></header>
- <div class="pc-overview"><div><span>Сегодня</span><strong>${todayEntries.filter(e=>onDay(e,today())&&!e.done).length}</strong></div><button type="button" data-pcal="jump-late"><span>Просроченные сроки</span><strong>${data.entries.filter(overdue).length}</strong></button><button type="button" data-pcal="jump-undated"><span>Обязательства без срока</span><strong>${data.entries.filter(e=>e.deadline&&!e.date&&!e.done).length}</strong></button></div>
- <div class="pc-filterbar"><div class="pc-segment">${button('prev','‹','','aria-label="Предыдущий период"')}<strong>${esc(ui.mode==='week'?dayText(days[0])+' — '+dayText(days.at(-1),true):monthText(ui.date))}</strong>${button('next','›','','aria-label="Следующий период"')}${button('today','Сегодня')}</div><input id="pc-query" type="search" value="${esc(ui.query)}" placeholder="Поиск записи или номера" aria-label="Поиск по календарю">${button('refresh','Обновить')}<label class="pc-check"><input id="pc-completed" type="checkbox" ${ui.completed?'checked':''}> Завершённые сроки и отменённые</label></div>
- <details class="pc-filters" ${ui.filtersOpen?'open':''}><summary>Источники календаря · ${available.filter(k=>ui.kinds.has(k)).length} из ${available.length}</summary><div>${available.map(k=>`<label class="pc-check"><input type="checkbox" data-pcal-kind="${k}" ${ui.kinds.has(k)?'checked':''}><i class="pc-dot pc-${k}"></i>${esc(TYPES[k])}</label>`).join('')||'<p>Нет доступных источников.</p>'}</div></details><div class="pc-legend">${available.filter(k=>ui.kinds.has(k)).map(k=>`<span><i class="pc-dot pc-${k}"></i>${esc(TYPES[k])}</span>`).join('')}</div>
+ return renderCalendarBody(p,days,data,late,undated,period,selected,available,todayEntries);
+}
+function renderCalendarBody(p,days,data,late,undated,period,selected,available,todayEntries){
+ return `<section class="pc-root pc-v9"><header class="pc-heading"><div><h1>Мой календарь</h1><p>${esc(p.name||p.title)} · Московское время</p></div><div class="pc-segment pc-primary-switch">${[['grid','Календарь'],['list','Список']].map(([k,n])=>button('mode',n,k,`aria-pressed="${ui.mode===k}"`)).join('')}</div></header>
+ <div class="pc-filterbar pc-v9-tools"><div class="pc-segment">${button('prev','‹','','aria-label="Предыдущий период"')}<strong>${esc(ui.mode==='grid'&&ui.span==='day'?dayText(ui.date,true):ui.mode==='grid'&&ui.span==='week'?dayText(days[0])+' — '+dayText(days.at(-1),true):monthText(ui.date))}</strong>${button('next','›','','aria-label="Следующий период"')}${button('today','Сегодня')}</div>
+ ${ui.mode==='grid'?`<div class="pc-segment pc-secondary-switch">${[['month','Месяц'],['week','Неделя'],['day','День']].map(([k,n])=>button('span',n,k,`aria-pressed="${ui.span===k}"`)).join('')}</div>`:''}
+ <input id="pc-query" type="search" value="${esc(ui.query)}" placeholder="Поиск записи" aria-label="Поиск по календарю">${button('refresh','Обновить')}</div>
+ <div class="pc-inline-meta"><button type="button" class="pc-meta-btn" data-pcal="today">Сегодня · ${todayEntries.filter(e=>onDay(e,today())&&!e.done).length}</button><button type="button" class="pc-meta-btn ${late.length?'pc-meta-warn':''}" data-pcal="jump-late">Просрочено · ${late.length}</button><button type="button" class="pc-meta-btn" data-pcal="jump-undated">Без срока · ${undated.length}</button><label class="pc-check"><input id="pc-completed" type="checkbox" ${ui.completed?'checked':''}> Завершённые и отменённые</label>
+ <details class="pc-filters" ${ui.filtersOpen?'open':''}><summary>Источники · ${available.filter(k=>ui.kinds.has(k)).length}/${available.length}</summary><div>${available.map(k=>`<label class="pc-check"><input type="checkbox" data-pcal-kind="${k}" ${ui.kinds.has(k)?'checked':''}><i class="pc-dot pc-${k}"></i>${esc(TYPES[k])}</label>`).join('')||'<p>Нет доступных источников.</p>'}</div></details></div>
  ${ui.notice?`<p class="pc-warning" role="alert">${esc(ui.notice)}</p>`:''}${data.errors.length?`<p class="pc-warning" role="alert">Часть данных недоступна: ${esc(data.errors.join('; '))}</p>`:''}
- ${ui.mode==='list'?listView(period,days):`<div class="pc-layout">${calendarGrid(days,period)}${agenda(selected,ui.date)}</div>`}
- <section id="pc-late-list" class="pc-deadline-section"><h2>Просроченные обязательства <small>${late.length}</small></h2>${late.map(e=>entry(e)).join('')||'<p class="pc-empty">Просроченных обязательств нет.</p>'}</section>
- <section id="pc-undated-list" class="pc-deadline-section"><h2>Без установленного срока <small>${undated.length}</small></h2>${undated.map(e=>entry(e)).join('')||'<p class="pc-empty">Нет обязательств без срока.</p>'}</section>
- <p class="pc-note">Календарь собирается из исходных модулей. Для сроков без времени используется дата из карточки; время не придумывается. Изменения в источнике отображаются при возвращении в календарь. Данные демонстрационные; серверных напоминаний нет.</p></section>`;
+ ${ui.mode==='list'?listView(period,days):ui.span==='day'?`<div class="pc-day-layout"><div class="pc-day-time"><h2>По времени</h2>${selected.filter(e=>!e.deadline).map(e=>entry(e)).join('')||'<p class="pc-empty">Нет запланированных событий и занятий.</p>'}</div><div class="pc-day-deadlines"><h2>Крайние сроки</h2>${selected.filter(e=>e.deadline).map(e=>entry(e)).join('')||'<p class="pc-empty">Нет обязательств на этот день.</p>'}</div></div>`:calendarGrid(days,period)}
+ <details id="pc-late-list" class="pc-deadline-section"><summary>Просроченные обязательства <small>${late.length}</small></summary>${late.map(e=>entry(e)).join('')||'<p class="pc-empty">Просроченных обязательств нет.</p>'}</details>
+ <details id="pc-undated-list" class="pc-deadline-section"><summary>Без установленного срока <small>${undated.length}</small></summary>${undated.map(e=>entry(e)).join('')||'<p class="pc-empty">Нет обязательств без срока.</p>'}</details>
+ <p class="pc-note">Записи и сроки из доступных модулей. Нажмите на запись, чтобы открыть исходную карточку. Данные демонстрационные.</p></section>`;
 }
 function repaint(){if(['my-calendar','profile'].includes(state.view)&&window.AilamEntry?.isActive())window.AilamPortalUI.main()}
 function open(key){
@@ -195,11 +200,13 @@ document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-pcal]');if(!b||b.disabled)return;
  const k=b.dataset.pcal,v=b.dataset.pcalValue;
  if(k==='open'){open(v);return}
- if(k==='jump-late'||k==='jump-undated'){document.getElementById(k==='jump-late'?'pc-late-list':'pc-undated-list')?.scrollIntoView({behavior:'smooth',block:'start'});return}
- if(k==='mode'&&['month','week','list'].includes(v))ui.mode=v;
+ if(k==='jump-late'||k==='jump-undated'){const d=document.getElementById(k==='jump-late'?'pc-late-list':'pc-undated-list');if(d){d.open=true;d.scrollIntoView({behavior:'smooth',block:'start'})}return}
+ if(k==='mode'&&['grid','list'].includes(v))ui.mode=v;
+ else if(k==='span'&&['month','week','day'].includes(v)){ui.span=v;ui.mode='grid'}
+ else if(k==='open-day'&&dateOnly(v)){ui.date=v;ui.span='day';ui.mode='grid'}
  else if(k==='day'&&dateOnly(v))ui.date=v;
  else if(k==='today')ui.date=today();
- else if(k==='prev'||k==='next')ui.date=ui.mode==='week'?A.plus(ui.date,k==='prev'?-7:7):monthShift(ui.date,k==='prev'?-1:1);
+ else if(k==='prev'||k==='next')ui.date=ui.mode==='grid'&&ui.span==='day'?A.plus(ui.date,k==='prev'?-1:1):ui.mode==='grid'&&ui.span==='week'?A.plus(ui.date,k==='prev'?-7:7):monthShift(ui.date,k==='prev'?-1:1);
  else if(k!=='refresh')return;
  ui.notice='';repaint();
 });
