@@ -107,3 +107,22 @@ html[data-ailam-theme=dark] .pp-structure{background:#1d2125;border-color:#383d4
 html[data-ailam-theme=dark] .pp-tree-node{background:#282d32;border-color:#43484d;color:#e4e7e9}
 html[data-ailam-theme=dark] .pp-highlight{background:#403621}
 @media(max-width:700px){.pp-field{grid-template-columns:minmax(0,1fr);gap:4px;padding:10px 12px}.pp-class-row{grid-template-columns:1fr;gap:5px}.pp-class-row h3{margin:4px 0}.pp-class-cards{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.pp-tabs>.pp-btn{padding:6px 8px}.pp-tools input[type=search]{width:100%}.pp-check-grid{grid-template-columns:1fr}.pp-tree-viewport{height:470px}}
+
+/* MTB uses the existing passport table, field and dialog components. */
+.pp-mtb-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pp-mtb-checks,.pp-mtb-equip-pick{border:1px solid var(--line,#e3e5e8);border-radius:7px;padding:10px 12px;max-height:190px;overflow:auto}
+.pp-mtb-equip-pick{display:grid;gap:0;padding:3px 10px;max-height:240px}
+.pp-mtb-equip-pick>label{display:flex;align-items:center;gap:8px;padding:9px 3px;border-bottom:1px solid var(--line,#e3e5e8);font-size:12px;font-weight:400;color:var(--text,#252a32);cursor:pointer}
+.pp-mtb-equip-pick>label:last-child{border-bottom:0}
+.pp-mtb-equip-pick input{width:auto;min-height:0;margin:0;accent-color:#c49b38;flex-shrink:0}
+.pp-mtb-equip-pick span{flex:1;min-width:0;overflow-wrap:anywhere}
+.pp-mtb-equip-pick small{font-size:11px;color:var(--muted,#747d83);white-space:nowrap}
+.pp-mtb-detail{margin:5px 0}
+.pp-mtb-detail>header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pp-mtb-detail h3{margin:0;font-size:13px;font-weight:650}
+.pp-mtb-detail .pp-inline-actions{margin:0}
+.pp-mtb-detail .pp-tablewrap{border:1px solid var(--line,#e3e5e8);background:var(--surface,#fff)}
+.pp-mtb-room-table{min-width:0}
+.pp-mtb-room-table td,.pp-mtb-room-table th{padding:9px 10px}
+.pp-dialog .pp-label{--pp-border:var(--line,#e3e5e8);--pp-surface:var(--surface,#fff);--pp-ink:var(--text,#252a32);--pp-muted:var(--muted,#747d83)}
+@media(max-width:600px){.pp-mtb-form-grid{grid-template-columns:1fr}}
