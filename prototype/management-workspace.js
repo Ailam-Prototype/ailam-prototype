@@ -50,7 +50,7 @@ function dataForPassport(id){
  result.tables.docs=[T('compliance','Документы и проверки',cols(['Наименование','ailam'],['Реквизиты','ailam'],['Состояние','ailam'],['Примечание','ailam']), (data.compliance||[]).filter(x=>x.org===id).map(x=>R(x.id,x.title,[x.title,x.reference,x.status,x.note])))];
  return result;
 }
-function missingFields(id){const p=dataForPassport(id);if(!p)return [];return Object.entries(p.fields).flatMap(([tab,fields])=>fields.filter(f=>blank(f.value)&&(f.required||!['parent','municipality'].includes(f.id))).map(f=>({org:id,tab,field:f.id,label:f.label,source:f.source})))}
+function missingFields(id){if(window.AilamPassport)return window.AilamPassport.missingFields(id);const p=dataForPassport(id);if(!p)return [];return Object.entries(p.fields).flatMap(([tab,fields])=>fields.filter(f=>blank(f.value)&&(f.required||!['parent','municipality'].includes(f.id))).map(f=>({org:id,tab,field:f.id,label:f.label,source:f.source})))}
 const pu={key:'',tab:'basic',sources:new Set(Object.keys(SOURCES)),query:'',pages:{},sort:{},sourceOpen:false,highlight:''};
 const du={key:'',section:'all',filters:{},pages:{},rankDim:'class',rankMetric:'average',period:'7',rankPage:1,rankSearch:'',rankSort:'current'};
 let release='standalone',permissions='',lastPassport=null,registry=new Map(),tableRegistry=new Map(),refreshTimer=0;
@@ -78,8 +78,9 @@ function passport(id){
  if(!allowed('passport'))return '<p class="mg-empty">Цифровой паспорт недоступен.</p>';
  const p=dataForPassport(id);if(!p)return '<p class="mg-empty">Организация недоступна.</p>';
  const key=release+'|'+P.actor().id+'|'+id;
- if(pu.key!==key){Object.assign(pu,{key,tab:'basic',query:'',pages:{},sort:{},highlight:''})}
+ if(pu.key!==key){Object.assign(pu,{key,tab:'basic',query:'',pages:{},sort:{},highlight:'',pp:null})}
  const order=p.school?['basic','structure','staff','classes','students','education','assets','docs','services']:['basic','structure','staff','network','docs'];
+ if(window.AilamPassport){lastPassport=p;tableRegistry.clear();return window.AilamPassport.render(id,{pu,sourceFilter,assets:()=>{const ts=p.tables.assets||[];return `<div class="mg-toolbar"><input id="mg-pass-search" type="search" value="${esc(pu.query)}" placeholder="Поиск по вкладке"></div>`+ts.map(passportTable).join('')+(ts.length?'':'<p class="mg-empty">Сведения по вкладке пока не загружены.</p>')}})}
  if(!order.includes(pu.tab))pu.tab='basic';
  tableRegistry.clear();lastPassport=p;
  const fields=p.fields[pu.tab]||[],tables=p.tables[pu.tab]||[];
@@ -151,7 +152,7 @@ const academicYear=d=>Number(d.slice(0,4))-(d.slice(5,7)<'09'?1:0);
 const trendCache=new Map();
 function ratingData(ids,from,to){
  const Rk=window.AilamRankings,orgs=ids.map(id=>D.orgs[id]).filter(o=>o?.type==='ОО');
- const signature=JSON.stringify([orgs.map(o=>[o.id,...Array.from({length:academicYear(to)-academicYear(from)+1},(_,i)=>academicYear(from)+i).map(y=>{try{return (localStorage.getItem('ailam.school-lessons.v1.'+o.id+'.'+y)||'')+(localStorage.getItem('ailam.school-calendar.v1.'+o.id+'.'+y)||'')}catch{return ''}})]),from,to,Math.floor(Date.now()/60000)]);
+ const signature=JSON.stringify([orgs.map(o=>[o.id,window.AilamPassport?.revision(o.id)||0,...Array.from({length:academicYear(to)-academicYear(from)+1},(_,i)=>academicYear(from)+i).map(y=>{try{return (localStorage.getItem('ailam.school-lessons.v1.'+o.id+'.'+y)||'')+(localStorage.getItem('ailam.school-calendar.v1.'+o.id+'.'+y)||'')}catch{return ''}})]),from,to,Math.floor(Date.now()/60000)]);
  if(trendCache.has(signature))return trendCache.get(signature);
  const result={school:[],class:[],student:[],teacher:[],errors:[]};
  for(const o of orgs){try{let rows=[];for(let y=academicYear(from);y<=academicYear(to);y++){const start=from>y+'-09-01'?from:y+'-09-01',end=to<(y+1)+'-08-31'?to:(y+1)+'-08-31';if(start<=end)rows.push(...A.journal(o.id,y,{},start,end))}
@@ -242,6 +243,7 @@ function dashboard(){
  <p class="mg-note">Виджеты формируются только из модулей, доступных выбранной версии и роли. Для руководителя — доступная организация, для остальных — записи в пределах полномочий. Поручение и исполнение учреждения учитываются отдельно. Задача на доработке — ранее завершённая задача, возвращённая постановщиком в работу.</p></section>`;
 }
 function openPassportRecord(org,table,id){
+ if(window.AilamPassport&&['classes','students','teachers'].includes(table)&&window.AilamPassport.openRecord(org,table,id))return;
  const p=dataForPassport(org);if(!allowed('passport')||!p)return;
  const t=Object.values(p.tables).flat().find(t=>t.id===table),row=t?.rows.find(x=>x.id===id);if(!row)return;
  if(table==='network'){openPassport(id);return}
