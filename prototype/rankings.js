@@ -72,7 +72,7 @@ function availableOrgs(){
 function getData(orgs,dates,subject,classId){
  const year=schoolYear(dates.start);
  // Only a short-lived memo for filtering/pagination; revision and current minute invalidate edited journal data.
- const sig=JSON.stringify([orgs.map(o=>[o.id,localStorage.getItem('ailam.school-lessons.v1.'+o.id+'.'+year),localStorage.getItem('ailam.school-calendar.v1.'+o.id+'.'+year)]),dates,subject,classId,Math.floor(Date.now()/60000)]);
+ const sig=JSON.stringify([orgs.map(o=>[o.id,window.AilamPassport?.revision(o.id)||0,localStorage.getItem('ailam.school-lessons.v1.'+o.id+'.'+year),localStorage.getItem('ailam.school-calendar.v1.'+o.id+'.'+year)]),dates,subject,classId,Math.floor(Date.now()/60000)]);
  if(cache?.sig===sig)return cache.data;
  const result={school:[],class:[],student:[],teacher:[],errors:[]};
  for(const o of orgs){
