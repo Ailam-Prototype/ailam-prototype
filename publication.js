@@ -35,13 +35,25 @@ async function request(method,token='',payload=null){
  try{resp=await fetch(endpoint,{method,headers,cache:'no-store',credentials:'omit',redirect:'error',signal:abort.signal,...(payload?{body:JSON.stringify(payload)}:{})})}
  catch(e){throw Error(e?.name==='AbortError'?'GitHub не ответил. Повторите попытку.':'Не удалось соединиться с GitHub. Проверьте подключение.')}
  finally{clearTimeout(timer)}
- if(!resp.ok){const code=resp.status;let err;
- if(code===401)err='GitHub не принял ключ. Проверьте срок действия и правильность.';
- else if(code===403||code===429)err=token?'GitHub запретил запись. Проверьте доступ Contents: Read and write и разрешение организации.':'GitHub временно ограничил запросы. Повторите позже.';
- else if(code===404)err='Файл публикации недоступен. Проверьте, опубликован ли репозиторий.';
- else if(code===409||code===422)err='Общая версия изменилась или запись отклонена. Откройте публикацию заново; чужие изменения не перезаписаны.';
- else err='GitHub вернул ошибку '+code+'.';
- const e=Error(err);e.status=code;throw e
+ if(!resp.ok){
+ const code=resp.status;let body={};try{body=await resp.json()}catch{}
+ const clean=s=>String(s||'').replace(/github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+/g,'[скрыто]').split(token||'\0').join('[скрыто]').replace(/[\r\n]+/g,' ').slice(0,400);
+ const msg=clean(body?.message),detail=Array.isArray(body?.errors)?body.errors.map(x=>typeof x==='string'?x:x?.message||x?.code||'').filter(Boolean).map(clean).join('; ').slice(0,400):'';
+ const header=name=>resp.headers?.get?.(name)||'';
+ const phase=method==='GET'?'Чтение файла':'Запись файла';
+ let hint;
+ if(code===401)hint='Ключ не принят, истёк или отозван. Создайте новый ключ.';
+ else if(code===429||code===403&&(header('x-ratelimit-remaining')==='0'||/rate limit|abuse detection/i.test(msg)))hint='Превышен лимит запросов GitHub. Повторите позже.';
+ else if(code===403&&(/saml|sso/i.test(msg)||header('x-github-sso')))hint='Организация требует авторизацию через SSO.';
+ else if(code===403&&/protected branch|repository rule|ruleset/i.test(msg+' '+detail))hint='Запись блокируют правила ветки main. Проверьте правила репозитория.';
+ else if(code===403)hint=token?'Проверьте Resource owner: Ailam-Prototype, выбранный репозиторий ailam-prototype, Contents: Read and write и статус одобрения ключа в организации.':'GitHub ограничил чтение общей версии.';
+ else if(code===404)hint='Проверьте доступ к Ailam-Prototype/ailam-prototype и выбор репозитория при создании ключа.';
+ else if(code===409)hint='Файл изменился после чтения. Откройте публикацию заново; чужие изменения не перезаписаны.';
+ else if(code===422)hint='GitHub отклонил изменение. Проверьте правила ветки main и описание ошибки.';
+ else hint='Повторите попытку.';
+ const required=clean(header('x-accepted-github-permissions'));
+ const e=Error(phase+' — HTTP '+code+'. '+(msg?msg+'. ':'')+(detail?detail+'. ':'')+hint+(required?' Требуемые разрешения: '+required+'.':''));
+ e.status=code;throw e
  }
  return resp.json()
 }
