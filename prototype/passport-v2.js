@@ -78,14 +78,14 @@ function removeCatalog(d,k,id){d.catalog[k]||={};d.catalog[k][id]=null}
 const infoSchema={
  basic:[['name','Полное наименование','sg'],['short','Сокращённое наименование','sg'],['level','Тип организации','sg'],['parent','Подведомственность','ailam'],['head','Руководитель','ailam'],['profile','Образовательный профиль','sg'],['founded','Год основания','site']],
  req:[['inn','ИНН','account'],['kpp','КПП','account'],['ogrn','ОГРН','account'],['okpo','ОКПО','account'],['okato','ОКАТО','account'],['okogu','ОКОГУ','account'],['okopf','Организационно-правовая форма по ОКОПФ','account'],['okfs','Форма собственности по ОКФС','account'],['okved','Виды деятельности по ОКВЭД','account']],
- contacts:[['addressType','Тип адреса','site'],['postcode','Индекс','site'],['municipality','Район','site'],['street','Улица','site'],['house','Дом','site'],['coordinates','Широта и долгота','site'],['fax','Факс','site'],['legalAddress','Юридический адрес','site'],['region','Регион','site'],['locality','Населённый пункт','site'],['postalAddress','Почтовый адрес','site'],['extraAddresses','Дополнительные адреса корпусов','site'],['phone','Телефон','site'],['email','Электронная почта','site'],['website','Официальный сайт','site']],
+ contacts:[['addressType','Тип адреса','site'],['postcode','Индекс','site'],['municipality','Район','site'],['street','Улица','site'],['house','Дом','site'],['coordinates','Широта и долгота','site'],['fax','Факс','site'],['address','Адрес','site'],['legalAddress','Юридический адрес','site'],['region','Регион','site'],['locality','Населённый пункт','site'],['postalAddress','Почтовый адрес','site'],['extraAddresses','Дополнительные адреса корпусов','site'],['phone','Телефон','site'],['email','Электронная почта','site'],['website','Официальный сайт','site']],
  bank:[['bankName','Наименование банка','account'],['accountNumber','Расчётный счёт','account'],['correspondentAccount','Корреспондентский счёт','account'],['personalAccount','Лицевой счёт','account'],['bik','БИК','account'],['bankKpp','КПП банка','account'],['bankNote','Примечание к банковским реквизитам','account']],
  founders:[['founder','Учредитель','ailam']]
 };
 function fieldsFor(id,tab){
  const o=org(id),d=data(id);if(!o)return [];
  return (infoSchema[tab]||[]).filter(([k])=>!(!o.type&&['profile','founded'].includes(k))).map(([k,label,source])=>{
- let value=k==='level'?o.type||o.level:k==='parent'?D.orgs[o.parent]?.name:k==='head'?D.people[o.head]?.name:k==='legalAddress'?o.legalAddress||o.address:k==='website'?o.website||o.site:k==='founder'?(o.founder||d.founders.map(f=>f.name).join(', ')):o[k];
+ let value=k==='level'?o.type||o.level:k==='parent'?D.orgs[o.parent]?.name:k==='head'?D.people[o.head]?.name:k==='legalAddress'?o.legalAddress:k==='website'?o.website||o.site:k==='founder'?(o.founder||d.founders.map(f=>f.name).join(', ')):o[k];
  if(Object.hasOwn(d.fields,k)){value=d.fields[k];source='ailam'}
  return {id:k,label,value,source,readonly:['head','parent','level'].includes(k)}
  })
@@ -99,7 +99,7 @@ const selectedSource=(source)=>context?.pu.sources.has(source);
 const rowFilter=(row,source='ailam')=>selectedSource(row.passportManual?'ailam':source);
 const searchMatch=(...xs)=>!context.pu.query||xs.join(' ').toLocaleLowerCase('ru').includes(context.pu.query.toLocaleLowerCase('ru').trim());
 const search=(placeholder='Поиск',extra='',add='')=>`<div class="pp-tools"><input id="pp-search" type="search" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" value="${esc(context.pu.query)}">${extra}<span class="pp-flex"></span>${add}</div>`;
-const fieldRows=(fields)=>`<dl class="pp-fields">${fields.map(f=>`<div class="pp-field ${context.pu.highlight===f.id?'pp-highlight':''}"><dt>${esc(f.label)}</dt><dd id="passport-field-${esc(f.id)}" ${blank(f.value)?'class="pp-missing"':''}>${esc(str(f.value))}</dd></div>`).join('')}</dl>`;
+const fieldRows=(fields)=>`<dl class="pp-fields">${fields.map(f=>`<div class="pp-field ${context.pu.highlight===f.id?'pp-highlight':''}"><dt>${esc(f.label)}</dt><dd ${f.id?`id="passport-field-${esc(f.id)}"`:''} ${blank(f.value)?'class="pp-missing"':''}>${esc(str(f.value))}</dd></div>`).join('')}</dl>`;
 function infoBody(tab){
  const id=context.id,fields=fieldsFor(id,tab).filter(f=>selectedSource(f.source));
  return section(categories.basic.tabs[tab],fields.length?fieldRows(fields):empty('Нет данных по выбранным источникам'),allowed('edit')?button('info-edit','Редактировать',tab):'')+(tab==='founders'?founderTable():'')
@@ -123,18 +123,18 @@ function editInfo(tab){
  if(!allowed('edit'))return;
  const fs=fieldsFor(context.id,tab);
  modal(categories.basic.tabs[tab],fs.map(f=>fieldInput(f.id,f.label,blank(f.value)?'':f.value,f.id==='bankNote'||f.id==='extraAddresses'?'textarea':'text',false,null,f.readonly?'readonly':'')).join(''),(fd,d)=>{
- for(const f of fs){if(f.readonly)continue;const v=String(fd.get(f.id)||'').trim();if(v!==String(f.value??'')){d.fields[f.id]=v}}
+ for(const f of fs){if(f.readonly)continue;const v=String(fd.get(f.id)||'').trim();if(['name','short'].includes(f.id)&&!v)throw Error('Наименование организации не может быть пустым.');if(v!==String(f.value??'')){d.fields[f.id]=v}}
  })
 }
 const settings=()=>context.pu.pp||(context.pu.pp={sort:{},page:{},repTab:'people',classId:'',advanced:false,birthFrom:'',birthTo:'',period:A.yearNow()});
 function table(key,headers,rows,actions=''){
  const u=settings(),sort=u.sort[key],ordered=[...rows];
- if(sort)ordered.sort((a,b)=>{const x=a.cells[sort.index],y=b.cells[sort.index];if(blank(x)||blank(y))return blank(x)===blank(y)?0:blank(x)?1:-1;const cmp=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'ru',{numeric:true});return cmp*(sort.dir==='asc'?1:-1)});
+ if(sort)ordered.sort((a,b)=>{const x=a.cells[sort.index],y=b.cells[sort.index];if(blank(x)||blank(y))return blank(x)===blank(y)?0:blank(x)?1:-1;const dateVal=v=>{const m=String(v).match(/^(\d{2})\.(\d{2})\.(\d{4})$/);return m?m[3]+m[2]+m[1]:String(v)};const cmp=typeof x==='number'&&typeof y==='number'?x-y:dateVal(x).localeCompare(dateVal(y),'ru',{numeric:true});return cmp*(sort.dir==='asc'?1:-1)});
  const count=ordered.length,pages=Math.max(1,Math.ceil(count/25)),page=u.page[key]=Math.max(1,Math.min(pages,u.page[key]||1));
- return `<div class="pp-tablewrap"><table class="mg-table pp-table"><thead><tr>${headers.map((label,i)=>`<th aria-sort="${sort?.index===i?(sort.dir==='asc'?'ascending':'descending'):'none'}"><button type="button" data-pp="sort" data-pp-value="${key}|${i}">${esc(label)} <span>${sort?.index===i?(sort.dir==='asc'?'↑':'↓'):'↕'}</span></button></th>`).join('')}${actions?'<th></th>':''}</tr></thead><tbody>${ordered.slice((page-1)*25,page*25).map(r=>`<tr>${r.cells.map((c,i)=>`<td>${i===0&&r.open?button(r.open,blank(c)?'—':c,r.id,'class="pp-row-open"'):esc(blank(c)?'—':c)}</td>`).join('')}${actions?`<td class="pp-row-actions">${r.open?button(r.open,'Открыть',r.id):''}${r.edit&&allowed('edit')?button(r.edit,'Изменить',r.id):''}${r.remove&&allowed('delete')?button(r.remove,'Удалить',r.id):''}</td>`:''}</tr>`).join('')||`<tr><td colspan="${headers.length+(actions?1:0)}" class="pp-empty">Записей нет</td></tr>`}</tbody></table></div>${pages>1?`<footer class="pp-pager"><span>${(page-1)*25+1}–${Math.min(page*25,count)} из ${count}</span>${button('page','‹',key+'|'+(page-1),page<=1?'disabled':'')}<span>${page} / ${pages}</span>${button('page','›',key+'|'+(page+1),page>=pages?'disabled':'')}</footer>`:''}`
+ return `<div class="pp-tablewrap"><table class="mg-table pp-table"><thead><tr>${headers.map((label,i)=>`<th aria-sort="${sort?.index===i?(sort.dir==='asc'?'ascending':'descending'):'none'}"><button type="button" data-pp="sort" data-pp-value="${key}|${i}">${esc(label)} <span>${sort?.index===i?(sort.dir==='asc'?'↑':'↓'):'↕'}</span></button></th>`).join('')}${actions?'<th></th>':''}</tr></thead><tbody>${ordered.slice((page-1)*25,page*25).map(r=>`<tr>${r.cells.map((c,i)=>`<td>${i===0&&r.open?`<button type="button" class="pp-name-link" data-pp="${esc(r.open)}" data-pp-value="${esc(r.id)}">${esc(blank(c)?'—':c)}</button>`:esc(blank(c)?'—':c)}</td>`).join('')}${actions?`<td class="pp-row-actions">${r.edit&&allowed('edit')?button(r.edit,'Изменить',r.id):''}${r.remove&&allowed('delete')?button(r.remove,'Удалить',r.id):''}</td>`:''}</tr>`).join('')||`<tr><td colspan="${headers.length+(actions?1:0)}" class="pp-empty">Записей нет</td></tr>`}</tbody></table></div>${pages>1?`<footer class="pp-pager"><span>${(page-1)*25+1}–${Math.min(page*25,count)} из ${count}</span>${button('page','‹',key+'|'+(page-1),page<=1?'disabled':'')}<span>${page} / ${pages}</span>${button('page','›',key+'|'+(page+1),page>=pages?'disabled':'')}</footer>`:''}`
 }
 function recordList(key,headers,items,labels,openAction,addLabel='＋ Добавить'){
- const rows=items.filter(x=>rowFilter(x)&&searchMatch(...labels(x))).map(x=>({id:x.id,cells:labels(x),open:openAction,edit:openAction,remove:'delete-record:'+key}));
+ const rows=items.filter(x=>rowFilter(x)&&searchMatch(...labels(x))).map(x=>({id:x.id,cells:labels(x),open:'record-open:'+key,edit:openAction,remove:'delete-record:'+key}));
  return search('Поиск','',allowed('create')?button(openAction,addLabel,'','',true):'')+table(key,headers,rows,true)
 }
 function founderTable(){const d=data(context.id);return recordList('founders',['Наименование учредителя','ИНН','Адрес','Телефон'],d.founders,x=>[x.name,x.inn,x.address,x.phone],'founder-form')}
@@ -152,6 +152,10 @@ function recordForm(k,key=''){
  const x={id:old?.id||uid(),passportManual:true};for(const [n,l,req,t] of fields){x[n]=String(fd.get(n)||'').trim();if(req&&!x[n])throw Error('Заполните поле «'+l+'».');if(t==='date'&&x[n])A.date(x[n])}
  if(old)d[k]=d[k].map(r=>r.id===old.id?x:r);else d[k].push(x)
  },action)
+}
+function recordOpen(k,key){
+ const x=by(data(context.id)[k],key);if(!x)return;
+ modal(x.name||'Карточка',fieldRows(genericFields[k].map(([n,l,req,t])=>({label:l,value:t==='date'?fullDate(x[n]):x[n]})))+`<div class="pp-inline-actions">${allowed('edit')?button(({founders:'founder-form',representatives:'representative-form',documents:'document-form'})[k],'Редактировать',key):''}</div>`)
 }
 function deleteRecord(k,key){
  if(!allowed('delete'))return;
@@ -199,10 +203,12 @@ function staffForm(key=''){
  d.appointments=d.appointments.filter(a=>a.id!==x.id);d.appointments.push(x)
  },action)
 }
+const referenceMemo=new Map();
 function referencedLessons(id,field,ref){
+ const memoKey=id+'|'+field+'|'+ref;if(referenceMemo.has(memoKey))return referenceMemo.get(memoKey);
  const list=[];try{const y=A.yearNow(),read=A.read(id,y);const visit=(x)=>{if(!x||typeof x!=='object')return;if(x[field]===ref&&x.subjectId)list.push(x);for(const v of Object.values(x))if(v&&typeof v==='object')visit(v)};visit(read.templates);visit(read.snapshots);visit(read.overrides);
  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k?.startsWith('ailam.school-lessons.v1.'+id+'.'))try{visit(JSON.parse(localStorage.getItem(k)))}catch{}}
- }catch{}return list
+ }catch{}referenceMemo.set(memoKey,list);return list
 }
 function classCards(){
  const id=context.id,cl=cat(id).classes.filter(x=>rowFilter(x,'sg')&&searchMatch(x.name,x.profile,teacherName(id,x.leaderId))).sort((a,b)=>a.name.localeCompare(b.name,'ru',{numeric:true}));
@@ -246,8 +252,8 @@ function groupsBody(){
 }
 function groupForm(key=''){
  const id=context.id,g=key?by(cat(id).groups,key):null,action=key?'edit':'create';if(!allowed(action)||key&&!g)return;
- const existing=key?referencedLessons(id,'groupId',key):[],base=existing[0]||{};
- modal(key?'Изменить подгруппу':'Добавить подгруппу',fieldInput('name','Название подгруппы',g?.name||'','text',true)+choose('class','Класс',g?.classId||'',cat(id).classes)+choose('subject','Предмет',g?.subjectId||base.subjectId||'',cat(id).subjects,false)+choose('teacher','Преподаватель',g?.teacherId||base.teacherId||'',cat(id).teachers,false),(fd,d)=>{
+ const existing=key?referencedLessons(id,'groupId',key):[],single=k=>{const vals=[...new Set(existing.map(l=>l[k]).filter(Boolean))];return vals.length===1?vals[0]:''},base={subjectId:single('subjectId'),teacherId:single('teacherId')};
+ modal(key?'Изменить подгруппу':'Добавить подгруппу',fieldInput('name','Название подгруппы',g?.name||'','text',true)+choose('class','Класс',g?.classId||'',cat(id).classes)+choose('subject','Предмет',g?.subjectId??base.subjectId??'',cat(id).subjects,false)+choose('teacher','Преподаватель',g?.teacherId??base.teacherId??'',cat(id).teachers,false),(fd,d)=>{
  const name=String(fd.get('name')||'').trim(),classId=String(fd.get('class')||''),subjectId=String(fd.get('subject')||''),teacherId=String(fd.get('teacher')||'');
  if(!name||!by(cat(id).classes,classId))throw Error('Укажите название и класс.');
  if(cat(id).groups.some(x=>x.id!==key&&x.classId===classId&&x.name.toLowerCase()===name.toLowerCase()))throw Error('Такая подгруппа уже существует.');
@@ -291,15 +297,15 @@ function memberForm(key=''){
 function shiftsBody(){
  const id=context.id,y=Number(settings().period),cal=S.read(id,y);
  const rows=cat(id).classes.filter(c=>selectedSource('ailam')&&searchMatch(c.name,String(y))).map(c=>({id:c.id,cells:[c.name,y+' / '+(y+1),cal.classShifts[c.name]||cal.classShifts[c.baseName]||1],edit:'shift-form'}));
- return search('Поиск',`<select id="pp-period" aria-label="Учебный период">${[A.yearNow()-1,A.yearNow(),A.yearNow()+1].map(n=>`<option value="${n}" ${y===n?'selected':''}>${n} / ${n+1}</option>`).join('')}</select>`,allowed('edit')?button('shift-form','＋ Добавить','','',true):'')+table('shifts',['Класс','Учебный период','Смена'],rows,true)
+ return search('Поиск',`<select id="pp-period" aria-label="Учебный период">${[A.yearNow()-1,A.yearNow(),A.yearNow()+1].map(n=>`<option value="${n}" ${y===n?'selected':''}>${n} / ${n+1}</option>`).join('')}</select>`,allowed('edit')&&S.canEdit(id)?button('shift-form','＋ Добавить','','',true):'')+table('shifts',['Класс','Учебный период','Смена'],rows,true)
 }
 function shiftForm(key=''){
- if(!allowed('edit'))return;
+ if(!allowed('edit')||!S.canEdit(context.id))return;
  const id=context.id,y=Number(settings().period),cal=S.read(id,y),cl=key?by(cat(id).classes,key):null;
  modal('Смена класса',choose('class','Класс',key,cat(id).classes)+fieldRows([{label:'Учебный период',value:y+' / '+(y+1)}])+fieldInput('shift','Смена',cl?(cal.classShifts[cl.name]||cal.classShifts[cl.baseName]||1):1,'text',true,[[1,'1'],[2,'2']]),(fd,d)=>{
  const c=by(cat(id).classes,String(fd.get('class')));if(!c)throw Error('Выберите класс.');
  const shift=Number(fd.get('shift'));if(![1,2].includes(shift))throw Error('Выберите смену.');
- const next=clone(cal);next.classShifts[c.name]=shift;S.save(id,y,next,cal.revision,'Изменена смена класса',c.name+' · '+shift);
+ const next=clone(cal);next.classShifts[c.name]=shift;S.save(id,y,next,cal.revision,'Изменена смена класса',c.name+' · '+shift);return false;
  },'edit')
 }
 function studentsBody(){
@@ -317,7 +323,7 @@ function studentForm(key=''){
  if(birthDate){A.date(birthDate);if(birthDate>A.today())throw Error('Дата рождения не может быть в будущем.')}
  if(s&&classId!==s.classId)throw Error('Перевод существующего ученика требует оформления движения обучающегося.');
  const row={...(s||{id:id+'-student-pp-'+uid(),groupId:'',parentStatus:'Нет контакта',demo:true}),name,birthDate,classId,className:className(id,classId)};
- row.groupId=s?.passportBaseGroup||s?.groupId||'';delete row.passportBaseGroup;writeCatalog(id,d,'students',row)
+ row.groupId=s?.passportBaseGroup??s?.groupId??'';delete row.passportBaseGroup;writeCatalog(id,d,'students',row)
  },action)
 }
 function studentOpen(key){
@@ -391,8 +397,9 @@ function fit(){const s=$('pp-tree-stage'),v=$('pp-tree-viewport');if(!s||!v)retu
 function render(id,hooks){
  id=String(id);if(!allowed('view',id))return empty('Цифровой паспорт недоступен.');
  applyOrg(id);if(org(id).type)cat(id);
- context={id,...hooks};
+ context={id,...hooks};referenceMemo.clear();
  const p=hooks.pu;
+ if(!org(id).type&&p.tab==='teachers')p.tab='leadership';
  const visibleCategories=Object.fromEntries(Object.entries(categories).filter(([k])=>!!org(id).type||['basic','structure','staff'].includes(k)).map(([k,v])=>[k,v.name]));
  if(!Object.hasOwn(visibleCategories,parentTab(p.tab)))p.tab='basic';
  if(parentTab(p.tab)==='staff'&&p.tab==='staff')p.tab='leadership';
@@ -414,14 +421,14 @@ function render(id,hooks){
 function repaint(){if(context&&state.view==='passport')window.AilamPortalUI.main()}
 function reportError(err){const box=$('pp-error');if(box&&$('pp-dialog')?.open)box.textContent=err.message;else alert(err.message||'Не удалось выполнить действие.')}
 function openRecord(id,table,key){
- if(!allowed('view',id))return false;
+ id=String(id);if(!allowed('view',id))return false;
  // Dashboard links reuse the passport's own cards and registry identifiers.
  const old=context;
- if(!context||context.id!==id){window.AilamPortalUI.organization(id)}
+ if(!context||context.id!==id||state.view!=='passport'){window.AilamPortalUI.organization(id)}
  if(!context||context.id!==id)return false;
  if(table==='classes'){classStudents(key);return true}
  if(table==='students'){studentOpen(key);return true}
- if(table==='teachers'){context.pu.tab='teachers';const t=by(cat(id).teachers,key);if(t){modal(t.name,fieldRows([{label:'Предметы',value:subjects(id,t.subjects)},{label:'Нагрузка, ч/нед.',value:t.contractHours}]));return true}}
+ if(table==='teachers'){context.pu.tab='teachers';context.pu.query='';repaint();const t=by(cat(id).teachers,key);if(t){modal(t.name,fieldRows([{label:'Предметы',value:subjects(id,t.subjects)},{label:'Нагрузка, ч/нед.',value:t.contractHours}]));return true}}
  if(old)context=old;return false
 }
 document.addEventListener('click',e=>{
@@ -439,6 +446,7 @@ document.addEventListener('click',e=>{
  else if(k==='representative-form')recordForm('representatives',v);
  else if(k==='document-form')recordForm('documents',v);
  else if(k.startsWith('delete-record:'))deleteRecord(k.slice(14),v);
+ else if(k.startsWith('record-open:'))recordOpen(k.slice(12),v);
  else if(k==='staff-open')staffOpen(v);
  else if(k==='staff-form')staffForm(v);
  else if(k==='staff-remove'){if(allowed('delete')&&confirm('Удалить назначение?')){const d=clone(data(id));d.appointments=d.appointments.filter(x=>x.id!==v);persist(id,d);close();repaint()}}
@@ -475,7 +483,7 @@ document.addEventListener('submit',e=>{
  if(e.target.id!=='pp-form')return;e.preventDefault();
  const s=dialogSession;if(!s)return;
  try{if(!context||s.id!==context.id||s.actor!==P.actor()?.id||!allowed(s.action)||s.revision!==data(s.id).revision)throw Error('Контекст изменился. Откройте форму заново.');
- const next=clone(data(s.id));s.save(new FormData(e.target),next);persist(s.id,next);close();repaint()
+ const next=clone(data(s.id));const saved=s.save(new FormData(e.target),next);if(saved!==false)persist(s.id,next);close();repaint()
  }catch(err){reportError(err)}
 });
 document.addEventListener('input',e=>{if(e.target.id!=='pp-search'||!context)return;context.pu.query=e.target.value;settings().page={};const pos=e.target.selectionStart;repaint();const input=$('pp-search');input?.focus();try{input?.setSelectionRange(pos,pos)}catch{}});
