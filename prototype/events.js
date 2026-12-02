@@ -27,7 +27,7 @@ const baseAllowed=k=>window.AilamPreviewPermissions?.allowed('events',k)!==false
 const allowedView=()=>!!actor()&&P.allowed('events')&&baseAllowed('view');
 const canCreate=()=>allowedView()&&!P.student()&&actor().role!=='parent'&&baseAllowed('create')&&(actionValue('create')===true||P.canEdit(actor().org));
 function canManage(event,action){
- const p=actor();return !!p&&!P.student()&&p.role!=='parent'&&allowedView()&&baseAllowed(action)&&visible(event,p)&&event.org===p.org&&(event.author===p.id||p.lead||actionValue(action)===true);
+ const p=actor();return !!p&&!P.student()&&p.role!=='parent'&&allowedView()&&baseAllowed(action)&&canSee(event,p)&&event.org===p.org&&(event.author===p.id||p.lead||actionValue(action)===true);
 }
 function classRows(orgs){
  return orgs.filter(id=>D.orgs[id]?.type).flatMap(id=>{try{return A.catalog(id).classes.map(c=>({id:c.id,name:c.name,org:id}))}catch{return []}});
@@ -84,7 +84,33 @@ function persist(next){
  try{localStorage.setItem(key(),JSON.stringify(next))}catch{throw Error('Не удалось сохранить событие. Проверьте локальное хранилище браузера.')}
  records=next;loadedKey=key();loadError='';
 }
-function relevant(){if(!allowedView())return [];return load().filter(e=>visible(e)&&(!window.AilamPortalUI?.ui?.scope||e.audience.orgs.includes(window.AilamPortalUI.ui.scope)||e.org===window.AilamPortalUI.ui.scope))}
+
+ // Participation is the assigned audience, not verified attendance. The organiser does not rate their own event.
+ function inAudience(ev,p){if(!p||!ev||!ev.audience.orgs.includes(p.org))return false;
+ const a=ev.audience;if(a.kind==='all')return true;if(a.kind==='roles')return a.roles.includes(p.role);if(a.kind==='students')return p.role==='student';if(a.kind==='parents')return p.role==='parent';
+ if(a.kind==='classes'&&p.role==='student'){try{return a.classes.includes(A.catalog(p.org).students.find(s=>s.id===p.studentId)?.classId)}catch{return false}}return false;
+ }
+ function managementVisible(ev,p=actor()){return !!p&&!P.student()&&!!p.lead&&(P.visibleOrg(ev.org)||ev.audience.orgs.some(id=>P.visibleOrg(id)))}
+ function canSee(ev,p=actor()){return visible(ev,p)||managementVisible(ev,p)}
+ function ratingSummary(ev){const rows=Object.values(ev.ratings||{}).filter(x=>Number.isInteger(x?.score)&&x.score>=1&&x.score<=5);return {count:rows.length,average:rows.length?rows.reduce((n,x)=>n+x.score,0)/rows.length:null}}
+ function audienceCounts(ev,scope=null){
+ const a=ev.audience,ids=new Set(a.orgs.map(String).filter(id=>!scope||scope.includes(id)));
+ const staff=new Set(),students=new Set(),parents=new Set();
+ const wantsStudents=['all','students','classes'].includes(a.kind),wantsParents=['all','parents'].includes(a.kind);
+ let studentKnown=true,parentKnown=true;
+ for(const id of ids){
+ const people=Object.values(D.people).filter(p=>String(p.org)===id);
+ for(const p of people){if(p.role==='student'||p.role==='parent')continue;if(a.kind==='all'||a.kind==='roles'&&a.roles.includes(p.role))staff.add(p.id)}
+ if(wantsStudents&&D.orgs[id]?.type){try{for(const t of A.catalog(id).students)if(a.kind!=='classes'||a.classes.includes(t.classId))students.add(id+'|'+t.id)}catch{studentKnown=false}}
+ if(wantsParents&&D.orgs[id]?.type){const profiles=people.filter(p=>p.role==='parent');if(!profiles.length)parentKnown=false;else profiles.forEach(p=>parents.add(p.id))}
+ }
+ return {staff:staff.size,students:studentKnown?students.size:null,parents:parentKnown?parents.size:null};
+ }
+ function canRate(ev){const p=actor();return allowedView()&&!!p&&p.id!==ev.author&&inAudience(ev,p)&&statusOf(ev)==='past'}
+ function feedbackMarkup(ev){const st=ratingSummary(ev),mine=ev.ratings?.[actor()?.id]?.score||0;return `<section class="ev-feedback"><h3>Оценка события</h3><div class="ev-feedback-summary">${st.count?`<strong>${st.average.toLocaleString('ru-RU',{maximumFractionDigits:1})} / 5</strong><span>Оценок: ${st.count}</span>`:'<span>Оценок пока нет</span>'}</div>${canRate(ev)?`<div class="ev-stars" role="group" aria-label="Ваша оценка">${[1,2,3,4,5].map(i=>`<button type="button" class="ev-star ${i<=mine?'selected':''}" data-event-action="rate" data-event-id="${esc(ev.id)}" data-event-score="${i}" aria-label="Оценка ${i} из 5" aria-pressed="${i===mine}">★</button>`).join('')}</div><small>${mine?'Ваша оценка сохранена. Её можно изменить.':'Оцените мероприятие после его завершения.'}</small>`:'<small>Оценивать могут пользователи из аудитории завершённого события, кроме организатора.</small>'}</section>`}
+ function rateEvent(id,score){const ev=find(id);if(!ev||!canRate(ev)||!Number.isInteger(score)||score<1||score>5)throw Error('Оценивание недоступно.');const p=actor(),ratings={...(ev.ratings||{}),[p.id]:{score,at:new Date().toISOString()}};persist(load().map(x=>x.id===id?{...x,ratings}:x));repaint();if(state.view==='overview')window.AilamPortalUI.main();showDetails(id)}
+
+function relevant(){if(!allowedView())return [];return load().filter(e=>canSee(e)&&(!window.AilamPortalUI?.ui?.scope||e.audience.orgs.includes(window.AilamPortalUI.ui.scope)||e.org===window.AilamPortalUI.ui.scope))}
 function filtered(){const q=ui.query.toLocaleLowerCase('ru').trim();return relevant().filter(e=>(!q||[e.title,e.description,e.place,e.type,orgName(e.org)].join(' ').toLocaleLowerCase('ru').includes(q))&&(!ui.type||e.type===ui.type)&&(!ui.audience||e.audience.kind===ui.audience)&&(ui.status==='all'||(ui.status==='active'?['upcoming','ongoing'].includes(statusOf(e)):statusOf(e)===ui.status))&&(!ui.mine||e.author===actor()?.id)).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start))}
 const option=(pairs,value)=>pairs.map(([k,n])=>`<option value="${esc(k)}" ${k===value?'selected':''}>${esc(n)}</option>`).join('');
 const options=(xs,value)=>option(xs.map(x=>[x,x]),value);
@@ -117,10 +143,10 @@ function dialog(title,body){
  d.setAttribute('aria-labelledby','ev-dialog-title');if(!d.open)d.showModal();
 }
 function close(){disposeCover();const d=$('ev-dialog');if(d?.open)d.close();activeDialog=null}
-function find(id){return allowedView()?load().find(e=>e.id===id&&visible(e)):undefined}
+function find(id){return allowedView()?load().find(e=>e.id===id&&canSee(e)):undefined}
 function showDetails(id){
  const e=find(id);if(!e)return;disposeCover();activeDialog={kind:'detail',id};
- dialog(e.title,`${coverUI.imageMarkup(e.cover,'ev-detail-cover',e.title)}<div class="ev-detail-top">${statusBadge(e)}<span>${esc(e.type)}</span></div><dl class="ev-details"><dt>Дата и время</dt><dd>${esc(interval(e))} · МСК</dd><dt>Место</dt><dd>${esc(e.place||'Не указано')}</dd><dt>Организатор</dt><dd>${esc(orgName(e.org))} · ${esc(personName(e.author))}</dd><dt>Аудитория</dt><dd>${esc(audienceText(e))}</dd><dt>Организации</dt><dd>${esc(e.audience.orgs.map(orgName).join(', '))}</dd></dl><h3>Описание</h3><div class="ev-description">${esc(e.description||'Описание не добавлено')}</div><div class="ev-form-actions">${canManage(e,'edit')?btn('edit','Редактировать',e.id)+btn('cancel-event',e.cancelled?'Восстановить':'Отменить событие',e.id):''}${canManage(e,'delete')?btn('delete','Удалить',e.id,'secondary','style="color:#a63a35"'):''}${btn('close','Закрыть')}</div><p id="ev-detail-error" class="ev-error" role="alert"></p>`)
+ dialog(e.title,`${coverUI.imageMarkup(e.cover,'ev-detail-cover',e.title)}<div class="ev-detail-top">${statusBadge(e)}<span>${esc(e.type)}</span></div><dl class="ev-details"><dt>Дата и время</dt><dd>${esc(interval(e))} · МСК</dd><dt>Место</dt><dd>${esc(e.place||'Не указано')}</dd><dt>Организатор</dt><dd>${esc(orgName(e.org))} · ${esc(personName(e.author))}</dd><dt>Аудитория</dt><dd>${esc(audienceText(e))}</dd><dt>Организации</dt><dd>${esc(e.audience.orgs.map(orgName).join(', '))}</dd></dl><h3>Описание</h3><div class="ev-description">${esc(e.description||'Описание не добавлено')}</div>${feedbackMarkup(e)}<div class="ev-form-actions">${canManage(e,'edit')?btn('edit','Редактировать',e.id)+btn('cancel-event',e.cancelled?'Восстановить':'Отменить событие',e.id):''}${canManage(e,'delete')?btn('delete','Удалить',e.id,'secondary','style="color:#a63a35"'):''}${btn('close','Закрыть')}</div><p id="ev-detail-error" class="ev-error" role="alert"></p>`)
 }
 function checkboxList(rows,selected,name){return rows.map(([k,n])=>`<label class="ev-check"><input type="checkbox" name="${esc(name)}" value="${esc(k)}" ${selected.includes(k)?'checked':''}><span>${esc(n)}</span></label>`).join('')}
 function dynamicAudience(initial={}){
@@ -172,6 +198,7 @@ function mutation(id,action){
 document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-event-action]');if(!b)return;const k=b.dataset.eventAction,id=b.dataset.eventId;
  if(k==='close'){close();return}if(!allowedView())return;
+ if(k==='rate'){try{rateEvent(id,Number(b.dataset.eventScore))}catch(err){const box=$('ev-detail-error');if(box)box.textContent=err.message}return}
  if(k==='new')showForm('',id);else if(k==='open')showDetails(id);else if(k==='edit')showForm(id);else if(k==='delete'||k==='cancel-event')mutation(id,k);
  else if(k==='mode'){ui.mode=id==='list'?'list':'calendar';repaint()}
  else if(k==='day'){ui.selected=id;ui.month=monthOf(id);repaint()}
@@ -194,5 +221,5 @@ window.addEventListener('message',e=>{
  if(changed&&actor()?.id===targetActor&&window.AilamEntry?.isActive()&&state.view==='events')setTimeout(repaint,0);
 });
 if(!P.studentSections.some(s=>s[2].some(x=>x[0]==='events')))P.studentSections[0][2].push(['events','События']);
-window.AilamEvents={render,open:showDetails,visible,statusOf,calendarDays,validate,canCreate,canManage,filtered,load,monthMove,addDays};
+window.AilamEvents={render,open:showDetails,visible,canSee,inAudience,ratingSummary,audienceCounts,canRate,statusOf,calendarDays,validate,canCreate,canManage,filtered,load,monthMove,addDays};
 })();
