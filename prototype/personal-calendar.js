@@ -167,7 +167,7 @@ function render(compact=false){
  return renderCalendarBody(p,days,data,late,undated,period,selected,available,todayEntries);
 }
 function renderCalendarBody(p,days,data,late,undated,period,selected,available,todayEntries){
- return `<section class="pc-root pc-v9"><header class="pc-heading"><div><h1>Мой календарь</h1><p>${esc(p.name||p.title)} · Московское время</p></div><div class="pc-segment pc-primary-switch">${[['grid','Календарь'],['list','Список']].map(([k,n])=>button('mode',n,k,`aria-pressed="${ui.mode===k}"`)).join('')}</div></header>
+ return `<section class="pc-root pc-v9"><header class="pc-heading"><div><h1>Мой календарь</h1></div><div class="pc-segment pc-primary-switch">${[['grid','Календарь'],['list','Список']].map(([k,n])=>button('mode',n,k,`aria-pressed="${ui.mode===k}"`)).join('')}</div></header>
  <div class="pc-filterbar pc-v9-tools"><div class="pc-segment">${button('prev','‹','','aria-label="Предыдущий период"')}<strong>${esc(ui.mode==='grid'&&ui.span==='day'?dayText(ui.date,true):ui.mode==='grid'&&ui.span==='week'?dayText(days[0])+' — '+dayText(days.at(-1),true):monthText(ui.date))}</strong>${button('next','›','','aria-label="Следующий период"')}${button('today','Сегодня')}</div>
  ${ui.mode==='grid'?`<div class="pc-segment pc-secondary-switch">${[['month','Месяц'],['week','Неделя'],['day','День']].map(([k,n])=>button('span',n,k,`aria-pressed="${ui.span===k}"`)).join('')}</div>`:''}
  <input id="pc-query" type="search" value="${esc(ui.query)}" placeholder="Поиск записи" aria-label="Поиск по календарю">${button('refresh','Обновить')}</div>
