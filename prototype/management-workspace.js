@@ -7,7 +7,8 @@ const today=()=>A.today(),orgName=id=>D.orgs[id]?.short||D.orgs[id]?.name||'—'
 const fmt=x=>typeof x==='number'?x.toLocaleString('ru-RU'):String(x??'');
 const SOURCES={summary:'Сводные',sg:'СГ',ailam:'Айлам',account:'1С',site:'Сайт'};
 const tabs={basic:'Основные сведения',structure:'Структура',staff:'Сотрудники',classes:'Классы',students:'Ученики',education:'Образование',assets:'МТБ',docs:'Документы',services:'Доп. услуги',network:'Подведомственные организации'};
-const allowed=m=>!!P.actor()&&P.allowed(m)&&window.AilamPreviewPermissions?.allowed(m,'view')!==false;
+let releaseViews=null;
+const allowed=m=>!!P.actor()&&P.allowed(m)&&window.AilamPreviewPermissions?.allowed(m,'view')!==false&&(!(typeof state==='object'&&state.view==='overview')||m==='overview'||!Array.isArray(releaseViews)||releaseViews.includes(m));
 const blank=v=>v==null||typeof v==='string'&&['','—','не заполнено','нет данных','не указано'].includes(v.trim().toLowerCase());
 const F=(id,label,value,source,required=false)=>({id,label,value,source,required});
 const field=(id,label,value,source,required=false)=>F(id,label,value,source,required);
@@ -49,7 +50,7 @@ function dataForPassport(id){
  result.tables.docs=[T('compliance','Документы и проверки',cols(['Наименование','ailam'],['Реквизиты','ailam'],['Состояние','ailam'],['Примечание','ailam']), (data.compliance||[]).filter(x=>x.org===id).map(x=>R(x.id,x.title,[x.title,x.reference,x.status,x.note])))];
  return result;
 }
-function missingFields(id){const p=dataForPassport(id);if(!p)return [];return Object.entries(p.fields).flatMap(([tab,fields])=>fields.filter(f=>f.required&&blank(f.value)).map(f=>({org:id,tab,field:f.id,label:f.label,source:f.source})))}
+function missingFields(id){const p=dataForPassport(id);if(!p)return [];return Object.entries(p.fields).flatMap(([tab,fields])=>fields.filter(f=>blank(f.value)&&(f.required||!['parent','municipality'].includes(f.id))).map(f=>({org:id,tab,field:f.id,label:f.label,source:f.source})))}
 const pu={key:'',tab:'basic',sources:new Set(Object.keys(SOURCES)),query:'',pages:{},sort:{},sourceOpen:false,highlight:''};
 const du={key:'',section:'all',filters:{},pages:{},rankDim:'class',rankMetric:'average',period:'7',rankPage:1,rankSearch:'',rankSort:'current'};
 let release='standalone',permissions='',lastPassport=null,registry=new Map(),tableRegistry=new Map(),refreshTimer=0;
@@ -293,7 +294,7 @@ document.addEventListener('toggle',e=>{if(e.target.matches?.('.mg-source-menu'))
 document.addEventListener('close',e=>{if(state.view==='overview'&&e.target.id!=='mg-dialog'){clearTimeout(refreshTimer);refreshTimer=setTimeout(repaint,0)}},true);
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||!e.data?.ailam||e.data.kind!=='presentation')return;
- release=String(e.data.releaseId||'standalone');const next=JSON.stringify([release,e.data.actor,e.data.scope,e.data.rightsByView]);if(next!==permissions){permissions=next;close();clearTimeout(refreshTimer);refreshTimer=setTimeout(repaint,0)}
+ release=String(e.data.releaseId||'standalone');releaseViews=Array.isArray(e.data.releaseViews)?e.data.releaseViews:null;const next=JSON.stringify([release,e.data.actor,e.data.scope,releaseViews,e.data.rightsByView]);if(next!==permissions){permissions=next;close();clearTimeout(refreshTimer);refreshTimer=setTimeout(repaint,0)}
 });
 window.AilamManagement={passport,dashboard,dataForPassport,missingFields,workflowRows,eventRows,returnedTask,ratingPeriod,trendRows,blank};
 })();
