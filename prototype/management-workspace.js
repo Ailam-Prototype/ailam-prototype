@@ -57,14 +57,13 @@ let release='standalone',permissions='',lastPassport=null,registry=new Map(),tab
 function currentOrg(){const ui=window.AilamPortalUI?.ui;return ui?.scope||P.actor()?.org}
 function scopeIds(){const s=window.AilamPortalUI?.ui?.scope;return P.scope().map(String).filter(id=>!s||id===String(s))}
 const button=(action,label,val='',extra='')=>`<button type="button" class="button secondary mg-btn" data-mg="${action}" data-mg-value="${esc(val)}" ${extra}>${esc(label)}</button>`;
-const sourceChip=s=>`<span class="mg-source mg-src-${s}"><i></i>${esc(SOURCES[s]||s)}</span>`;
 function sourceFilter(){
  return `<details class="mg-source-menu" ${pu.sourceOpen?'open':''}><summary>Источник <span>${pu.sources.size}/${Object.keys(SOURCES).length}</span> ⌄</summary><div class="mg-source-popover"><strong>Источники сведений</strong>${Object.entries(SOURCES).map(([k,n])=>`<label class="mg-source-option mg-src-${k}"><input type="checkbox" data-mg-source="${k}" ${pu.sources.has(k)?'checked':''}><i></i><span>${n}</span></label>`).join('')}<div class="mg-source-actions">${button('source-all','Все')}${button('source-none','Снять все')}</div></div></details>`
 }
 function sourceValue(value,source,id=''){return `<span class="mg-field-value mg-src-${source}${blank(value)?' mg-empty-value':''}" ${id?`id="passport-field-${esc(id)}"`:''} title="Источник в демонстрационной схеме: ${esc(SOURCES[source])}">${blank(value)?'Не заполнено':esc(fmt(value))}</span>`}
 function fieldGrid(fields){
  const rows=fields.filter(f=>pu.sources.has(f.source)&&(!pu.query||`${f.label} ${f.value??''}`.toLowerCase().includes(pu.query.toLowerCase())));
- return rows.length?`<dl class="mg-fields">${rows.map(f=>`<div class="mg-field ${pu.highlight===f.id?'mg-highlight':''}"><dt>${esc(f.label)}</dt><dd>${sourceValue(f.value,f.source,f.id)}${sourceChip(f.source)}</dd></div>`).join('')}</dl>`:'<p class="mg-empty">Нет полей по выбранным источникам и поиску.</p>'
+ return rows.length?`<dl class="mg-fields">${rows.map(f=>`<div class="mg-field ${pu.highlight===f.id?'mg-highlight':''}"><dt>${esc(f.label)}</dt><dd>${sourceValue(f.value,f.source,f.id)}</dd></div>`).join('')}</dl>`:'<p class="mg-empty">Нет полей по выбранным источникам и поиску.</p>'
 }
 function passportTable(t){
  const indices=t.columns.map((c,i)=>pu.sources.has(c.source)?i:-1).filter(i=>i>=0);
@@ -86,7 +85,7 @@ function passport(id){
  const fields=p.fields[pu.tab]||[],tables=p.tables[pu.tab]||[];
  return `<section class="mg-root mg-passport"><header class="mg-heading"><div><h1>Цифровой паспорт</h1><p>${esc(p.name)}</p></div><div class="mg-actions">${id!==P.actor().org?button('pass-org','Свой паспорт',P.actor().org):''}${sourceFilter()}</div></header>
  <nav class="mg-tabs" aria-label="Вкладки цифрового паспорта">${order.map(k=>button('pass-tab',p.school&&D.orgs[id].type!=='ОО'&&k==='classes'?'Группы':p.school&&D.orgs[id].type!=='ОО'&&k==='students'?'Обучающиеся':tabs[k],k,`aria-pressed="${pu.tab===k}"`)).join('')}</nav>
- <div class="mg-toolbar"><input id="mg-pass-search" type="search" value="${esc(pu.query)}" placeholder="Поиск по вкладке"><div class="mg-source-legend">${Object.keys(SOURCES).filter(s=>pu.sources.has(s)).map(sourceChip).join('')}</div>${button('pass-missing','Незаполненные поля · '+missingFields(id).length,id)}</div>
+ <div class="mg-toolbar"><input id="mg-pass-search" type="search" value="${esc(pu.query)}" placeholder="Поиск по вкладке">${button('pass-missing','Незаполненные поля · '+missingFields(id).length,id)}</div>
  ${fields.length?`<section class="mg-panel"><header><h2>${esc(tabs[pu.tab])}</h2></header>${fieldGrid(fields)}</section>`:''}${tables.map(passportTable).join('')}${!fields.length&&!tables.length?'<p class="mg-empty">Сведения по вкладке пока не загружены.</p>':''}
  ${pu.tab==='services'?'<p class="mg-note">В прототипе нет подтверждённого источника перечня базовых услуг и мер поддержки. Эти сведения оставлены незаполненными.</p>':''}
  <p class="mg-note">Цвет обозначает предполагаемый источник в схеме прототипа. Значения демонстрационные; СГ, 1С и сайт в реальном времени не подключены. Паспорт не редактирует первичные сведения.</p></section>`;
@@ -100,7 +99,7 @@ function openPassport(id,tab='basic',highlight=''){
  if(highlight)setTimeout(()=>$('passport-field-'+highlight)?.scrollIntoView({block:'center',behavior:'smooth'}),30)
 }
 function missingTable(id){
- const rows=missingFields(id);return `<div class="mg-scroll"><table class="mg-table"><thead><tr><th>Поле</th><th>Вкладка</th><th>Источник</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.label)}</td><td>${esc(tabs[r.tab])}</td><td>${sourceChip(r.source)}</td><td>${button('pass-field','Перейти',[r.org,r.tab,r.field].join('|'))}</td></tr>`).join('')||'<tr><td colspan="4" class="mg-empty">Все проверяемые поля заполнены.</td></tr>'}</tbody></table></div>`;
+ const rows=missingFields(id);return `<div class="mg-scroll"><table class="mg-table"><thead><tr><th>Поле</th><th>Вкладка</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr><td>${sourceValue(r.label,r.source)}</td><td>${esc(tabs[r.tab])}</td><td>${button('pass-field','Перейти',[r.org,r.tab,r.field].join('|'))}</td></tr>`).join('')||'<tr><td colspan="3" class="mg-empty">Все проверяемые поля заполнены.</td></tr>'}</tbody></table></div>`;
 }
 function returnedTask(t){
  if(t.status==='Готово')return false;
@@ -246,7 +245,7 @@ function openPassportRecord(org,table,id){
  const p=dataForPassport(org);if(!allowed('passport')||!p)return;
  const t=Object.values(p.tables).flat().find(t=>t.id===table),row=t?.rows.find(x=>x.id===id);if(!row)return;
  if(table==='network'){openPassport(id);return}
- modal(row.title,`<p class="mg-note">${esc(p.name)} · ${esc(t.title)}</p><dl class="mg-fields">${t.columns.map((c,i)=>`<div class="mg-field"><dt>${esc(c.label)}</dt><dd>${sourceValue(row.cells[i],c.source)}${sourceChip(c.source)}</dd></div>`).join('')}</dl>${button('close','Закрыть')}`);
+ modal(row.title,`<p class="mg-note">${esc(p.name)} · ${esc(t.title)}</p><dl class="mg-fields">${t.columns.map((c,i)=>`<div class="mg-field"><dt>${esc(c.label)}</dt><dd>${sourceValue(row.cells[i],c.source)}</dd></div>`).join('')}</dl>${button('close','Закрыть')}`);
 }
 function openRecord(key){
  const r=registry.get(key);if(!r)return;
