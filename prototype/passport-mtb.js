@@ -45,7 +45,7 @@ function subjectText(r,id){
 function equipmentLabels(rows){
  const names=new Set();for(const r of rows){
  // Legacy course checking uses these equipment labels, while the register uses full item names.
- if(Number(r.count)<=0||['На ремонте'].includes(r.status))continue;
+ if(Number(r.count)<=0||r.actual!=null&&Number(r.actual)<=0||r.status==='На ремонте')continue;
  names.add(r.name);
  if(/компьютер|ноутбук/i.test(r.name))names.add('Компьютеры');
  if(/проектор/i.test(r.name))names.add('Проектор');
@@ -56,7 +56,7 @@ function syncEquipment(data,id){
  for(const r of roomRows(data,id))r.equipment=equipmentLabels(inRoom(data,id,r.number))
 }
 function commit(id,action,mutate){
- const data=read(),original={rooms:clone(data.rooms),resources:clone(data.resources),history:clone(data.history||[])};
+ const data=read(),original={rooms:data.rooms,resources:data.resources,history:clone(data.history||[])};
  const next={rooms:clone(data.rooms),resources:clone(data.resources),courses:data.courses||[],inventory:data.inventory||[]};
  mutate(next);syncEquipment(next,id);
  data.rooms=next.rooms;data.resources=next.resources;
@@ -130,12 +130,12 @@ function roomForm(key=''){
  commit(id,(key?'Параметры кабинета ':'Создан кабинет ')+number,next=>{
  if(roomRows(next,id).some(x=>x.id!==roomId&&norm(x.number).toLowerCase()===number.toLowerCase()))throw Error('Кабинет с таким обозначением уже существует.');
  if(allowAssignment&&[...equipIds].some(k=>!equipmentRows(next,id).some(x=>x.id===k&&(!x.room||x.room===number))))throw Error('Состав оборудования изменился. Откройте форму заново.');
- const row={...(r||{id:roomId,org:id,number,resourceId,classes:A.catalog(id).classes.map(c=>c.id),active:true,equipment:[]}),name,capacity,subjects:subjectIds,responsibleId:teacher?.id||'',teacher:teacher?.name||(responsibleKey==='legacy'?preserveTeacher:''),wiredInternet:triState(fd.get('wired')),wifi:triState(fd.get('wifi'))};
+ const row={...(r||{id:roomId,org:id,number,resourceId,classes:A.catalog(id).classes.map(c=>c.id),active:true,equipment:[]}),resourceId,name,capacity,subjects:subjectIds,responsibleId:teacher?.id||'',teacher:teacher?.name||(responsibleKey==='legacy'?preserveTeacher:''),wiredInternet:triState(fd.get('wired')),wifi:triState(fd.get('wifi'))};
  const index=next.rooms.findIndex(x=>x.id===roomId);if(index>=0)next.rooms[index]=row;else next.rooms.push(row);
  const resource=next.resources.find(x=>x.id===resourceId&&x.org===id);
  if(resource){resource.name=name;resource.owner=row.teacher}
  else next.resources.push({id:resourceId,org:id,name,type:'Помещение',room:number,count:1,actual:1,status:'Исправно',use:'Задействовано',owner:row.teacher});
- if(allowAssignment)for(const e of equipmentRows(next,id)){if(equipIds.has(e.id))e.room=number;else if(e.room===number)e.room=''}
+ if(allowAssignment)for(const e of equipmentRows(next,id)){const to=equipIds.has(e.id)?number:e.room===number?'':e.room;if(to!==e.room){e.room=to;e.use=to?'Задействовано':'Резерв'}}
  });return false
  },action)
 }
@@ -192,7 +192,7 @@ function deleteEquipment(key){
  commit(id,'Удалено оборудование: '+x.name,next=>{next.resources=next.resources.filter(r=>r.id!==key)});ctx.close();ctx.repaint()
 }
 function render(tab,hooks){
- ctx=hooks;
+ ctx=hooks;syncEquipment(read(),hooks.id);
  return tab==='equipment'?equipmentBody():roomBody()
 }
 function handle(k,v){
