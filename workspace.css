@@ -7,3 +7,17 @@ body{min-width:320px}#workspaceHeader{display:flex;flex-direction:column;align-i
 @media(max-width:760px){.topbar{flex-wrap:wrap}.topbar nav{order:3;flex-basis:100%}.topbar .brand{flex:1}.preview-context{flex-basis:100%;flex-wrap:wrap}#previewControls{flex-wrap:wrap}.contextbar{gap:5px}.context-select span{display:none}#previewActor,#previewMode{max-width:155px}.version-scope{font-size:10px}#workspaceMain #content{padding:10px}.is-design #workspaceMain #content{padding:0}}
 
 .preview-canvas.is-unavailable #rev26Frame{visibility:hidden}.preview-canvas.is-unavailable .design-notice{top:50%;transform:translate(-50%,-50%);box-shadow:none;background:#fff;border-color:#e1e5eb;color:#526174;padding:18px 22px;text-align:center}.preview-full #designWorkspace::after{content:"Esc — выйти из полного экрана";position:absolute;right:12px;bottom:12px;background:#fff;border:1px solid #dce1e8;padding:5px 9px;border-radius:6px;pointer-events:none;color:#526174;font-size:12px;z-index:10}
+
+/* Focused preview: hide both constructor rows without unmounting the application. */
+#hideWorkspaceHeader{display:none;align-items:center;justify-content:center;flex-shrink:0;gap:5px;border:1px solid #dce1e8;border-radius:6px;background:#fff;padding:5px 8px;height:30px;font-size:12px;color:#526174;white-space:nowrap}
+.is-design #hideWorkspaceHeader{display:inline-flex}
+#hideWorkspaceHeader:hover,#restoreWorkspaceHeader:hover{background:#edf2f8}
+#restoreWorkspaceHeader{display:none}
+.is-design.workspace-chrome-hidden #workspaceHeader{display:none!important}
+.is-design.workspace-chrome-hidden #restoreWorkspaceHeader{display:inline-flex;position:fixed;bottom:12px;left:12px;z-index:15;align-items:center;gap:7px;padding:7px 10px;border:1px solid #cfd7e2;border-radius:7px;background:#fff;color:#405268;box-shadow:0 2px 8px #152b401a;font-size:12px;font-weight:550;line-height:18px;cursor:pointer}
+#restoreWorkspaceHeader[hidden]{display:none!important}
+#hideWorkspaceHeader:focus-visible,#restoreWorkspaceHeader:focus-visible{outline:2px solid #749ac4;outline-offset:2px}
+.preview-full #restoreWorkspaceHeader{display:none!important}
+.topbar,.contextbar{min-height:36px;padding:3px 10px}
+.contextbar{min-height:36px}
+@media(max-width:760px){#hideWorkspaceHeader span{display:none}.topbar,.contextbar{padding:3px 8px}}
