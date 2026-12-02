@@ -6,7 +6,7 @@ const TYPES={lesson:'Уроки',course:'Дополнительные занят
 const MODULE={lesson:'lms-schedule',course:'courses',event:'events',meeting:'conferences',document:'documents',assignment:'tasks',task:'worktasks',procurement:'procurement'};
 const DEADLINES=['document','assignment','task','procurement'];
 const ui={context:'',date:'',mode:'grid',span:'month',kinds:new Set(Object.keys(TYPES)),completed:false,query:'',scope:'',notice:'',filtersOpen:false};
-let releaseId='standalone',permissionsSignature='',lastEntries=[],timer=0;
+let releaseViews=null,releaseId='standalone',permissionsSignature='',lastEntries=[],timer=0;
 const dateOnly=v=>{if(typeof v!=='string')return '';const iso=v.match(/^\d{4}-\d{2}-\d{2}(?=$|T| )/)?.[0],parts=v.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);const d=iso||(parts?parts[3]+'-'+parts[2]+'-'+parts[1]:'');try{A.date(d);return d}catch{return ''}};
 const today=()=>A.today();
 const dayText=(d,full=false)=>new Date(d+'T12:00:00Z').toLocaleDateString('ru-RU',full?{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}:{day:'numeric',month:'short',timeZone:'UTC'});
@@ -18,7 +18,7 @@ const own=(o,k)=>!!o&&Object.hasOwn(o,k);
 const orgName=id=>D.orgs[id]?.short||D.orgs[id]?.name||'';
 function access(kind){
  let mod=MODULE[kind];if(kind==='lesson'&&P.student())mod='my-schedule';if(!mod)return false;
- return P.allowed(mod)&&window.AilamPreviewPermissions?.allowed(mod,'view')!==false;
+ return P.allowed(mod)&&window.AilamPreviewPermissions?.allowed(mod,'view')!==false&&(!Array.isArray(releaseViews)||releaseViews.includes(mod));
 }
 function closedAssignment(t){return C.taskClosed(t)}
 function doneStatus(s){return ['Исполнено','Не исполнено','Принято','Готово','Завершено','Завершена','Отменено','Отменена'].includes(s)}
@@ -216,7 +216,7 @@ document.addEventListener('toggle',e=>{if(e.target.matches?.('.pc-filters'))ui.f
 document.addEventListener('close',()=>{if(['my-calendar','profile'].includes(state.view)){clearTimeout(timer);timer=setTimeout(repaint,0)}},true);
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||!e.data?.ailam||e.data.kind!=='presentation')return;
- const signature=JSON.stringify([e.data.releaseId,e.data.actor,e.data.scope,e.data.rightsByView]);releaseId=String(e.data.releaseId||'standalone');
+ releaseViews=Array.isArray(e.data.releaseViews)?e.data.releaseViews:null;const signature=JSON.stringify([e.data.releaseId,e.data.actor,e.data.scope,releaseViews,e.data.rightsByView]);releaseId=String(e.data.releaseId||'standalone');
  if(signature!==permissionsSignature){permissionsSignature=signature;if(state.view==='my-calendar'){clearTimeout(timer);timer=setTimeout(repaint,0)}}
 });
 window.AilamPersonalCalendar={render,collect,buildDeadlines,daysFor,dateOnly,overdue};
