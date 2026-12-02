@@ -39,6 +39,7 @@ function roleRows(orgs){
 function visible(event,p=actor()){
  if(!p||!event)return false;
  if(event.author===p.id)return true;
+ if((event.excludedInvitees||[]).includes(p.id))return false;
  if(!event.audience.orgs.includes(p.org))return false;
  const a=event.audience;
  if(a.kind==='all')return true;
@@ -86,7 +87,7 @@ function persist(next){
 }
 
  // Participation is the assigned audience, not verified attendance. The organiser does not rate their own event.
- function inAudience(ev,p){if(!p||!ev||!ev.audience.orgs.includes(p.org))return false;
+ function inAudience(ev,p){if(!p||!ev||!ev.audience.orgs.includes(p.org)||(ev.excludedInvitees||[]).includes(p.id))return false;
  const a=ev.audience;if(a.kind==='all')return true;if(a.kind==='roles')return a.roles.includes(p.role);if(a.kind==='students')return p.role==='student';if(a.kind==='parents')return p.role==='parent';
  if(a.kind==='classes'&&p.role==='student'){try{return a.classes.includes(A.catalog(p.org).students.find(s=>s.id===p.studentId)?.classId)}catch{return false}}return false;
  }
@@ -99,9 +100,9 @@ function persist(next){
  const wantsStudents=['all','students','classes'].includes(a.kind),wantsParents=['all','parents'].includes(a.kind);
  let studentKnown=true,parentKnown=true;
  for(const id of ids){
- const people=Object.values(D.people).filter(p=>String(p.org)===id);
+ const people=Object.values(D.people).filter(p=>String(p.org)===id&&!(ev.excludedInvitees||[]).includes(p.id));
  for(const p of people){if(p.role==='student'||p.role==='parent')continue;if(a.kind==='all'||a.kind==='roles'&&a.roles.includes(p.role))staff.add(p.id)}
- if(wantsStudents&&D.orgs[id]?.type){try{for(const t of A.catalog(id).students)if(a.kind!=='classes'||a.classes.includes(t.classId))students.add(id+'|'+t.id)}catch{studentKnown=false}}
+ if(wantsStudents&&D.orgs[id]?.type){try{for(const t of A.catalog(id).students)if((a.kind!=='classes'||a.classes.includes(t.classId))&&!Object.values(D.people).some(p=>p.org===id&&p.studentId===t.id&&(ev.excludedInvitees||[]).includes(p.id)))students.add(id+'|'+t.id)}catch{studentKnown=false}}
  if(wantsParents&&D.orgs[id]?.type){const profiles=people.filter(p=>p.role==='parent');if(!profiles.length)parentKnown=false;else profiles.forEach(p=>parents.add(p.id))}
  }
  return {staff:staff.size,students:studentKnown?students.size:null,parents:parentKnown?parents.size:null};
@@ -146,7 +147,7 @@ function close(){disposeCover();const d=$('ev-dialog');if(d?.open)d.close();acti
 function find(id){return allowedView()?load().find(e=>e.id===id&&canSee(e)):undefined}
 function showDetails(id){
  const e=find(id);if(!e)return;disposeCover();activeDialog={kind:'detail',id};
- dialog(e.title,`${coverUI.imageMarkup(e.cover,'ev-detail-cover',e.title)}<div class="ev-detail-top">${statusBadge(e)}<span>${esc(e.type)}</span></div><dl class="ev-details"><dt>Дата и время</dt><dd>${esc(interval(e))} · МСК</dd><dt>Место</dt><dd>${esc(e.place||'Не указано')}</dd><dt>Организатор</dt><dd>${esc(orgName(e.org))} · ${esc(personName(e.author))}</dd><dt>Аудитория</dt><dd>${esc(audienceText(e))}</dd><dt>Организации</dt><dd>${esc(e.audience.orgs.map(orgName).join(', '))}</dd></dl><h3>Описание</h3><div class="ev-description">${esc(e.description||'Описание не добавлено')}</div>${feedbackMarkup(e)}<div class="ev-form-actions">${canManage(e,'edit')?btn('edit','Редактировать',e.id)+btn('cancel-event',e.cancelled?'Восстановить':'Отменить событие',e.id):''}${canManage(e,'delete')?btn('delete','Удалить',e.id,'secondary','style="color:#a63a35"'):''}${btn('close','Закрыть')}</div><p id="ev-detail-error" class="ev-error" role="alert"></p>`)
+ dialog(e.title,`${coverUI.imageMarkup(e.cover,'ev-detail-cover',e.title)}<div class="ev-detail-top">${statusBadge(e)}<span>${esc(e.type)}</span></div><dl class="ev-details"><dt>Дата и время</dt><dd>${esc(interval(e))} · МСК</dd><dt>Место</dt><dd>${esc(e.place||'Не указано')}</dd><dt>Организатор</dt><dd>${esc(orgName(e.org))} · ${esc(personName(e.author))}</dd><dt>Аудитория</dt><dd>${esc(audienceText(e))}</dd><dt>Организации</dt><dd>${esc(e.audience.orgs.map(orgName).join(', '))}</dd></dl>${e.author===actor()?.id&&(e.excludedInvitees||[]).length?`<p class="ev-hint">Не приглашены из-за личных настроек: ${e.excludedInvitees.length} демопрофилей.</p>`:''}<h3>Описание</h3><div class="ev-description">${esc(e.description||'Описание не добавлено')}</div>${feedbackMarkup(e)}<div class="ev-form-actions">${canManage(e,'edit')?btn('edit','Редактировать',e.id)+btn('cancel-event',e.cancelled?'Восстановить':'Отменить событие',e.id):''}${canManage(e,'delete')?btn('delete','Удалить',e.id,'secondary','style="color:#a63a35"'):''}${btn('close','Закрыть')}</div><p id="ev-detail-error" class="ev-error" role="alert"></p>`)
 }
 function checkboxList(rows,selected,name){return rows.map(([k,n])=>`<label class="ev-check"><input type="checkbox" name="${esc(name)}" value="${esc(k)}" ${selected.includes(k)?'checked':''}><span>${esc(n)}</span></label>`).join('')}
 function dynamicAudience(initial={}){
@@ -185,7 +186,7 @@ function saveForm(f){
  const fd=new FormData(f),get=k=>String(fd.get(k)||'').trim(),unique=k=>[...new Set(fd.getAll(k).map(String))];
  const kind=get('audience'),a={kind,orgs:unique('orgs'),roles:kind==='roles'?unique('roles'):[],classes:kind==='classes'?unique('classes'):[]};
  const event={...old,id:old?.id||globalThis.crypto?.randomUUID?.()||'event-'+Date.now()+'-'+Math.random().toString(36).slice(2),org:old?.org||p.org,author:old?.author||p.id,title:get('title'),type:get('type'),date:get('date'),endDate:get('endDate'),start:get('start'),end:get('end'),place:get('place'),description:get('description'),cover:coverEditor?coverEditor.getCover():coverUI.validCover(old?.cover),audience:a,cancelled:old?.cancelled||false,updatedAt:new Date().toISOString()};
- validate(event,p);const next=load().filter(e=>e.id!==event.id).concat(event);persist(next);ui.month=monthOf(event.date);ui.selected=event.date;close();repaint();showDetails(event.id);
+ validate(event,p);if(window.AilamAccount)event.excludedInvitees=window.AilamAccount.eventExclusions(event,old,inAudience,p.id);const next=load().filter(e=>e.id!==event.id).concat(event);persist(next);ui.month=monthOf(event.date);ui.selected=event.date;close();repaint();showDetails(event.id);
 }
 function mutation(id,action){
  const event=find(id);if(!event)return;
