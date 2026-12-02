@@ -20,7 +20,7 @@
  function presentation(){
  const all=ctx.catalog.modules,knownViews=[...new Set(all.map(view).filter(Boolean))],allowed=modules().map(view).filter(Boolean);
  const rightsByView=Object.fromEntries(all.filter(m=>view(m)).map(m=>[view(m),access(m).actions]));
- send('presentation',{actor,mode,role:currentRole(),versionName:v().name.replace(/^Айлам\s*/i,''),scope:allowed,knownViews,rightsByView,patches:cfg().patches||[]});
+ send('presentation',{actor,mode,role:currentRole(),releaseId:v().id,versionName:v().name.replace(/^Айлам\s*/i,''),scope:allowed,knownViews,rightsByView,patches:cfg().patches||[]});
  }
  function warn(s){notice=s;const b=$('designNotice');if(b){b.hidden=!s;b.textContent=s;b.parentElement.classList.toggle('is-unavailable',!!s)}}
  function chooseView(){
@@ -60,7 +60,7 @@
  function toggleInspector(enabled){inspector=enabled;if(!enabled){inspect=false;send('inspect',{enabled:false});selected=null}$('inspectorToggle').setAttribute('aria-expanded',String(enabled));$('inspectorToggle').classList.toggle('active',enabled);drawer()}
  function mount(args){
  ctx=args;const root=$('content');if(!$('designWorkspace')){
- $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=4"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div></div></div>`;
+ $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=5"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div></div></div>`;
  ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}
  $('previewMode').onchange=e=>{mode=e.target.value;requestedRole='';actor=profileList()[0]?.id||'';if(!onlyVersion){if(mode==='student')mid='my-schedule';else if(['my-schedule','my-performance'].includes(mid))mid='overview'}updateSelectors();chooseView();drawer()};$('previewActor').onchange=e=>{if(e.target.value==='__missing__')return;requestedRole='';actor=e.target.value;updateSelectors();chooseView();drawer()};updateSelectors();chooseView();drawer();$('inspectorToggle').setAttribute('aria-expanded',String(inspector));
  }
