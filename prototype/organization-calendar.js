@@ -11,7 +11,7 @@ const validTime=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x);
 const mins=x=>Number(x.slice(0,2))*60+Number(x.slice(3));
 const clock=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
 const length=(start,end)=>validTime(start)&&validTime(end)?mins(end)-mins(start):0;
-const duration=n=>n<0?'—':(Math.floor(n/60)?Math.floor(n/60)+' ч ':'')+(n%60||!Math.floor(n/60)?n%60+' мин':'').trim();
+const duration=n=>n<0?'—':((Math.floor(n/60)?Math.floor(n/60)+' ч ':'')+(n%60||!Math.floor(n/60)?n%60+' мин':'')).trim();
 const daysIn=c=>Array.isArray(c.workDays)?[...c.workDays].sort((a,b)=>a-b):Array.from({length:c.week},(_,i)=>i+1);
 const timeBounds=bells=>({start:bells.map(b=>b.start).sort()[0]||'09:00',end:bells.map(b=>b.end).sort().at(-1)||'10:00'});
 const monthTitle=m=>A.date(m+'-01').toLocaleDateString('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
@@ -92,6 +92,7 @@ function periodsMarkup(c){
  return `<div class="oc-periods"><div class="oc-period-range"><span>Учебный год</span><strong>${dateText(c.start)} — ${dateText(c.end)}</strong></div><table class="oc-table"><tbody>${periodRows}</tbody></table></div><div class="oc-periods"><h3>Праздничные дни</h3><table class="oc-table"><tbody>${[...c.holidays].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>`<tr><td>${dateText(x.date)}</td><td>${esc(x.name)}</td></tr>`).join('')||noRows(2)}</tbody></table></div><div class="oc-periods"><h3>Изменения отдельных дней</h3><table class="oc-table"><tbody>${Object.entries(c.exceptions).sort(([a],[b])=>a.localeCompare(b)).map(([d,x])=>`<tr><td>${btn('day',dateText(d),d)}</td><td>${esc(TYPES[x.type])}</td></tr>`).join('')||noRows(2)}</tbody></table></div>`
 }
 function render(u){
+ if(session&&(session.id!==u.org||session.year!==u.year||session.actor!==P.actor()?.id))close();
  if(!canView(u.org))return '<div class="oc-empty">Календарь организации недоступен.</div>';
  S.bind(u.org,u.year);const c=normalized(S.read(u.org,u.year)),ui=getUi(u.org,u.year,c),edit=canEdit(u.org);
  ctx={id:u.org,year:u.year,actor:P.actor().id,ui};
@@ -106,7 +107,7 @@ function modal(title,body,action,config){
 }
 function close(){const d=$('oc-dialog');if(d?.open)d.close();session=null}
 function ensure(){
- if(!session||!ctx||session.id!==ctx.id||session.year!==ctx.year||session.actor!==P.actor()?.id||!canEdit(session.id)||state.view!=='lms-schedule'||AilamAcademicUI.state().scheduleTab!=='calendar')throw Error('Контекст изменился. Откройте настройки заново.');
+ if(!session||!ctx||session.id!==ctx.id||session.year!==ctx.year||window.AilamAcademicUI.state().org!==session.id||window.AilamAcademicUI.state().year!==session.year||session.actor!==P.actor()?.id||!canEdit(session.id)||state.view!=='lms-schedule'||window.AilamAcademicUI.state().scheduleTab!=='calendar')throw Error('Контекст изменился. Откройте настройки заново.');
 }
 function workRow(n,c){
  const active=c.workDays.includes(n),h=c.workHours[n];
@@ -135,7 +136,7 @@ function periods(){
  modal('Учебные периоды',`<div class="oc-form-grid">${field('yearStart','Начало учебного года',c.start,'date','required')}${field('yearEnd','Окончание учебного года',c.end,'date','required')}</div><h3>Четверти</h3>${c.quarters.map(q=>`<div class="oc-period-edit"><strong>${esc(q.name)}</strong>${field('quarterStart','Начало',q.start,'date','required')}${field('quarterEnd','Окончание',q.end,'date','required')}</div>`).join('')}<h3>Каникулы</h3><div id="oc-vacations">${c.vacations.map(vacationRow).join('')}</div>${btn('add-vacation','＋ Добавить период')}<h3>Праздничные дни</h3><div id="oc-holidays">${c.holidays.map(holidayRow).join('')}</div>${btn('add-holiday','＋ Добавить дату')}`,'periods',c)
 }
 function day(d){
- const c=normalized(S.read(ctx.id,ctx.year));A.date(d);if(d<c.start||d>c.end)return;
+ const c=S.read(ctx.id,ctx.year);A.date(d);if(d<c.start||d>c.end)return;
  const info=S.dayInfo(c,d),current=c.exceptions[d],edit=canEdit(ctx.id);
  modal(dateText(d),`<div class="oc-day-current"><span>Тип дня</span><strong>${esc(TYPES[info.type]||info.label)}</strong>${info.detail?`<small>${esc(info.detail)}</small>`:''}</div>${edit?select('dayType','Тип дня',[['default','По графику'],['school','Рабочий / учебный день'],['weekend','Выходной'],['holiday','Праздничный день'],['vacation','Каникулы']],current?.type||'default')+field('reason','Основание',current?.reason||'','text','maxlength="300"'):''}`,edit?'day':'view',c);
  session.date=d
@@ -195,7 +196,7 @@ function report(err){const d=$('oc-dialog'),box=$('oc-error');if(d?.open&&box)bo
 document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-oc]');if(!b||b.disabled||document.body.classList.contains('ailam-inspect'))return;const k=b.dataset.oc,v=b.dataset.ocValue||'';
  if(k==='close'){close();return}
- if(!ctx||state.view!=='lms-schedule'||!canView(ctx.id))return;
+ if(!ctx||state.view!=='lms-schedule'||window.AilamAcademicUI.state().scheduleTab!=='calendar'||!canView(ctx.id))return;
  try{
  if(k==='edit')settings();
  else if(k==='periods')periods();
