@@ -117,7 +117,7 @@ function dialog(title,body){
  d.setAttribute('aria-labelledby','ev-dialog-title');if(!d.open)d.showModal();
 }
 function close(){disposeCover();const d=$('ev-dialog');if(d?.open)d.close();activeDialog=null}
-function find(id){return relevant().find(e=>e.id===id)}
+function find(id){return allowedView()?load().find(e=>e.id===id&&visible(e)):undefined}
 function showDetails(id){
  const e=find(id);if(!e)return;disposeCover();activeDialog={kind:'detail',id};
  dialog(e.title,`${coverUI.imageMarkup(e.cover,'ev-detail-cover',e.title)}<div class="ev-detail-top">${statusBadge(e)}<span>${esc(e.type)}</span></div><dl class="ev-details"><dt>Дата и время</dt><dd>${esc(interval(e))} · МСК</dd><dt>Место</dt><dd>${esc(e.place||'Не указано')}</dd><dt>Организатор</dt><dd>${esc(orgName(e.org))} · ${esc(personName(e.author))}</dd><dt>Аудитория</dt><dd>${esc(audienceText(e))}</dd><dt>Организации</dt><dd>${esc(e.audience.orgs.map(orgName).join(', '))}</dd></dl><h3>Описание</h3><div class="ev-description">${esc(e.description||'Описание не добавлено')}</div><div class="ev-form-actions">${canManage(e,'edit')?btn('edit','Редактировать',e.id)+btn('cancel-event',e.cancelled?'Восстановить':'Отменить событие',e.id):''}${canManage(e,'delete')?btn('delete','Удалить',e.id,'secondary','style="color:#a63a35"'):''}${btn('close','Закрыть')}</div><p id="ev-detail-error" class="ev-error" role="alert"></p>`)
@@ -194,5 +194,5 @@ window.addEventListener('message',e=>{
  if(changed&&actor()?.id===targetActor&&window.AilamEntry?.isActive()&&state.view==='events')setTimeout(repaint,0);
 });
 if(!P.studentSections.some(s=>s[2].some(x=>x[0]==='events')))P.studentSections[0][2].push(['events','События']);
-window.AilamEvents={render,visible,statusOf,calendarDays,validate,canCreate,canManage,filtered,load,monthMove,addDays};
+window.AilamEvents={render,open:showDetails,visible,statusOf,calendarDays,validate,canCreate,canManage,filtered,load,monthMove,addDays};
 })();
