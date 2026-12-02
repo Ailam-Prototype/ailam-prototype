@@ -74,3 +74,15 @@
 @media(min-width:981px){:root{--sidebar:220px}}
 @media(max-width:980px){.p-workspace .p-topbar{padding:7px 10px;flex-wrap:wrap;justify-content:space-between}.p-workspace #main{padding:10px 12px 72px}.p-compact-scope select{max-width:210px}.p-workspace .p-topbar .p-top-actions{margin-left:auto}}
 @media(max-width:650px){.p-workspace .p-topbar{gap:6px}.p-compact-scope{order:3;flex:1 1 100%;justify-content:space-between}.p-compact-scope select{max-width:72%;width:auto}.p-workspace .p-topbar .p-search{width:120px}.p-workspace #main{padding:8px 9px 72px}#main .p-heading{grid-template-columns:1fr}#main .rt-tablewrap{max-height:none}#main .mg-kpis>button{flex-basis:120px}#main .mg-heading>div:first-child{gap:4px 8px}}
+
+/* Module headers: name and actions only; no repeated context captions. */
+#main .p-heading>div:first-child>p,#main .p-heading>div:first-child>.p-eyebrow,
+#main .mg-heading>div:first-child>p,#main .ev-heading>div:first-child>p,
+#main .rt-heading>div:first-child>p,#main .pc-heading>div:first-child>p,
+#main .wf-office-heading .ops-subtitle,#main .wf-office-heading .wf-office-readonly{display:none!important}
+#main .wf-office-controls:empty{display:none}
+#main .p-heading,#main .mg-heading,#main .ev-heading,#main .rt-heading,#main .pc-heading,#main .wf-office-heading{margin-bottom:8px}
+#main .cc-tabs{margin-top:0;margin-bottom:9px;padding-bottom:3px;gap:4px}
+#main .cc-tabs .cc-tab{min-height:32px;padding:6px 10px;font-size:12px}
+#main .cc-messenger{height:calc(100dvh - 175px);max-height:none;min-height:360px}
+@media(max-width:760px){#main .cc-messenger{height:calc(100dvh - 165px);min-height:400px}}
