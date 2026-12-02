@@ -17,7 +17,7 @@ const categories={
  staff:{name:'Сотрудники',tabs:{leadership:'Руководство',administration:'Администрация',teachers:'Преподаватели',supportstaff:'УВП'}},
  classes:{name:'Классы',tabs:{classes:'Список классов',groups:'Подгруппы',members:'Состав подгрупп',shifts:'Смены классов'}},
  students:{name:'Ученики',tabs:{students:'Список учеников',representatives:'Список представителей',studentdocs:'Документы'}},
- assets:{name:'МТБ',tabs:{}}
+ assets:{name:'МТБ',tabs:{rooms:'Кабинеты',equipment:'Оборудование'}}
 };
 const parentTab=t=>Object.keys(categories).find(k=>k===t||Object.hasOwn(categories[k].tabs,t))||'basic';
 const initialTab=k=>Object.keys(categories[k]?.tabs||{})[0]||k;
@@ -409,6 +409,7 @@ function render(id,hooks){
  context={id,...hooks};referenceMemo.clear();
  const p=hooks.pu;
  if(!org(id).type&&p.tab==='teachers')p.tab='leadership';
+ if(p.tab==='assets')p.tab='rooms';
  const visibleCategories=Object.fromEntries(Object.entries(categories).filter(([k])=>!!org(id).type||['basic','structure','staff'].includes(k)).map(([k,v])=>[k,v.name]));
  if(!Object.hasOwn(visibleCategories,parentTab(p.tab)))p.tab='basic';
  if(parentTab(p.tab)==='staff'&&p.tab==='staff')p.tab='leadership';
@@ -421,7 +422,7 @@ function render(id,hooks){
  else if(primary==='staff')body=staffBody(tab);
  else if(primary==='classes')body=({classes:classCards,groups:groupsBody,members:membersBody,shifts:shiftsBody}[tab]||classCards)();
  else if(primary==='students')body=({students:studentsBody,representatives:representativesBody,studentdocs:documentBody}[tab]||studentsBody)();
- else if(primary==='assets')body=hooks.assets();
+ else if(primary==='assets')body=window.AilamPassportMTB?window.AilamPassportMTB.render(tab,{id,pu:p,button,fieldInput,table,search,settings,searchMatch,rowFilter,fieldRows,modal,close,repaint,allowed}):hooks.assets();
  }catch(e){body=`<p class="pp-error" role="alert">${esc(e.message)}</p>`}
  const html=`<section class="mg-root mg-passport pp-root"><header class="mg-heading"><div><h1>Цифровой паспорт</h1></div><div class="mg-actions">${id!==P.actor().org?button('own-passport','Свой паспорт',P.actor().org):''}${accessView('users')&&P.canAdmin?.()?button('accounts','Учётные записи'):''}${hooks.sourceFilter()}</div></header>${tabs(visibleCategories,primary,'primary-tab','pp-primary-tabs')}${Object.keys(sub).length?tabs(org(id).type||primary!=='staff'?sub:Object.fromEntries(Object.entries(sub).filter(([k])=>k!=='teachers')),tab,'secondary-tab','pp-secondary-tabs'):''}${body}</section>`;
  if(primary==='structure'&&treeFocus!==id){treeFocus=id;requestAnimationFrame(fit)}else if(primary!=='structure')treeFocus='';
@@ -451,6 +452,7 @@ document.addEventListener('click',e=>{
  if(k==='secondary-tab'){p.tab=v;p.query='';p.highlight='';u.page={};if(v!=='students')u.classId='';close();repaint();return}
  if(k==='own-passport'){close();window.AilamPortalUI.organization(v);return}
  if(k==='accounts'){if(accessView('users')&&P.canAdmin?.())window.AilamPortalUI.navigate('users');return}
+ if(k.startsWith('mtb-')){if(parentTab(p.tab)==='assets'&&state.view==='passport')window.AilamPassportMTB?.handle(k,v);return}
  if(k==='info-edit')editInfo(v);
  else if(k==='founder-form')recordForm('founders',v);
  else if(k==='representative-form')recordForm('representatives',v);
@@ -497,7 +499,7 @@ document.addEventListener('submit',e=>{
  }catch(err){reportError(err)}
 });
 document.addEventListener('input',e=>{if(e.target.id!=='pp-search'||!context)return;context.pu.query=e.target.value;settings().page={};const pos=e.target.selectionStart;repaint();const input=$('pp-search');input?.focus();try{input?.setSelectionRange(pos,pos)}catch{}});
-document.addEventListener('change',e=>{if(!context)return;const fields={'pp-period':'period','pp-student-class':'classId','pp-birth-from':'birthFrom','pp-birth-to':'birthTo'},key=fields[e.target.id];if(key){settings()[key]=e.target.value;settings().page={};repaint()}});
+document.addEventListener('change',e=>{if(!context)return;if(parentTab(context.pu.tab)==='assets'&&state.view==='passport'&&window.AilamPassportMTB?.change(e.target))return;const fields={'pp-period':'period','pp-student-class':'classId','pp-birth-from':'birthFrom','pp-birth-to':'birthTo'},key=fields[e.target.id];if(key){settings()[key]=e.target.value;settings().page={};repaint()}});
 document.addEventListener('pointerdown',e=>{const v=e.target.closest?.('#pp-tree-viewport');if(!v||e.target.closest('button,.pp-tree-node,.pp-tree-controls')||e.button!==0)return;pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};v.setPointerCapture?.(e.pointerId);v.classList.add('pp-panning')});
 document.addEventListener('pointermove',e=>{const v=$('pp-tree-viewport');if(!v||!pan||e.pointerId!==pan.id)return;v.scrollLeft=pan.left+pan.x-e.clientX;v.scrollTop=pan.top+pan.y-e.clientY});
 for(const k of ['pointerup','pointercancel'])document.addEventListener(k,()=>{pan=null;$('pp-tree-viewport')?.classList.remove('pp-panning')});
