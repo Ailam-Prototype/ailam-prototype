@@ -16,19 +16,11 @@
 .mg-toolbar,.mg-panel-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 13px}
 .mg-toolbar input,.mg-panel-tools input,.mg-panel-tools select{font:inherit;font-size:12px;border:1px solid #dfe4eb;background:#fff;border-radius:6px;min-height:34px;padding:7px 10px;color:#344054;max-width:100%;min-width:120px}
 .mg-toolbar input{flex:1;max-width:260px}
-.mg-source-legend{display:flex;gap:7px;flex-wrap:wrap;align-items:center;margin-right:auto}
-.mg-src-summary{--source-bg:#eef0f3;--source-fg:#596573;--source-mark:#8d99a7}
-.mg-src-sg{--source-bg:#e9eff7;--source-fg:#486581;--source-mark:#7c9cbd}
-.mg-src-ailam{--source-bg:#e9f1ed;--source-fg:#486b5a;--source-mark:#83a592}
-.mg-src-account{--source-bg:#f3eee4;--source-fg:#796a4d;--source-mark:#b09a72}
-.mg-src-site{--source-bg:#efedf5;--source-fg:#685d7d;--source-mark:#a397b8}
-.mg-source{display:inline-flex;align-items:center;gap:6px;color:var(--source-fg,#667085);font-size:10px;font-weight:550;background:var(--source-bg,#f0f2f4);padding:4px 7px;border-radius:4px;white-space:nowrap}
-.mg-source i,.mg-source-option i{width:7px;height:7px;flex:0 0 7px;background:var(--source-mark,#9da7b4);border-radius:50%;display:inline-block}
 .mg-source-menu{position:relative;font-size:12px;margin:0;z-index:7}
 .mg-source-menu summary{list-style:none;cursor:pointer;background:#fff;border:1px solid #dfe4eb;border-radius:7px;min-height:34px;padding:7px 12px;color:#405268;font-weight:600;white-space:nowrap}
 .mg-source-menu summary::-webkit-details-marker{display:none}.mg-source-menu summary span{color:#7d8999;font-weight:400;margin:0 5px}
 .mg-source-popover{position:absolute;right:0;top:calc(100% + 6px);width:225px;padding:12px;display:grid;gap:6px;border:1px solid #dfe4eb;border-radius:8px;background:#fff;box-shadow:0 9px 25px #293a4f20;z-index:20}
-.mg-source-popover>strong{font-size:12px;margin:0 0 3px;color:#526174}.mg-source-option{display:flex;align-items:center;gap:7px;background:var(--source-bg);color:var(--source-fg);border-radius:5px;padding:7px 9px;cursor:pointer}
+.mg-source-popover>strong{font-size:12px;margin:0 0 3px;color:#526174}.mg-source-option{display:flex;align-items:center;gap:7px;background:transparent;color:inherit;border-radius:5px;padding:7px 9px;cursor:pointer}
 .mg-source-option input{margin:0;accent-color:#53697f}.mg-source-option span{font-size:12px}.mg-source-actions{display:flex;gap:7px;margin-top:3px}
 .mg-panel{min-width:0;border:1px solid #e1e5eb;border-radius:9px;background:#fff;overflow:hidden;margin:0 0 14px}
 .mg-panel>header{padding:13px 15px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #e8ebef}
@@ -38,15 +30,14 @@
 .mg-field{border-bottom:1px solid #edf0f3;padding:10px 0;min-width:0}
 .mg-field dt{font-size:11px;color:#748195;margin:0 0 5px}
 .mg-field dd{display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap;margin:0}
-.mg-field-value{display:inline-flex;align-items:center;min-height:28px;background:var(--source-bg,#f1f3f6);border-left:3px solid var(--source-mark,#9da7b4);border-radius:4px;padding:6px 9px;line-height:1.4;font-size:13px;font-weight:550;color:#36465a;overflow-wrap:anywhere;max-width:100%}
-.mg-field-value.mg-empty-value{font-size:12px;font-weight:400;color:#8b7b62}
-.mg-field .mg-source{margin-top:3px}.mg-highlight{outline:2px solid #c6a45e;outline-offset:3px;border-radius:6px}
+.mg-field-value{display:block;min-height:0;background:none;border:0;border-radius:0;padding:0;line-height:1.5;font-size:13px;font-weight:550;color:#36465a;overflow-wrap:anywhere;max-width:100%}
+.mg-field-value.mg-empty-value{font-size:13px;font-weight:400;color:#788595}
+.mg-highlight{outline:2px solid #c6a45e;outline-offset:3px;border-radius:6px}
 .mg-scroll{overflow:auto;max-width:100%}
 .mg-table{border-collapse:separate;border-spacing:0;width:100%;min-width:420px;color:#344054;font-size:12px}
 .mg-table th{background:#f5f6f8;color:#718096;text-align:left;padding:10px 12px;font-size:11px;white-space:nowrap;font-weight:600;border-bottom:1px solid #e5e8ed}
 .mg-table td{padding:10px 12px;border-bottom:1px solid #edf0f3;vertical-align:middle;line-height:1.5;overflow-wrap:anywhere}
 .mg-table tr:last-child td{border-bottom:0}.mg-table td small{display:block;color:#8390a0;font-size:10px;margin-top:2px}
-.mg-pass-table td.mg-src-summary,.mg-pass-table td.mg-src-sg,.mg-pass-table td.mg-src-ailam,.mg-pass-table td.mg-src-account,.mg-pass-table td.mg-src-site{background:var(--source-bg);border-bottom-color:#fff;border-right:2px solid #fff}
 .mg-table th>button{display:inline-flex;align-items:center;gap:5px;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-align:left}
 .mg-table th>button:hover{color:#345b82}.mg-table th>button span{font-size:10px;color:#8996a6}
 .mg-table td .mg-btn{font-size:11px;min-height:27px;padding:4px 8px}
@@ -83,8 +74,8 @@
 .mg-subheading{font-size:13px;margin:0;padding:10px 15px 0;color:#43556a}
 .mg-dialog{width:min(720px,calc(100vw - 32px));max-height:88vh;overflow:auto;background:white;border:1px solid #dfe4eb;border-radius:12px;padding:0;box-shadow:0 18px 60px #25324435;color:#344054}
 .mg-dialog::backdrop{background:#25324455}.mg-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e1e5eb;padding:15px 18px}.mg-dialog>header h2{font-size:17px;margin:0;line-height:1.3}.mg-dialog>header>button{background:none;border:0;font-size:23px;cursor:pointer;color:#7a8797}.mg-dialog-body{padding:12px 18px 18px}.mg-dialog .mg-fields{padding:0}
-@media(max-width:1050px){.mg-rank-blocks{grid-template-columns:1fr}.mg-source-legend{order:3;flex-basis:100%}}
+@media(max-width:1050px){.mg-rank-blocks{grid-template-columns:1fr}}
 @media(max-width:800px){.mg-dashboard-grid{grid-template-columns:1fr}.mg-heading{flex-wrap:wrap}.mg-fields{grid-template-columns:1fr}.mg-kpis>button{flex-basis:140px}.mg-rank-pair{grid-template-columns:1fr}.mg-rank-pair>div+div{border-left:0;border-top:1px solid #e8ebef}}
 
-/* Source names are shown only in the Source menu; field and cell colors are retained. */
+/* Sources are filter metadata; data values use neutral typography. */
 .mg-passport .mg-toolbar>.mg-btn[data-mg="pass-missing"]{margin-left:auto}
