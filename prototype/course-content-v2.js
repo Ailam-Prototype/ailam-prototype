@@ -200,14 +200,62 @@ function hydrate(root=document){
   }).catch(()=>{if(node.isConnected)target.textContent='Файл недоступен.'})
  }
 }
-function contentMarkup(b,c,g){
- return `${b.text?`<div class="cq-prose">${esc(b.text)}</div>`:''}${['material','photo','video'].includes(b.type)?mediaBlock(b,c):''}${b.type==='task'?`<div class="cq-task-meta"><span>${esc(gradeText(g,b))}</span><span>Стоимость выполнения: <strong>${esc(valueText(b))}</strong></span></div>${b.criteria?`<div class="cq-criteria"><strong>Критерии оценивания</strong><div class="cq-prose">${esc(b.criteria)}</div></div>`:''}`:''}`
+
+const selected=new Map(),attempts=new Map();
+const keyFor=c=>(context?.key||'standalone')+'|'+actor()?.id+'|'+c.id;
+function selection(c,m){
+ const old=selected.get(keyFor(c))||{};
+ const t=findTopic(m,old.topicId),module=m.modules.find(x=>x.id===(t?.moduleId||old.moduleId))||m.modules[0];
+ if(!module)return {moduleId:'',topicId:''};
+ return {moduleId:module.id,topicId:t?.id||(!old.moduleId?module.topics[0]?.id:'')||''}
+}
+function setChoice(c,moduleId,topicId=''){selected.set(keyFor(c),{moduleId,topicId})}
+function choose(c,moduleId,topicId=''){setChoice(c,moduleId,topicId);ui().main()}
+const createAllowed=c=>can(c,'create')&&can(c);
+const deleteAllowed=c=>can(c,'delete')&&can(c);
+function matchElementMarkup(side,b,c){
+ return `${side.text?`<span>${esc(side.text)}</span>`:''}${side.file?mediaBlock({id:b.id,title:side.text||'Изображение',type:'photo',source:'file',file:side.file},c):side.url?mediaBlock({id:b.id,title:side.text||'Изображение',type:'photo',source:'url',url:side.url},c):''}`
+}
+function taskInfo(b,c,reveal=false){
+ const extra=b.questionType==='test'?`${b.multiple?'Несколько ответов':'Один ответ'} · Автоматическая проверка`:b.questionType==='match'?'Автоматическая проверка':CHECKS[b.checkMode]||'Проверка преподавателем';
+ let body='';
+ if(reveal&&b.questionType==='test')body=`<div class="cq-answer-list">${(b.options||[]).map(o=>`<div>${o.correct?'✓':'○'} ${esc(o.text)}</div>`).join('')}</div>`;
+ if(reveal&&b.questionType==='open'&&b.checkMode==='exact')body=`<div class="cq-criteria"><strong>Допустимые ответы</strong><div class="cq-prose">${esc((b.accepted||[]).join('\n'))}</div></div>`;
+ if(reveal&&b.questionType==='open'&&b.checkMode==='ai')body=`<div class="cq-criteria"><strong>Эталон ответа</strong><div class="cq-prose">${esc(b.reference||'')}</div></div>`;
+ if(reveal&&b.questionType==='match')body=`<div class="cq-pair-preview">${(b.pairs||[]).map(p=>`<div>${matchElementMarkup(p.left,b,c)}</div><span>↔</span><div>${matchElementMarkup(p.right,b,c)}</div>`).join('')}</div>`;
+ return `<div class="cq-task-meta"><span>${esc(QUESTION_TYPES[b.questionType]||'Открытый ответ')}</span><span>${esc(extra)}</span><strong>${esc(pointsText(b.maxScore))}</strong>${b.partial?'<span>Частичные баллы</span>':''}</div>${body}${reveal&&b.criteria?`<div class="cq-criteria"><strong>Критерии оценивания</strong><div class="cq-prose">${esc(b.criteria)}</div></div>`:''}`
+}
+function contentMarkup(b,c,g,reveal=false){
+ return `${b.text?`<div class="cq-prose">${esc(b.text)}</div>`:''}${['material','photo','video'].includes(b.type)?mediaBlock(b,c):''}${b.type==='task'?taskInfo(b,c,reveal):''}`
+}
+function treeMarkup(c,m,sel){
+ const add=createAllowed(c);
+ return `<aside class="cq-tree"><div class="cq-pane-title"><strong>Структура курса</strong></div><div class="cq-tree-scroll"><div class="cq-tree-course">${esc(c.title)}</div>${m.modules.map((mod,mi)=>`<details class="cq-module" ${mod.id===sel.moduleId?'open':''}><summary><span class="cq-tree-label">Модуль ${mi+1}. ${esc(mod.title)}</span></summary>${btn('select-module','Настройки модуля',mod.id,false,`aria-pressed="${sel.moduleId===mod.id&&!sel.topicId}"`)}${mod.topics.map((t,ti)=>`<button type="button" class="cq-tree-topic" data-cq="select-topic" data-cq-value="${esc(t.id)}" aria-pressed="${sel.topicId===t.id}"><span>${mi+1}.${ti+1}</span><span>${esc(t.title)}</span><small>${topicsBlocks(m,t.id).filter(b=>b.type==='task').length}</small></button>`).join('')}${add?btn('topic-new','＋ Добавить тему',mod.id):''}</details>`).join('')||note('Модулей пока нет')}</div>${add?`<div class="cq-tree-footer">${btn('module-new','＋ Добавить модуль','',true)}</div>`:''}</aside>`
+}
+function blockCard(b,c,m,i,list){
+ return `<article class="cq-block"><header><div class="cq-block-heading"><div><small>${esc(b.type==='task'?QUESTION_TYPES[b.questionType]||'Открытый ответ':TYPES[b.type])}</small><h3>${esc(b.title)}</h3></div></div><div class="cq-actions">${list.length>1?btn('move-up','↑',b.id,false,`aria-label="Выше" ${i===0?'disabled':''}`)+btn('move-down','↓',b.id,false,`aria-label="Ниже" ${i===list.length-1?'disabled':''}`):''}${b.type==='task'?btn('try-task','Проверить',b.id):''}${btn('edit','Изменить',b.id)}${deleteAllowed(c)?btn('remove','Удалить',b.id):''}</div></header><div class="cq-block-body">${contentMarkup(b,c,m.grading,true)}</div></article>`
+}
+function topicBody(c,m,t,mod){
+ if(!mod)return `<section class="cq-topic-work"><div class="cq-pane-title"><strong>Содержание курса</strong></div>${note('Создайте первый модуль.')}${createAllowed(c)?btn('module-new','＋ Добавить модуль','',true):''}</section>`;
+ if(!t)return `<section class="cq-topic-work"><div class="cq-pane-title"><h2>${esc(mod.title)}</h2></div>${mod.topics.length?`<div class="cq-topic-list">${mod.topics.map(x=>btn('select-topic',x.title,x.id)).join('')}</div>`:note('Добавьте первую тему модуля.')}${createAllowed(c)?btn('topic-new','＋ Добавить тему',mod.id,true):''}</section>`;
+ const all=topicsBlocks(m,t.id),theory=all.filter(b=>b.type==='theory'),materials=all.filter(b=>['material','photo','video'].includes(b.type)),tasks=all.filter(b=>b.type==='task');
+ const sec=(title,rows,actions='')=>`<section class="cq-topic-section"><div class="cq-section-title"><h3>${esc(title)}</h3><div class="cq-actions">${actions}</div></div><div class="cq-blocks">${rows.map((b,i)=>blockCard(b,c,m,i,rows)).join('')||note('Пока нет записей')}</div></section>`;
+ return `<section class="cq-topic-work"><div class="cq-pane-title"><h2>${esc(t.title)}</h2><span>${pointsText(totalPoints(all))}</span></div>${sec('Теория',theory,!theory.length&&createAllowed(c)?btn('add','＋ Добавить теорию','theory'):'')}${sec('Дополнительные материалы',materials,createAllowed(c)?btn('add','＋ Материал','material')+btn('add','＋ Фото','photo')+btn('add','＋ Видео','video'):'')}${sec('Задания',tasks,createAllowed(c)?btn('add','＋ Добавить задание','task',true):'')}</section>`
+}
+function properties(c,m,sel,t,mod){
+ const g=m.grading,modIndex=m.modules.findIndex(x=>x.id===mod?.id),topicIndex=mod?.topics.findIndex(x=>x.id===t?.id)??-1;
+ const scores=previewScores(c,m);
+ return `<aside class="cq-properties"><div class="cq-pane-title"><strong>Свойства</strong></div>${t||mod?`<section class="cq-prop-section"><h3>${t?'Тема':'Модуль'}</h3><strong>${esc((t||mod).title)}</strong><small>${t?pointsText(totalPoints(topicsBlocks(m,t.id))):mod.topics.length+' тем · '+pointsText(totalPoints(m.blocks.filter(b=>mod.topics.some(x=>x.id===b.topicId))))}</small><div class="cq-prop-actions">${btn(t?'topic-edit':'module-edit','Переименовать',(t||mod).id)}${btn(t?'topic-up':'module-up','↑ Выше',(t||mod).id,false,(t?topicIndex:modIndex)<=0?'disabled':'')}${btn(t?'topic-down':'module-down','↓ Ниже',(t||mod).id,false,(t?topicIndex>=mod.topics.length-1:modIndex>=m.modules.length-1)?'disabled':'')}${t&&m.modules.length>1?btn('topic-transfer','Переместить в модуль',t.id):''}${deleteAllowed(c)?btn(t?'topic-delete':'module-delete','Удалить',(t||mod).id):''}</div></section>`:''}<section class="cq-prop-section"><h3>Оценивание курса</h3><strong>${esc(GRADES[g.type])}</strong><small>Максимум: ${pointsText(totalPoints(m.blocks))}</small>${g.type==='five'?`<small>5 от ${g.thresholds[5]}%<br>4 от ${g.thresholds[4]}%<br>3 от ${g.thresholds[3]}%</small>`:g.type==='pass'?`<small>Зачёт от ${g.pass}%</small>`:''}<small>Попыток: ${g.attempts===null?'Без ограничений':g.attempts}${g.attempts!==1?' · '+(g.result==='best'?'лучшая':'последняя'):''}</small>${btn('grading','Настроить',c.id)}</section>${scores.attempted?`<section class="cq-prop-section"><h3>Пробное прохождение</h3><strong>${scores.earned} / ${scores.total} баллов</strong><small>${scores.pending?'Есть ответы на проверке':scores.completed?'Итог: '+esc(scores.grade)+' · '+scores.percent+'%':'Выполнено '+scores.completedCount+' из '+scores.taskCount}</small>${btn('reset-attempts','Сбросить результаты')}</section>`:''}</aside>`
 }
 function editorMarkup(c){
- const model=curriculum(c),blocks=model.blocks;
- const points=model.grading.type==='points'?blocks.filter(b=>b.type==='task').reduce((n,b)=>n+Number(b.maxScore||0),0):null;
- return `<section class="cq-root"><div class="cq-heading"><div>${btn('back','‹ К списку курсов')}<h1>${esc(c.title)}</h1><span class="cq-status">${esc(c.status)}</span></div><div class="cq-actions">${btn('preview','Предпросмотр',c.id)}${btn('card','Параметры курса',c.id)}${c.status!=='Опубликован'&&allowed('course-builder','approve')?btn('publish','Опубликовать',c.id,true):''}</div></div><div class="cq-settings"><div><strong>Система оценивания</strong><span>${esc(GRADES[model.grading.type])}${points!==null?' · '+points+' баллов за курс':''}</span></div>${btn('grading','Настроить',c.id)}</div><div class="cq-content-head"><h2>Содержание курса</h2><span>${blocks.length} ${blocks.length===1?'блок':'блоков'}</span></div><div class="cq-add">${allowed('course-builder','create')?Object.entries(TYPES).map(([k,n])=>btn('add','＋ '+n,k)).join(''):''}</div><div class="cq-blocks">${blocks.map((b,i)=>`<article class="cq-block"><header><div class="cq-block-heading"><span class="cq-order">${i+1}</span><div><small>${esc(TYPES[b.type]||b.type)}</small><h3>${esc(b.title)}</h3></div></div><div class="cq-actions">${btn('move-up','↑',b.id,false,`aria-label="Переместить выше" ${i===0?'disabled':''}`)}${btn('move-down','↓',b.id,false,`aria-label="Переместить ниже" ${i===blocks.length-1?'disabled':''}`)}${btn('edit','Изменить',b.id)}${allowed('course-builder','delete')?btn('remove','Удалить',b.id):''}</div></header><div class="cq-block-body">${contentMarkup(b,c,model.grading)}</div></article>`).join('')||note('Добавьте первый блок содержания.')}</div></section>`
+ const m=curriculum(c),sel=selection(c,m),mod=m.modules.find(x=>x.id===sel.moduleId),t=findTopic(m,sel.topicId);
+ return `<section class="cq-root cq-hierarchy"><div class="cq-heading"><div>${btn('back','‹ К списку курсов')}<h1>${esc(c.title)}</h1><span class="cq-status">${esc(c.status)}</span></div><div class="cq-actions">${btn('preview','Предпросмотр',c.id)}${btn('card','Параметры курса',c.id)}${c.status!=='Опубликован'&&allowed('course-builder','approve')?btn('publish','Опубликовать',c.id,true):''}</div></div><div class="cq-workspace">${treeMarkup(c,m,sel)}${topicBody(c,m,t,mod)}${properties(c,m,sel,t,mod)}</div></section>`
 }
+function showContent(c,editable=false,tryable=false){
+ const m=curriculum(c);
+ return `<section class="cq-detail"><header><h2>Содержание курса</h2>${editable?btn('open-editor','Редактировать содержание',c.id):''}</header><div class="cq-detail-grade">${esc(GRADES[m.grading.type])} · ${pointsText(totalPoints(m.blocks))}${m.grading.description?`<div class="cq-prose">${esc(m.grading.description)}</div>`:''}</div>${m.modules.map((mod,i)=>`<details class="cq-preview-module" open><summary>Модуль ${i+1}. ${esc(mod.title)}</summary>${mod.topics.map((t,j)=>{const blocks=topicsBlocks(m,t.id);return `<details class="cq-preview-topic" open><summary>Тема ${i+1}.${j+1}. ${esc(t.title)} · ${pointsText(totalPoints(blocks))}</summary>${['theory','materials','tasks'].map((section,k)=>{const rows=blocks.filter(b=>k===0?b.type==='theory':k===1?['material','photo','video'].includes(b.type):b.type==='task');return rows.length?`<h3>${['Теория','Дополнительные материалы','Задания'][k]}</h3>${rows.map(b=>`<article class="cq-block cq-read-block"><header><h3>${esc(b.title)}</h3></header><div class="cq-block-body">${contentMarkup(b,c,m.grading,false)}${b.type==='task'&&tryable?btn('try-task','Проверить задание',b.id):''}</div></article>`).join('')}`:''}).join('')}</details>`}).join('')}</details>`).join('')||note('Содержание пока не добавлено.')}</section>`
+}
+
 function onView(view){
  if(view!=='course-builder'){active=null}
  if(!['course-builder','courses','catalog','materials'].includes(view)){close();hydration++;revokeUrls(true)}
@@ -231,17 +279,14 @@ function openCourse(id){
  if(!activeMode()||getView()!=='course-builder')return false;
  return openEditor(id)
 }
-function showContent(c,editable=false){
- const model=curriculum(c);
- return `<section class="cq-detail"><header><h2>Содержание курса</h2>${editable?btn('open-editor','Редактировать содержание',c.id):''}</header><div class="cq-detail-grade">${esc(GRADES[model.grading.type])}${model.grading.description?`<div class="cq-prose">${esc(model.grading.description)}</div>`:''}</div>${model.blocks.map((b,i)=>`<article class="cq-block cq-read-block"><header><div class="cq-block-heading"><span class="cq-order">${i+1}</span><div><small>${esc(TYPES[b.type])}</small><h3>${esc(b.title)}</h3></div></div></header><div class="cq-block-body">${contentMarkup(b,c,model.grading)}</div></article>`).join('')||note('Содержание пока не добавлено.')}</section>`
-}
+
 function appendDetail(c,enrolled){
  if(!activeMode()||!enrolled||!c)return;
  const root=$('p-dialog')?.querySelector('.p-dialog-body');if(!root)return;
  const node=document.createElement('div');node.innerHTML=showContent(c,can(c));root.append(node);hydrate($('p-dialog'))
 }
 function preview(c){
- modal(c.title,showContent(c,false),null);
+ modal(c.title,showContent(c,false,true),null);
  hydrate($('cq-dialog'))
 }
 function libraryExtras(){
