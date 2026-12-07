@@ -338,7 +338,7 @@ function gradingForm(c){
 
 function sourceFields(b,type){
  const opts=[...(type==='material'&&allowed('materials')?[['library','Из базы материалов']]:[]),['file','Загрузить файл'],['url','По ссылке']];
- const source=b.source||opts[0][0];
+ const source=opts.some(([k])=>k===b.source)?b.source:opts[0][0];
  const libraryOptions=[['','Выберите материал'],...library().map(m=>[m.id,m.title])];
  const accept=type==='photo'?'image/jpeg,image/png,image/webp,image/gif,image/avif':type==='video'?'video/mp4,video/webm,video/ogg,video/quicktime':'';
  return select('source','Источник материала',opts,source)+`<div data-cq-source="library" ${source==='library'?'':'hidden'}>${type==='material'?select('materialId','Материал',libraryOptions,b.materialId||''):''}</div><div data-cq-source="file" ${source==='file'?'':'hidden'}><label class="cq-field"><span>Файл</span><input type="file" name="file" ${accept?`accept="${accept}"`:''}>${b.file?`<small>Текущий файл: ${esc(b.file.name)}</small>`:''}</label></div><div data-cq-source="url" ${source==='url'?'':'hidden'}>${field('url','Ссылка',b.url||'','url','maxlength="2048"')}</div>`
@@ -475,7 +475,7 @@ async function saveForm(fd,s){
   if(session!==s||s.actor!==actor()?.id||getView()!=='course-builder')throw Error('Контекст изменился. Откройте форму заново.');
   commit(c.id,s.expected,m=>{if(!findTopic(m,b.topicId))throw Error('Тема не найдена.');if(s.old){const i=m.blocks.findIndex(x=>x.id===s.old.id);if(i<0)throw Error('Блок не найден.');m.blocks[i]=b}else m.blocks.push(b)},s.old?'Изменено содержание':'Добавлен блок',s.old?'edit':'create')
  }catch(e){for(const ref of created)await removeFile(ref,c.org,c.id);throw e}
- const retained=new Set(blockRefs(b).map(f=>f.id));for(const ref of s.old?blockRefs(s.old):[])if(!retained.has(ref.id))await removeFile(ref,c.org,c.id)
+ const retained=new Set(curriculum(readCourse(c.id)).blocks.flatMap(blockRefs).map(f=>f.id));for(const ref of s.old?blockRefs(s.old):[])if(!retained.has(ref.id))await removeFile(ref,c.org,c.id)
 }
 
 
@@ -483,7 +483,7 @@ function shuffle(list){
  const result=[...list];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]]}return result
 }
 function attemptMap(c,m){
- const key=keyFor(c)+'|'+m.revision;if(!attempts.has(key))attempts.set(key,new Map());return attempts.get(key)
+ const prefix=keyFor(c)+'|',key=prefix+m.revision;for(const old of attempts.keys())if(old.startsWith(prefix)&&old!==key)attempts.delete(old);if(!attempts.has(key))attempts.set(key,new Map());return attempts.get(key)
 }
 function previewScores(c,m){
  const map=attemptMap(c,m),tasks=m.blocks.filter(b=>b.type==='task');let earned=0,pending=0,completedCount=0,attempted=0;
@@ -541,7 +541,6 @@ function saveCard(input){
  if(form){m.grading=parseGrading(new FormData(form),m.grading,'cq_');m.revision++}
  for(const key of Object.keys(input))if(key.startsWith('cq_'))delete input[key];
  input.curriculum=validateStructure(m);let saved;
- if(old?.status==='Опубликован')validatePublish(m);
  try{saved=P.saveCourse(input,old?.status==='Опубликован')}catch(e){data.courses=courses;data.history=history;throw e}
  ui().closeCourseDialog();openEditor(saved.id);return true
 }
