@@ -8,7 +8,7 @@ if(tab==='versions'&&versionPane==='access'){$('content').innerHTML=`<div class=
 let items=Object.entries(v.items), count=s=>items.filter(([,i])=>s.includes(i.status)).length;let head=`<div class="spread"><div><h1>${esc(v.name)} · ${tabs[tab]}</h1><p class="muted">${esc(v.description||'Состав версии и движение требований')}</p></div><div style="display:flex;gap:8px;align-items:center">${tab==='versions'?'<button class="primary" data-action="new-version">＋ Создать версию</button>':''}<button data-action="settings">Настройки версии</button></div></div>`;if(tab==='history'){ $('content').innerHTML=head+`<div class="panel history">${state.history.filter(h=>h.version===vid).map(h=>`<p><b>${esc(h.action)}</b> · ${esc(moduleBy(h.module)?.name||'Версия')}<br><span class="muted">${esc(new Date(h.at).toLocaleString('ru'))} · ${esc(h.role)}</span> ${esc(h.note)}</p>`).join('')||'История пока пуста'}</div>`;return}if(tab==='catalog'){ $('content').innerHTML=head+`<div class="toolbar"><input id="search" placeholder="Поиск по карте" value="${esc(query)}"></div><div class="tablewrap"><table><tr><th>Модуль</th><th>Раздел</th><th>Состав версии</th><th></th></tr>${catalog.modules.filter(m=>!m.archived&&m.name.toLowerCase().includes(query.toLowerCase())).map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(catalog.sections.find(s=>s.id===m.sectionId)?.name||'Общие инструменты')}</td><td>${v.items[m.id]?tag(v.items[m.id].status):'Не включён'}</td><td><button data-module="${esc(m.id)}">${v.items[m.id]?'Открыть':'Подробнее'}</button> ${!v.items[m.id]&&role==='owner'?`<button data-add="${esc(m.id)}">＋ В версию</button>`:''}</td></tr>`).join('')}</table></div>`;return}let shown=items.filter(([id,i])=>(tab==='review'?['review','returned','approved'].includes(i.status):tab==='dev'?['approved','development','testing','accepted'].includes(i.status):true)&&(filter==='all'||i.status===filter)&&(moduleBy(id)?.name||id).toLowerCase().includes(query.toLowerCase()));$('content').innerHTML=head+versionTabs+`<div class="metrics">${[['В составе',items.length],['На согласовании',count(['review'])],['Утверждено и передано',count(['approved','development','testing','accepted'])],['Принято',count(['accepted'])]].map(([n,c])=>`<div class="metric"><span>${n}</span><b>${c}</b></div>`).join('')}</div><div class="toolbar"><input id="search" placeholder="Поиск модуля" value="${esc(query)}"><select id="filter"><option value="all">Все статусы</option>${Object.entries(labels).map(([k,n])=>`<option value="${k}" ${filter===k?'selected':''}>${n}</option>`).join('')}</select>${role==='owner'?'<button class="primary" data-action="add">＋ Добавить модули</button>':''}<a href="https://ailam-design-rev26.clearchub32.chatgpt.site/" target="_blank" rel="noopener noreferrer">Открыть ранее опубликованный прототип Rev26 ↗</a></div><div class="tablewrap"><table><tr><th>Модуль</th><th>Статус</th><th>Редакция</th><th>Утверждённая</th><th>Ответственный</th><th></th></tr>${shown.map(([id,i])=>`<tr><td><b>${esc(moduleBy(id)?.name||id)}</b></td><td>${tag(i.status)}</td><td>r${esc(i.rev)}</td><td>${i.approved?'r'+esc(i.approved.rev):'—'}</td><td>${esc(i.assignee||'—')}</td><td><button data-module="${esc(id)}">Открыть</button></td></tr>`).join('')}</table>${shown.length?'':'<div class="empty">Нет модулей по выбранным условиям</div>'}</div>`;}
 function add(id){if(!version().items[id]){if(Object.hasOwn(version().excludedItems||{},id)){version().items[id]=version().excludedItems[id];delete version().excludedItems[id];log('Возвращён в состав версии',id);return}version().items[id]={status:'draft',rev:1,requirements:moduleBy(id)?.description||'',criteria:'',design:'',implementation:'',assignee:'',comments:[]};log('Добавлен в версию',id)}}
 function openModule(id){if(publishedView)return showPublishedModule(id);let m=moduleBy(id),i=version().items[id];if(!i){if(!m)return;modal(`<h2>${esc(m.name)}</h2><p>${esc(m.description)}</p><details><summary>Данные публичного каталога</summary><pre>${esc(JSON.stringify(m,null,2))}</pre></details>${role==='owner'?'<button class="primary" id="include">Добавить в версию</button>':''}`);if($('include'))$('include').onclick=()=>act(()=>add(id));return}let editable=role==='owner'&&['draft','returned'].includes(i.status), dev=role==='dev'&&i.status==='development';let actions=[];if(role==='owner'&&['draft','returned'].includes(i.status))actions.push(['review','Передать продакту']);if(role==='pm'&&i.status==='review')actions.push(['approved','Утвердить'],['returned','Вернуть']);if(role==='pm'&&i.status==='approved')actions.push(['development','Передать в разработку']);if(dev)actions.push(['testing','Передать на приёмку']);if(['owner','pm'].includes(role)&&i.status==='testing')actions.push(['accepted','Принять'],['development','Вернуть разработчику']);if(role==='owner'&&['approved','accepted'].includes(i.status))actions.push(['draft','Новая редакция']);modal(`<h2>${esc(m?.name||id)} · r${esc(i.rev)}</h2>${tag(i.status)}<div class="fields"><label>Требования<textarea id="req" ${editable?'':'readonly'}>${esc(i.requirements)}</textarea></label><label>Критерии приёмки<textarea id="criteria" ${editable?'':'readonly'}>${esc(i.criteria)}</textarea></label><label>Ссылка на конкретную редакцию прототипа<input id="design" ${editable?'':'readonly'} value="${esc(i.design)}"></label><label>Ответственный разработчик<input id="assignee" ${role==='pm'&&i.status==='approved'||dev?'':'readonly'} value="${esc(i.assignee)}"></label><label>Ссылка на реализацию / сборку<input id="impl" ${dev?'':'readonly'} value="${esc(i.implementation)}"></label></div>${i.approved?`<details><summary>Зафиксированные требования r${esc(i.approved.rev)}</summary><pre>${esc(JSON.stringify(i.approved,null,2))}</pre></details>`:''}<details><summary>Данные публичного каталога</summary><pre>${esc(JSON.stringify(m,null,2))}</pre></details><div class="history">${i.comments.map(c=>`<p>${esc(c.text)} <span class="muted">${esc(c.role)} · ${esc(c.at)}</span></p>`).join('')}</div><textarea id="comment" placeholder="Комментарий / причина возврата"></textarea><div class="toolbar"><button id="saveModule">Сохранить</button>${actions.map(([s,n])=>`<button class="primary" data-transition="${s}">${n}</button>`).join('')}</div>`);function persist(){if(editable){i.requirements=$('req').value;i.criteria=$('criteria').value;i.design=$('design').value}if(dev)i.implementation=$('impl').value;if(dev||role==='pm'&&i.status==='approved')i.assignee=$('assignee').value;let c=$('comment').value.trim();if(c)i.comments.push({text:c,role,at:stamp()});return c}$('saveModule').onclick=()=>act(()=>{persist();log('Сохранена карточка',id)});$('modalBody').querySelectorAll('[data-transition]').forEach(b=>b.onclick=()=>{let s=b.dataset.transition;if((s==='returned'||s==='development'&&i.status==='testing')&&!$('comment').value.trim())return alert('Укажите причину возврата');if(s==='review'&&(!$('req').value.trim()||!$('criteria').value.trim()||!$('design').value.trim()))return alert('Заполните требования, критерии и ссылку на редакцию');if(s==='testing'&&!$('impl').value.trim())return alert('Укажите ссылку на реализацию');act(()=>{let c=persist();if(s==='review'){i.submittedDesign=window.AilamDesign.snapshot(version(),id);i.submittedAccess=window.AilamAccess.snapshot(version(),m)}if(s==='approved')i.approved={rev:i.rev,requirements:i.requirements,criteria:i.criteria,design:i.design,interfaceSnapshot:i.submittedDesign||window.AilamDesign.snapshot(version(),id),accessSnapshot:i.submittedAccess||window.AilamAccess.snapshot(version(),m),at:stamp()};if(s==='draft'){i.rev++;i.implementation='';delete i.submittedDesign;delete i.submittedAccess}i.status=s;log(labels[s],id,c)})})}
-function selectVersion(id){if(!state?.versions?.some(v=>v.id===id))return;vid=id;query='';filter='all';try{save()}catch(e){console.warn('Не удалось сохранить выбранную версию',e)}render()}
+function selectVersion(id){if(!state?.versions?.some(v=>v.id===id))return;vid=id;query='';filter='all';if(publishedView){$('shareContextNotice').textContent='Статическая демонстрация '+version().name+'. Настройки доступны для просмотра.';try{history.replaceState(null,'',staticLink(version()))}catch{}}try{save()}catch(e){console.warn('Не удалось сохранить выбранную версию',e)}render()}
 function nextVersionName(){
  const numbers=state.versions.map(v=>String(v.name).match(/^(?:Айлам\s+)?(\d+)\.(\d+)$/i)).filter(Boolean).map(m=>[Number(m[1]),Number(m[2])]).sort((a,b)=>b[0]-a[0]||b[1]-a[1]);
  return numbers.length?'Айлам '+numbers[0][0]+'.'+(numbers[0][1]+1):'Айлам 1.1';
@@ -41,6 +41,49 @@ function newVersion(){
 }
 
 const Pub=window.AilamPublication;
+function createCourseRelease(base, catalog, id) {
+ const result=JSON.parse(JSON.stringify(base));
+ result.id=id;result.name='Айлам 1.4';result.description='Версия 1.3 и модули дополнительного образования в режиме «Школа».';
+ result.items||={};result.designConfig||={patches:[],specs:{}};
+ const cfg=result.accessConfig||(result.accessConfig={schema:1,sections:{},modules:{}});
+ cfg.modules||={};cfg.sections||={};
+ const added=['course-builder','courses','catalog','materials'];
+ for(const key of added){
+  const module=catalog.modules.find(m=>m.id===key&&!m.archived);
+  if(!module)throw Error('Модуль отсутствует в карте платформы: '+key);
+  if(!Object.hasOwn(result.items,key)){
+   const old=result.excludedItems?.[key];
+   result.items[key]=old?JSON.parse(JSON.stringify(old)):{status:'draft',rev:1,requirements:module.description||'',criteria:'',design:'',implementation:'',assignee:'',comments:[]};
+   if(old)delete result.excludedItems[key];
+  }
+  const rule=cfg.modules[key]||(cfg.modules[key]={modes:{},roles:{}});
+  rule.modes||={};rule.roles||={};
+  for(const mode of ['ministry','uo','school','kindergarten','college','student','parent']){
+   rule.modes[mode]={...(rule.modes[mode]||{}),enabled:mode==='school'};
+  }
+ }
+ // Ensure the existing Additional Education section is not disabled in School mode.
+ const section=cfg.sections.s4||(cfg.sections.s4={modes:{},roles:{}});
+ section.modes||={};section.roles||={};
+ section.modes.school={...(section.modes.school||{}),enabled:true};
+ return result
+}
+
+function releaseNumber(v){return String(v?.name||'').trim().match(/^(?:Айлам\s*)?(1\.[34])$/i)?.[1]||''}
+function requestedRelease(){const value=new URL(location.href).searchParams.get('version');return ['1.3','1.4'].includes(value)?value:''}
+function staticLink(v){const link=new URL(Pub.url(location.href));const number=releaseNumber(v);if(number)link.searchParams.set('version',number);return link.href}
+async function readStaticRelease(path){const r=await fetch(path,{cache:'no-store'});if(!r.ok)throw Error('Не удалось загрузить '+path);const doc=Pub.validate(await r.json());if(!doc.published)throw Error('Версия ещё не опубликована.');return doc}
+async function readStaticVersions(){const docs=await Promise.all([readStaticRelease('published-version.json'),readStaticRelease('published-version-1.4.json')]);return docs}
+async function ensureLocalReleases(){
+ const old13=state.versions.find(v=>releaseNumber(v)==='1.3');
+ const old14=state.versions.find(v=>releaseNumber(v)==='1.4');
+ if(old13&&old14)return;
+ let source=old13;
+ if(!source){const doc=await readStaticRelease('published-version.json');source=JSON.parse(JSON.stringify(doc.snapshot.version));state.versions.push(source)}
+ if(!old14){const id=source.id==='ailam-1.3-static'?'ailam-1.4-static':(globalThis.crypto?.randomUUID?.()||'release-14-'+Date.now().toString(36));state.versions.push(createCourseRelease(source,catalog,id))}
+ try{localStorage.setItem('ailam-product-v1',JSON.stringify(state))}catch(e){console.warn('Не удалось сохранить новые версии локально',e)}
+}
+
 let publicationStatus={kind:'local',message:'Изменения локальные',auto:false},publishSession=null;
 const publisher=Pub.publisher({onStatus:s=>{publicationStatus=s;updatePublicationStatus()}});
 function updatePublicationStatus(){
@@ -58,8 +101,9 @@ function queuePublication(){
  try{publisher.queue(currentPublication())}catch(e){publicationStatus={kind:'error',message:e.message};updatePublicationStatus()}
 }
 async function copyPublishedLink(){
- const link=Pub.url(location.href);
- modal(`<h2>Общая ссылка на Айлам</h2><p class="muted">Открывает зафиксированную версию 1.3.</p><div class="fields"><input id="publicationLink" readonly aria-label="Общая ссылка"></div><p id="publicationCopyStatus" class="muted" role="status"></p><div class="toolbar"><button type="button" class="primary" id="copyPublicationLink">Скопировать</button><button type="button" id="closePublicationLink">Закрыть</button></div>`);
+ if(!releaseNumber(version())){alert('Для этой версии пока нет статической демонстрации.');return}
+ const link=staticLink(version());
+ modal(`<h2>Общая ссылка на ${esc(version().name)}</h2><p class="muted">Открывает зафиксированную демонстрацию этой версии.</p><div class="fields"><input id="publicationLink" readonly aria-label="Общая ссылка"></div><p id="publicationCopyStatus" class="muted" role="status"></p><div class="toolbar"><button type="button" class="primary" id="copyPublicationLink">Скопировать</button><button type="button" id="closePublicationLink">Закрыть</button></div>`);
  const input=$('publicationLink');input.value=link;input.focus();input.select();
  $('copyPublicationLink').onclick=async()=>{try{await navigator.clipboard.writeText(link);$('publicationCopyStatus').textContent='Ссылка скопирована.'}catch{input.focus();input.select();$('publicationCopyStatus').textContent='Нажмите Ctrl+C.'}};
  $('closePublicationLink').onclick=()=>$('modal').close();
@@ -96,15 +140,18 @@ function publishedError(message){
  $('content').innerHTML=`<div class="panel" style="padding:24px;max-width:700px;margin:20px auto"><h2>Общая версия Айлама</h2><p>${esc(message)}</p><div class="toolbar"><button id="retryPublication" type="button" class="primary">Повторить</button><button id="openLocalEditor" type="button">Открыть редактор</button></div></div>`;
  $('workspaceHeader').hidden=true;$('retryPublication').onclick=()=>location.reload();$('openLocalEditor').onclick=()=>{location.href=Pub.url(location.href,true)}
 }
-function applyPublished(doc,initial){
- const s=doc.snapshot;
- const v=s.version;
+
+function applyPublished(docs,initial){
+ const number=requestedRelease()||'1.3';
+ const doc=docs.find(d=>releaseNumber(d.snapshot.version)===number);
+ if(!doc)throw Error('Запрошенная версия отсутствует.');
+ const s=doc.snapshot,v=s.version;
  sharedSnapshot=s;publishedView=true;
- state={versions:[v],history:[],activeVersionId:v.id};vid=v.id;role='viewer';
+ state={versions:docs.map(d=>d.snapshot.version),history:[],activeVersionId:v.id};vid=v.id;role='viewer';
  $('role').value='viewer';$('role').disabled=true;
  $('returnLocalVersions').hidden=false;$('returnLocalVersions').textContent='Открыть мой редактор';
  $('import').closest('label').hidden=true;$('import').disabled=true;
- $('shareContextNotice').textContent='Статическая демонстрация Айлам 1.3. Настройки доступны для просмотра.';$('shareContextNotice').hidden=false;
+ $('shareContextNotice').textContent='Статическая демонстрация '+v.name+'. Настройки доступны для просмотра.';$('shareContextNotice').hidden=false;
  $('publishVersion').hidden=true;$('stopAutoPublish').hidden=true;$('refreshPublished').hidden=true;
  if(initial){tab='design';window.AilamDesign.restoreSharedContext(s.preview)}
  publicationStatus={kind:'saved',message:'Опубликовано: '+new Date(doc.updatedAt).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
@@ -114,14 +161,9 @@ async function loadPublished(initial=false){
  if(publishedBusy)return;
  publishedBusy=true;
  try{
- const response=await fetch('published-version.json',{cache:'no-store'});if(!response.ok)throw Error('Не удалось загрузить статическую версию.');
- const publishedDocument=Pub.validate(await response.json()),r={document:publishedDocument,sha:JSON.stringify(publishedDocument)};
- if(!r.document.published){if(initial)publishedError('Версия ещё не опубликована владельцем.');else{publicationStatus={kind:'error',message:'Общая версия снята с публикации'};updatePublicationStatus()}return}
- if(initial||r.sha!==publishedSha){
- // Do not replace the UI under an open modal. The next check applies the update.
- if(!initial&&$('modal').open){publicationStatus={kind:'pending',message:'Доступно обновление'};updatePublicationStatus();return}
- publishedSha=r.sha;applyPublished(r.document,initial)
- }else if(publicationStatus.kind==='error'){publicationStatus={kind:'saved',message:'Общая версия актуальна'};updatePublicationStatus()}
+  const docs=await readStaticVersions();
+  if(!initial&&$('modal').open)return;
+  applyPublished(docs,initial)
  }catch(e){if(initial)publishedError(e.message);else{publicationStatus={kind:'error',message:'Не удалось обновить общую версию'};updatePublicationStatus()}}
  finally{publishedBusy=false}
 }
@@ -147,8 +189,13 @@ fetch('catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return 
   const v=sharedSnapshot.version;state={versions:[v],history:[],activeVersionId:v.id};vid=v.id;role=['owner','pm','dev'].includes(sharedSnapshot.role)?sharedSnapshot.role:'owner';$('role').value=role;$('returnLocalVersions').hidden=false;$('import').closest('label').hidden=true;$('import').disabled=true;$('shareContextNotice').textContent='Старый снимок по ссылке, не общая версия.';$('shareContextNotice').hidden=false;$('publishVersion').hidden=true;window.AilamDesign.restoreSharedContext(sharedSnapshot.preview)
  }else{
   try{state=JSON.parse(localStorage.getItem('ailam-product-v1'))}catch{}
-  if(!state?.versions?.length)state={versions:[{id:'initial',name:'Айлам 1.0',description:'Новая рабочая версия — состав необходимо подтвердить',items:{}}],history:[]};
-  vid=state.versions.some(v=>v.id===state.activeVersionId)?state.activeVersionId:state.versions[0].id
+  if(!Array.isArray(state?.versions))state={versions:[],history:[]};state.history||=[];
+  try{await ensureLocalReleases()}catch(e){console.warn('Не удалось загрузить новую версию',e)}
+  if(!state.versions.length)state.versions.push({id:'initial',name:'Айлам 1.0',description:'Новая рабочая версия — состав необходимо подтвердить',items:{}});
+  const requested=state.versions.find(v=>releaseNumber(v)===requestedRelease());
+  vid=requested?.id||(state.versions.some(v=>v.id===state.activeVersionId)?state.activeVersionId:state.versions[0].id);
+  if(requested&&releaseNumber(requested)==='1.4')window.AilamDesign.restoreSharedContext({mode:'school',actor:'school-director',mid:'course-builder',requestedRole:'',onlyVersion:true});
+  if(requested)try{save()}catch(e){console.warn('Не удалось сохранить выбранную версию',e)}
  }
  render();updatePublicationStatus()
 }).catch(e=>{console.error(e);$('content').textContent='Не удалось загрузить рабочее пространство. Проверьте публикацию файлов сайта и обновите страницу.'});
