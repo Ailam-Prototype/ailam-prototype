@@ -1,13 +1,13 @@
 {
   "schema": 1,
   "published": true,
-  "updatedAt": "2026-12-07T16:00:21.793Z",
+  "updatedAt": "2026-12-07T16:22:08.735Z",
   "snapshot": {
     "schema": 1,
     "version": {
       "id": "ailam-1.4-static",
       "name": "Айлам 1.4",
-      "description": "Версия 1.3 и модули дополнительного образования в режиме «Школа».",
+      "description": "Версия 1.3, дополнительное образование в режиме «Школа» и личный кабинет ученика.",
       "items": {
         "overview": {
           "status": "draft",
@@ -148,6 +148,26 @@
           "implementation": "",
           "assignee": "",
           "comments": []
+        },
+        "my-schedule": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Личное расписание занятий учащегося.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "online": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Онлайн-занятия в рамках дополнительного образования.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
         }
       },
       "designConfig": {
@@ -161,9 +181,46 @@
             "modes": {
               "school": {
                 "enabled": true
+              },
+              "student": {
+                "enabled": true
               }
             },
-            "roles": {}
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true
+                }
+              }
+            }
+          },
+          "s9": {
+            "modes": {
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true
+                }
+              }
+            }
+          },
+          "communication": {
+            "modes": {
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true
+                }
+              }
+            }
           }
         },
         "modules": {
@@ -185,13 +242,31 @@
                 "enabled": false
               },
               "student": {
-                "enabled": false
+                "enabled": true
               },
               "parent": {
                 "enabled": false
               }
             },
-            "roles": {}
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
           },
           "courses": {
             "modes": {
@@ -211,13 +286,31 @@
                 "enabled": false
               },
               "student": {
-                "enabled": false
+                "enabled": true
               },
               "parent": {
                 "enabled": false
               }
             },
-            "roles": {}
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
           },
           "catalog": {
             "modes": {
@@ -237,13 +330,31 @@
                 "enabled": false
               },
               "student": {
-                "enabled": false
+                "enabled": true
               },
               "parent": {
                 "enabled": false
               }
             },
-            "roles": {}
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
           },
           "materials": {
             "modes": {
@@ -263,16 +374,1293 @@
                 "enabled": false
               },
               "student": {
-                "enabled": false
+                "enabled": true
               },
               "parent": {
                 "enabled": false
               }
             },
-            "roles": {}
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": true,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "overview": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "passport": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "documents": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "events": {
+            "modes": {
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "tasks": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "worktasks": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "messenger": {
+            "modes": {
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": true,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": true,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "conferences": {
+            "modes": {
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "reports": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "monitoring": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "learners": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "parents": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "classes": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "lms-schedule": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "lms-journal": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "rooms": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "gia": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "vpr": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "assessments": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "programs": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "plans": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "planner": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "periods": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "directories": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "employees": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "positions": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "hr-docs": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "hr-reports": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "fhd": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "procurement": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "budget": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "payroll": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "assets": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "settings": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "integrations": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "ai-agent": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "my-schedule": {
+            "modes": {
+              "ministry": {
+                "enabled": false
+              },
+              "uo": {
+                "enabled": false
+              },
+              "school": {
+                "enabled": false
+              },
+              "kindergarten": {
+                "enabled": false
+              },
+              "college": {
+                "enabled": false
+              },
+              "parent": {
+                "enabled": false
+              },
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "my-performance": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "online": {
+            "modes": {
+              "ministry": {
+                "enabled": false
+              },
+              "uo": {
+                "enabled": false
+              },
+              "school": {
+                "enabled": false
+              },
+              "kindergarten": {
+                "enabled": false
+              },
+              "college": {
+                "enabled": false
+              },
+              "parent": {
+                "enabled": false
+              },
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "registry": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "course-students": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "users": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "library": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "nutrition": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "content-management": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "4ef89a6d-c098-4bde-9832-5af4988bbe30": {
+            "modes": {
+              "student": {
+                "enabled": true
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": true,
+                  "rights": {
+                    "view": true,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
+          },
+          "competitions": {
+            "modes": {
+              "student": {
+                "enabled": false
+              }
+            },
+            "roles": {
+              "student": {
+                "student": {
+                  "enabled": false,
+                  "rights": {
+                    "view": false,
+                    "create": false,
+                    "edit": false,
+                    "delete": false,
+                    "agree": false,
+                    "approve": false,
+                    "sign": false,
+                    "send": false,
+                    "export": false,
+                    "return": false
+                  }
+                }
+              }
+            }
           }
         }
-      }
+      },
+      "studentAccessRevision": 1
     },
     "preview": {
       "mode": "school",
