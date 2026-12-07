@@ -15,9 +15,10 @@ const actor=()=>P.actor();
 function activeMode(){
  return !!actor()&&!P.student()&&P.D.orgs[actor().org]?.type==='ОО'&&P.allowed('course-builder')&&(!context||context.mode==='school'&&context.releaseViews?.includes('course-builder'))
 }
+function studentContentMode(){return !!actor()&&P.student()&&P.D.orgs[actor().org]?.type==='ОО'&&P.allowed('courses')&&(!context||context.mode==='student'&&context.releaseViews?.includes('courses'))}
 function allowed(view,action='view'){return !!actor()&&P.allowed(view)&&window.AilamPreviewPermissions?.allowed(view,action)!==false}
 function can(c,action='edit'){return activeMode()&&allowed('course-builder',action)&&!!c&&c.org===actor().org&&P.canEdit(c.org)}
-function readCourse(id){const c=P.scopedCourse(id);if(!P.visibleOrg(c.org))throw Error('Курс недоступен.');return c}
+function readCourse(id){const c=P.scopedCourse(id);if(!P.visibleOrg(c.org)||P.student()&&!P.myCourses().some(x=>x.id===id))throw Error('Курс недоступен.');return c}
 function library(){return ui()?.courseMaterials||[]}
 
 const QUESTION_TYPES={test:'Тест',open:'Открытый ответ',match:'Сопоставление'};
@@ -274,14 +275,14 @@ function openEditor(id){
  active={id:c.id,actor:actor().id};if(getView()!=='course-builder')ui().navigate('course-builder');else ui().main();
  return true
 }
-function showExistingMaterial(c){return !activeMode()||!c.curriculum}
+function showExistingMaterial(c){return !activeMode()&&!studentContentMode()}
 function openCourse(id){
  if(!activeMode()||getView()!=='course-builder')return false;
  return openEditor(id)
 }
 
 function appendDetail(c,enrolled){
- if(!activeMode()||!enrolled||!c)return;
+ if(!enrolled||!c||!(activeMode()||studentContentMode()&&P.myCourses().some(x=>x.id===c.id)))return;
  const root=$('p-dialog')?.querySelector('.p-dialog-body');if(!root)return;
  const node=document.createElement('div');node.innerHTML=showContent(c,can(c));root.append(node);hydrate($('p-dialog'))
 }
@@ -290,8 +291,9 @@ function preview(c){
  hydrate($('cq-dialog'))
 }
 function libraryExtras(){
- if(!activeMode()||!allowed('materials'))return '';
- const list=P.read().courses.filter(c=>P.visibleOrg(c.org)&&(c.status==='Опубликован'||can(c))).flatMap(c=>curriculum(c).blocks.filter(b=>['material','photo','video'].includes(b.type)&&b.source!=='library').map(b=>({c,b})));
+ if(!(activeMode()||studentContentMode())||!allowed('materials'))return '';
+ const available=P.student()?P.myCourses():P.read().courses.filter(c=>P.visibleOrg(c.org)&&(c.status==='Опубликован'||can(c)));
+ const list=available.flatMap(c=>curriculum(c).blocks.filter(b=>['material','photo','video'].includes(b.type)&&b.source!=='library').map(b=>({c,b})));
  if(!list.length)return '';
  return `<section class="cq-library"><h2>Материалы курсов</h2><div class="cq-library-grid">${list.map(({c,b})=>`<article class="cq-block"><header><div><small>${esc(TYPES[b.type])} · ${esc(c.title)}</small><h3>${esc(b.title)}</h3></div></header><div class="cq-block-body">${contentMarkup(b,c,curriculum(c).grading)}</div></article>`).join('')}</div></section>`
 }
