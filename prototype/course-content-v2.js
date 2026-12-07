@@ -1,0 +1,375 @@
+(function courseContent(){
+'use strict';
+const P=window.AilamPortal;
+const $=id=>document.getElementById(id);
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=x=>JSON.parse(JSON.stringify(x));
+const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
+const TYPES={theory:'Теория',material:'Дополнительные материалы',photo:'Фото',video:'Видео',task:'Задание'};
+const GRADES={points:'Балльная',five:'Пятибалльная',pass:'Зачёт / незачёт',none:'Без оценивания'};
+const MAX_FILE=50*1024*1024;
+let context=null,active=null,session=null,assetsPromise=null,hydration=0,objectUrls=new Map(),busy=false;
+const ui=()=>window.AilamPortalUI;
+const getView=()=>typeof state==='object'?state.view:'';
+const actor=()=>P.actor();
+function activeMode(){
+ return !!actor()&&!P.student()&&P.D.orgs[actor().org]?.type==='ОО'&&P.allowed('course-builder')&&(!context||context.mode==='school'&&context.releaseViews?.includes('course-builder'))
+}
+function allowed(view,action='view'){return !!actor()&&P.allowed(view)&&window.AilamPreviewPermissions?.allowed(view,action)!==false}
+function can(c,action='edit'){return activeMode()&&allowed('course-builder',action)&&!!c&&c.org===actor().org&&P.canEdit(c.org)}
+function readCourse(id){const c=P.scopedCourse(id);if(!P.visibleOrg(c.org))throw Error('Курс недоступен.');return c}
+function library(){return ui()?.courseMaterials||[]}
+
+const QUESTION_TYPES={test:'Тест',open:'Открытый ответ',match:'Сопоставление'};
+const CHECKS={exact:'По эталонным ответам',ai:'ИИ — по смыслу',teacher:'Преподавателем'};
+const defaultGrading=()=>({type:'five',description:'',thresholds:{5:85,4:60,3:40},pass:60,attempts:1,result:'best'});
+const totalPoints=blocks=>blocks.filter(b=>b.type==='task').reduce((n,b)=>n+Number(b.maxScore||0),0);
+const pointsText=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:2})+' балл.';
+const topicList=m=>m.modules.flatMap(x=>x.topics.map(t=>({...t,moduleId:x.id})));
+const findTopic=(m,id)=>topicList(m).find(t=>t.id===id);
+const topicsBlocks=(m,id)=>m.blocks.filter(b=>b.topicId===id);
+const blockRefs=b=>[b.file,...(b.pairs||[]).flatMap(p=>[p.left?.file,p.right?.file])].filter(Boolean);
+const formatScore=n=>Number(n.toFixed(2));
+function normalizedGrading(g={}){
+ return {...defaultGrading(),...g,thresholds:{...defaultGrading().thresholds,...g.thresholds},attempts:g.attempts===null?null:Number.isInteger(g.attempts)&&g.attempts>0?g.attempts:1,result:g.result==='last'?'last':'best'}
+}
+function validateGrading(g){
+ if(!Object.hasOwn(GRADES,g.type)||typeof g.description!=='string'||g.description.length>40000)throw Error('Проверьте настройки оценивания.');
+ if(g.attempts!==null&&(!Number.isInteger(g.attempts)||g.attempts<1||g.attempts>1000))throw Error('Укажите от 1 до 1000 попыток или без ограничений.');
+ if(!['best','last'].includes(g.result))throw Error('Выберите правило учёта попыток.');
+ if(g.type==='five'){
+  const t=[g.thresholds[3],g.thresholds[4],g.thresholds[5]];
+  if(t.some(x=>!Number.isFinite(x)||x<=0||x>100)||!(t[0]<t[1]&&t[1]<t[2]))throw Error('Пороги оценок 3, 4 и 5 должны возрастать и находиться в пределах 1–100%.')
+ }
+ if(g.type==='pass'&&(!Number.isFinite(g.pass)||g.pass<=0||g.pass>100))throw Error('Порог зачёта должен быть от 1 до 100%.');
+ return g
+}
+function finalGrade(g,earned,total){
+ if(!total)return {earned:0,total:0,percent:null,grade:'Не рассчитано'};
+ const percent=earned/total*100;
+ let grade=g.type==='five'?percent>=g.thresholds[5]?5:percent>=g.thresholds[4]?4:percent>=g.thresholds[3]?3:2:g.type==='pass'?percent>=g.pass?'Зачёт':'Незачёт':g.type==='points'?formatScore(earned)+' / '+total:'Без оценки';
+ return {earned:formatScore(earned),total,percent:formatScore(percent),grade}
+}
+function normalizeTask(b){
+ const n={...b,questionType:b.questionType||'open',maxScore:Number.isInteger(b.maxScore)&&b.maxScore>0?b.maxScore:Number.isInteger(b.cost)&&b.cost>0?b.cost:1,partial:!!b.partial,checkMode:b.checkMode||'teacher',criteria:b.criteria||''};
+ delete n.cost;return n
+}
+function curriculum(c){
+ const v=c.curriculum;
+ if(v?.schema===2&&Array.isArray(v.modules)&&Array.isArray(v.blocks))return {...clone(v),grading:normalizedGrading(v.grading)};
+ const legacy=v?.schema===1&&Array.isArray(v.blocks)?clone(v.blocks):(c.materials||[]).filter(id=>library().some(m=>m.id===id)).map(id=>({id:'material-'+id,type:'material',title:library().find(m=>m.id===id).title,source:'library',materialId:id}));
+ const m={schema:2,revision:v?.revision||0,grading:normalizedGrading(v?.grading),modules:[],blocks:[]};
+ if(legacy.length){
+  const module={id:'legacy-module',title:'Модуль 1',topics:[]};m.modules.push(module);let t=null;
+  for(const old of legacy){
+   if(!t||old.type==='theory'&&m.blocks.some(b=>b.topicId===t.id&&b.type==='theory')){t={id:'legacy-topic-'+(module.topics.length+1),title:old.type==='theory'?old.title:'Тема '+(module.topics.length+1)};module.topics.push(t)}
+   const b=old.type==='task'?normalizeTask(old):{...old};b.topicId=t.id;m.blocks.push(b)
+  }
+ }
+ return m
+}
+function validateStructure(m){
+ validateGrading(m.grading);
+ const ids=new Set(),topicIds=new Set(),blockIds=new Set(),theory=new Set();
+ if(m.modules.length>100||m.blocks.length>2000)throw Error('Слишком много элементов курса.');
+ for(const x of m.modules){
+  if(!x.id||ids.has(x.id)||!x.title?.trim()||!Array.isArray(x.topics))throw Error('Проверьте структуру модулей.');
+  ids.add(x.id);
+  for(const t of x.topics){if(!t.id||topicIds.has(t.id)||!t.title?.trim())throw Error('Проверьте структуру тем.');topicIds.add(t.id)}
+ }
+ for(const b of m.blocks){
+  if(!b.id||blockIds.has(b.id)||!topicIds.has(b.topicId)||!Object.hasOwn(TYPES,b.type))throw Error('Блок не связан с темой курса.');
+  blockIds.add(b.id);
+  if(b.type==='theory'){if(theory.has(b.topicId))throw Error('В теме может быть один блок теории.');theory.add(b.topicId)}
+ }
+ return m
+}
+function validatePublish(m){
+ validateStructure(m);
+ if(!m.modules.length||m.modules.some(x=>!x.topics.length))throw Error('Добавьте темы в каждый модуль.');
+ if(!m.blocks.length||topicList(m).some(t=>!topicsBlocks(m,t.id).length))throw Error('Добавьте содержание в каждую тему.');
+ for(const b of m.blocks.filter(x=>x.type==='task')){
+  if(!Number.isInteger(b.maxScore)||b.maxScore<1)throw Error('Укажите максимальный балл каждого задания.');
+  if(b.questionType==='test'){const correct=(b.options||[]).filter(o=>o.correct).length;if((b.options||[]).length<2||(b.multiple?correct<2:correct!==1))throw Error('Проверьте варианты ответа: '+b.title)}
+  if(b.questionType==='match'&&(b.pairs||[]).length<2)throw Error('Добавьте пары: '+b.title);
+  if(b.questionType==='open'&&b.checkMode==='exact'&&!b.accepted?.length)throw Error('Укажите эталонные ответы: '+b.title);
+  if(b.questionType==='open'&&b.checkMode==='ai'&&(!b.reference||!b.criteria))throw Error('Укажите эталон и критерии ИИ: '+b.title)
+ }
+ if(m.grading.type!=='none'&&!totalPoints(m.blocks))throw Error('Для оцениваемого курса добавьте хотя бы одно задание.');
+}
+function gradeTask(b,answer){
+ const max=Number(b.maxScore),full=n=>({status:'checked',score:formatScore(Math.max(0,Math.min(max,n)))});
+ if(b.questionType==='test'){
+  const correct=new Set((b.options||[]).filter(o=>o.correct).map(o=>o.id)),chosen=new Set(answer.selected||[]),valid=new Set((b.options||[]).map(o=>o.id));
+  if(!chosen.size||[...chosen].some(x=>!valid.has(x))||(!b.multiple&&chosen.size!==1))throw Error('Выберите допустимые варианты ответа.');
+  const hits=[...chosen].filter(x=>correct.has(x)).length,errors=chosen.size-hits;
+  if(!correct.size)throw Error('Не настроены правильные ответы.');
+  if(b.partial&&b.multiple)return full(max*Math.max(0,hits-errors)/correct.size);
+  return full(hits===correct.size&&errors===0?max:0)
+ }
+ if(b.questionType==='match'){
+  const pairs=b.pairs||[],values=Object.values(answer.pairs||{});
+  if(!pairs.length||values.length!==pairs.length||new Set(values).size!==values.length||values.some(v=>!pairs.some(p=>p.id===v))||pairs.some(p=>!Object.hasOwn(answer.pairs,p.id)))throw Error('Сопоставьте все элементы без повторений.');
+  const hits=pairs.filter(p=>answer.pairs[p.id]===p.id).length;return full(b.partial?max*hits/pairs.length:hits===pairs.length?max:0)
+ }
+ if(!String(answer.text||'').trim())throw Error('Введите ответ.');
+ if(b.checkMode==='exact'){
+  const norm=x=>{const t=String(x).trim().replace(/\s+/g,' ');return b.ignoreCase?t.toLocaleLowerCase('ru'):t};
+  return full((b.accepted||[]).some(a=>norm(a)===norm(answer.text))?max:0)
+ }
+ return {status:b.checkMode==='ai'?'ai':'teacher',score:null}
+}
+
+function signature(c){return JSON.stringify([c.status,c.curriculum||null,c.materials||[]])}
+function commit(id,expected,mutate,action,permission='edit'){
+ const c=readCourse(id);if(!can(c,permission)||!can(c,'edit'))throw Error('Редактирование курса недоступно.');
+ if(signature(c)!==expected)throw Error('Курс изменился. Откройте редактор заново.');
+ const data=P.read(),previous=clone(c),history=clone(data.history||[]);
+ const next=curriculum(c);mutate(next);validateStructure(next);next.revision=(next.revision||0)+1;
+ const ids=new Set(next.blocks.filter(b=>b.type==='material'&&b.source==='library').map(b=>b.materialId));
+ // Maintain existing catalog/material references, using the same course record.
+ c.curriculum=next;c.materials=[...ids];
+ try{P.write(action+' · '+c.title)}catch(e){Object.assign(c,previous);if(!Object.hasOwn(previous,'curriculum'))delete c.curriculum;data.history=history;throw e}
+ return c
+}
+function safeUrl(s){
+ if(typeof s!=='string'||s.length>2048)return '';
+ try{const u=new URL(s.trim());return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:''}catch{return ''}
+}
+function urlInput(s){const result=safeUrl(s);if(!result)throw Error('Укажите корректную ссылку http:// или https://.');return result}
+function openAssets(){
+ if(!assetsPromise)assetsPromise=new Promise((resolve,reject)=>{
+  if(!window.indexedDB){reject(Error('Хранилище файлов в браузере недоступно. Используйте ссылку.'));return}
+  const r=window.indexedDB.open('ailam-course-content-v1',1);
+  r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('files'))r.result.createObjectStore('files',{keyPath:'id'})};
+  r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('Не удалось открыть хранилище файлов.'));
+ }).catch(e=>{assetsPromise=null;throw e});
+ return assetsPromise
+}
+async function storeFile(file,org,courseId,type){
+ if(!file?.size)throw Error('Выберите файл.');
+ if(file.size>MAX_FILE)throw Error('Максимальный размер файла — 50 МБ. Для больших файлов используйте ссылку.');
+ if(type==='photo'&&!['image/jpeg','image/png','image/webp','image/gif','image/avif'].includes(file.type))throw Error('Выберите изображение JPG, PNG, WebP, GIF или AVIF.');
+ if(type==='video'&&!['video/mp4','video/webm','video/ogg','video/quicktime'].includes(file.type))throw Error('Выберите видео MP4, WebM, Ogg или MOV.');
+ const id=uid(),db=await openAssets(),mime=file.type||'application/octet-stream';
+ await new Promise((resolve,reject)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').put({id,org,courseId,blob:file});tx.oncomplete=resolve;tx.onerror=()=>reject(Error('Не удалось сохранить файл. Проверьте свободное место.'));tx.onabort=()=>reject(Error('Сохранение файла отменено.'))});
+ return {id,name:file.name.slice(0,240),mime,size:file.size}
+}
+async function fileFor(ref,org,courseId){
+ const db=await openAssets();
+ return new Promise((resolve,reject)=>{const r=db.transaction('files','readonly').objectStore('files').get(ref.id);r.onsuccess=()=>resolve(r.result?.org===org&&r.result.courseId===courseId?r.result.blob:null);r.onerror=()=>reject(Error('Файл недоступен.'))})
+}
+async function removeFile(ref,org,courseId){
+ if(!ref?.id)return;
+ try{const db=await openAssets();const blob=await fileFor(ref,org,courseId);if(!blob)return;await new Promise((resolve,reject)=>{const tx=db.transaction('files','readwrite');tx.objectStore('files').delete(ref.id);tx.oncomplete=resolve;tx.onerror=reject})}catch{}
+}
+const btn=(action,label,value='',primary=false,attrs='')=>`<button type="button" class="button ${primary?'primary':'secondary'} cq-btn" data-cq="${esc(action)}" data-cq-value="${esc(value)}" ${attrs}>${esc(label)}</button>`;
+const field=(name,label,value='',type='text',attrs='')=>`<label class="cq-field"><span>${esc(label)}</span><input type="${type}" name="${esc(name)}" value="${esc(value)}" ${attrs}></label>`;
+const area=(name,label,value='',required=false)=>`<label class="cq-field"><span>${esc(label)}</span><textarea name="${esc(name)}" rows="5" maxlength="40000" ${required?'required':''}>${esc(value)}</textarea></label>`;
+const select=(name,label,opts,value)=>`<label class="cq-field"><span>${esc(label)}</span><select name="${esc(name)}">${opts.map(([k,n])=>`<option value="${esc(k)}" ${String(k)===String(value)?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
+const note=x=>`<div class="cq-empty">${esc(x)}</div>`;
+const gradeText=(g,b)=>g.type==='points'?(b.maxScore==null?'Баллы не заданы':b.maxScore+' баллов'):g.type==='five'?'Оценка 1–5':g.type==='pass'?'Зачёт / незачёт':'Без оценки';
+const valueText=b=>b.cost==null?'Не указано':Number(b.cost).toLocaleString('ru-RU',{maximumFractionDigits:2});
+function fileSize(n){return n>=1024*1024?(n/1024/1024).toFixed(1)+' МБ':Math.ceil(n/1024)+' КБ'}
+function mediaBlock(b,c){
+ if(b.source==='library'){
+  const m=library().find(m=>m.id===b.materialId);
+  return m&&allowed('materials')?`<button type="button" class="button secondary cq-btn" data-p="material" data-id="${esc(m.id)}">Читать материал</button>`:m?`<div class="cq-prose">${esc(m.content||'')}</div>`:note('Материал отсутствует в базе.')
+ }
+ if(b.source==='file'&&b.file){
+  return `<div class="cq-file" data-cq-file="${esc(b.file.id)}" data-cq-course="${esc(c.id)}" data-cq-block="${esc(b.id)}"><span>${esc(b.file.name)} · ${fileSize(b.file.size)}</span><div class="cq-file-target">Загрузка файла…</div></div>`
+ }
+ const url=safeUrl(b.url);if(!url)return '';
+ if(b.type==='photo'&&url.startsWith('https:'))return `<figure class="cq-media"><img loading="lazy" src="${esc(url)}" alt="${esc(b.title)}" referrerpolicy="no-referrer"><figcaption><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Открыть изображение ↗</a></figcaption></figure>`;
+ if(b.type==='video'&&url.startsWith('https:')&&/\.(mp4|webm|ogv|ogg)(?:$|[?#])/i.test(url))return `<figure class="cq-media"><video controls preload="metadata" src="${esc(url)}"></video><figcaption><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Открыть видео ↗</a></figcaption></figure>`;
+ return `<a class="cq-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${b.type==='video'?'Смотреть видео':'Открыть материал'} ↗</a>`
+}
+function revokeUrls(all=false){for(const [node,url] of objectUrls)if(all||!node.isConnected){URL.revokeObjectURL(url);objectUrls.delete(node)}}
+function hydrate(root=document){
+ revokeUrls();
+ for(const node of root.querySelectorAll('[data-cq-file]')){
+  if(node.dataset.cqLoading==='1'||objectUrls.has(node))continue;node.dataset.cqLoading='1';const target=node.querySelector('.cq-file-target');let c,b;
+  try{c=readCourse(node.dataset.cqCourse);const source=curriculum(c).blocks.find(x=>x.id===node.dataset.cqBlock);const ref=source&&blockRefs(source).find(x=>x.id===node.dataset.cqFile);if(!ref)throw Error();b=source.file?.id===ref.id?source:{...source,type:'photo',file:ref}}catch{target.textContent='Файл недоступен.';continue}
+  fileFor(b.file,c.org,c.id).then(blob=>{
+   if(!node.isConnected)return;
+   if(!blob){target.textContent='Файл не найден в этом браузере.';return}
+   const url=URL.createObjectURL(blob);objectUrls.set(node,url);
+   if(b.type==='photo'){const img=document.createElement('img');img.src=url;img.alt=b.title;img.loading='lazy';target.replaceChildren(img)}
+   else if(b.type==='video'){const v=document.createElement('video');v.src=url;v.controls=true;v.preload='metadata';target.replaceChildren(v)}
+   else{const a=document.createElement('a');a.href=url;a.download=b.file.name;a.textContent='Скачать файл';a.className='cq-link';target.replaceChildren(a)}
+  }).catch(()=>{if(node.isConnected)target.textContent='Файл недоступен.'})
+ }
+}
+function contentMarkup(b,c,g){
+ return `${b.text?`<div class="cq-prose">${esc(b.text)}</div>`:''}${['material','photo','video'].includes(b.type)?mediaBlock(b,c):''}${b.type==='task'?`<div class="cq-task-meta"><span>${esc(gradeText(g,b))}</span><span>Стоимость выполнения: <strong>${esc(valueText(b))}</strong></span></div>${b.criteria?`<div class="cq-criteria"><strong>Критерии оценивания</strong><div class="cq-prose">${esc(b.criteria)}</div></div>`:''}`:''}`
+}
+function editorMarkup(c){
+ const model=curriculum(c),blocks=model.blocks;
+ const points=model.grading.type==='points'?blocks.filter(b=>b.type==='task').reduce((n,b)=>n+Number(b.maxScore||0),0):null;
+ return `<section class="cq-root"><div class="cq-heading"><div>${btn('back','‹ К списку курсов')}<h1>${esc(c.title)}</h1><span class="cq-status">${esc(c.status)}</span></div><div class="cq-actions">${btn('preview','Предпросмотр',c.id)}${btn('card','Параметры курса',c.id)}${c.status!=='Опубликован'&&allowed('course-builder','approve')?btn('publish','Опубликовать',c.id,true):''}</div></div><div class="cq-settings"><div><strong>Система оценивания</strong><span>${esc(GRADES[model.grading.type])}${points!==null?' · '+points+' баллов за курс':''}</span></div>${btn('grading','Настроить',c.id)}</div><div class="cq-content-head"><h2>Содержание курса</h2><span>${blocks.length} ${blocks.length===1?'блок':'блоков'}</span></div><div class="cq-add">${allowed('course-builder','create')?Object.entries(TYPES).map(([k,n])=>btn('add','＋ '+n,k)).join(''):''}</div><div class="cq-blocks">${blocks.map((b,i)=>`<article class="cq-block"><header><div class="cq-block-heading"><span class="cq-order">${i+1}</span><div><small>${esc(TYPES[b.type]||b.type)}</small><h3>${esc(b.title)}</h3></div></div><div class="cq-actions">${btn('move-up','↑',b.id,false,`aria-label="Переместить выше" ${i===0?'disabled':''}`)}${btn('move-down','↓',b.id,false,`aria-label="Переместить ниже" ${i===blocks.length-1?'disabled':''}`)}${btn('edit','Изменить',b.id)}${allowed('course-builder','delete')?btn('remove','Удалить',b.id):''}</div></header><div class="cq-block-body">${contentMarkup(b,c,model.grading)}</div></article>`).join('')||note('Добавьте первый блок содержания.')}</div></section>`
+}
+function onView(view){
+ if(view!=='course-builder'){active=null}
+ if(!['course-builder','courses','catalog','materials'].includes(view)){close();hydration++;revokeUrls(true)}
+}
+function renderEditor(view){
+ if(view!=='course-builder'||!active)return null;
+ if(!activeMode()||active.actor!==actor()?.id){active=null;return null}
+ let c;try{c=readCourse(active.id)}catch{active=null;return null}
+ if(!can(c)){active=null;return null}
+ requestAnimationFrame(()=>hydrate($('main')||document));
+ return editorMarkup(c)
+}
+function openEditor(id){
+ const c=readCourse(id);if(!can(c))return false;
+ close();ui().closeCourseDialog?.();
+ active={id:c.id,actor:actor().id};if(getView()!=='course-builder')ui().navigate('course-builder');else ui().main();
+ return true
+}
+function showExistingMaterial(c){return !activeMode()||!c.curriculum}
+function openCourse(id){
+ if(!activeMode()||getView()!=='course-builder')return false;
+ return openEditor(id)
+}
+function showContent(c,editable=false){
+ const model=curriculum(c);
+ return `<section class="cq-detail"><header><h2>Содержание курса</h2>${editable?btn('open-editor','Редактировать содержание',c.id):''}</header><div class="cq-detail-grade">${esc(GRADES[model.grading.type])}${model.grading.description?`<div class="cq-prose">${esc(model.grading.description)}</div>`:''}</div>${model.blocks.map((b,i)=>`<article class="cq-block cq-read-block"><header><div class="cq-block-heading"><span class="cq-order">${i+1}</span><div><small>${esc(TYPES[b.type])}</small><h3>${esc(b.title)}</h3></div></div></header><div class="cq-block-body">${contentMarkup(b,c,model.grading)}</div></article>`).join('')||note('Содержание пока не добавлено.')}</section>`
+}
+function appendDetail(c,enrolled){
+ if(!activeMode()||!enrolled||!c)return;
+ const root=$('p-dialog')?.querySelector('.p-dialog-body');if(!root)return;
+ const node=document.createElement('div');node.innerHTML=showContent(c,can(c));root.append(node);hydrate($('p-dialog'))
+}
+function preview(c){
+ modal(c.title,showContent(c,false),null);
+ hydrate($('cq-dialog'))
+}
+function libraryExtras(){
+ if(!activeMode()||!allowed('materials'))return '';
+ const list=P.read().courses.filter(c=>P.visibleOrg(c.org)&&(c.status==='Опубликован'||can(c))).flatMap(c=>curriculum(c).blocks.filter(b=>['material','photo','video'].includes(b.type)&&b.source!=='library').map(b=>({c,b})));
+ if(!list.length)return '';
+ return `<section class="cq-library"><h2>Материалы курсов</h2><div class="cq-library-grid">${list.map(({c,b})=>`<article class="cq-block"><header><div><small>${esc(TYPES[b.type])} · ${esc(c.title)}</small><h3>${esc(b.title)}</h3></div></header><div class="cq-block-body">${contentMarkup(b,c,curriculum(c).grading)}</div></article>`).join('')}</div></section>`
+}
+function modal(title,body,save){
+ let dlg=$('cq-dialog');if(!dlg){dlg=document.createElement('dialog');dlg.id='cq-dialog';dlg.className='cq-dialog';document.body.appendChild(dlg);dlg.addEventListener('close',()=>{if(!dlg.open){session=null;busy=false}})}
+ session=save;
+ dlg.innerHTML=`<header><h2>${esc(title)}</h2>${btn('close','×','',false,'aria-label="Закрыть"')}</header><form id="cq-form"><div class="cq-modal-body">${body}</div><p id="cq-error" class="cq-error" role="alert"></p><footer>${btn('close',save?'Отмена':'Закрыть')}${save?'<button type="submit" class="button primary cq-btn">Сохранить</button>':''}</footer></form>`;
+ if(!dlg.open)dlg.showModal()
+}
+function close(){const dlg=$('cq-dialog');if(dlg?.open)dlg.close();session=null}
+function fail(err){const box=$('cq-error');if($('cq-dialog')?.open&&box)box.textContent=err.message;else alert(err.message||'Не удалось выполнить действие.')}
+function gradingForm(c){
+ if(!can(c))return;const model=curriculum(c);
+ modal('Система оценивания',select('grading','Шкала оценивания',Object.entries(GRADES),model.grading.type)+area('description','Правила оценивания',model.grading.description)+`<div data-cq-points ${model.grading.type==='points'?'':'hidden'}>${model.blocks.filter(b=>b.type==='task').map(b=>field('score-'+b.id,b.title+' · Максимальный балл',b.maxScore??'','number','min="1" max="1000000" step="1" '+(model.grading.type==='points'?'required':'disabled'))).join('')}</div>`,{kind:'grading',id:c.id,actor:actor().id,expected:signature(c)})
+}
+function sourceFields(b,type){
+ const opts=[...(type==='material'&&allowed('materials')?[['library','Из базы материалов']]:[]),['file','Загрузить файл'],['url','По ссылке']];
+ const source=b.source||opts[0][0];
+ const libraryOptions=[['','Выберите материал'],...library().map(m=>[m.id,m.title])];
+ const accept=type==='photo'?'image/jpeg,image/png,image/webp,image/gif,image/avif':type==='video'?'video/mp4,video/webm,video/ogg,video/quicktime':'';
+ return select('source','Источник материала',opts,source)+`<div data-cq-source="library" ${source==='library'?'':'hidden'}>${type==='material'?select('materialId','Материал',libraryOptions,b.materialId||''):''}</div><div data-cq-source="file" ${source==='file'?'':'hidden'}><label class="cq-field"><span>Файл</span><input type="file" name="file" ${accept?`accept="${accept}"`:''}>${b.file?`<small>Текущий файл: ${esc(b.file.name)}</small>`:''}</label></div><div data-cq-source="url" ${source==='url'?'':'hidden'}>${field('url','Ссылка',b.url||'','url','maxlength="2048"')}</div>`
+}
+function blockForm(c,type,old=null){
+ if(!can(c,old?'edit':'create')||!can(c))return;
+ if(!Object.hasOwn(TYPES,type))throw Error('Неизвестный тип блока.');
+ const b=old||{type,title:'',text:'',criteria:'',maxScore:null,cost:null},g=curriculum(c).grading;
+ let body=field('title','Название',b.title,'text','required maxlength="180"');
+ if(type==='theory')body+=area('text','Теория',b.text,true);
+ else if(type==='task')body+=area('text','Условие задания',b.text,true)+(g.type==='points'?field('maxScore','Максимальный балл',b.maxScore??10,'number','required min="1" max="1000000" step="1"'):'')+area('criteria','Критерии оценивания',b.criteria)+field('cost','Стоимость выполненного задания',b.cost??'','number','min="0" max="1000000000" step="0.01"');
+ else body+=sourceFields(b,type)+area('text','Описание',b.text);
+ modal((old?'Изменить':'Добавить')+' · '+TYPES[type],body,{kind:'block',id:c.id,actor:actor().id,expected:signature(c),type,old:old?clone(old):null})
+}
+const value=(fd,k)=>String(fd.get(k)||'').trim();
+function amount(raw,max,integer=false){if(raw==='')return null;if(!/^\d+(?:\.\d{1,2})?$/.test(raw))throw Error('Укажите корректное числовое значение.');const n=Number(raw);if(!Number.isFinite(n)||n<0||n>max||integer&&!Number.isInteger(n))throw Error('Числовое значение вне допустимого диапазона.');return n}
+function parseBlock(fd,s,g){
+ const type=s.type,b={id:s.old?.id||uid(),type,title:value(fd,'title'),text:value(fd,'text')};
+ if(!b.title||b.title.length>180)throw Error('Укажите название блока.');
+ if(b.text.length>40000)throw Error('Текст слишком длинный.');
+ if(type==='theory'||type==='task'){if(!b.text)throw Error(type==='theory'?'Добавьте текст теории.':'Укажите условие задания.')}
+ if(type==='task'){
+  b.criteria=value(fd,'criteria');if(b.criteria.length>40000)throw Error('Критерии слишком длинные.');
+  b.maxScore=g.type==='points'?amount(value(fd,'maxScore'),1000000,true):s.old?.maxScore??null;
+  if(g.type==='points'&&(!b.maxScore||b.maxScore<1))throw Error('Укажите максимальный балл.');
+  b.cost=amount(value(fd,'cost'),1000000000)
+ }else if(type!=='theory'){
+  b.source=value(fd,'source');
+  if(b.source==='library'&&type==='material'){b.materialId=value(fd,'materialId');if(!library().some(m=>m.id===b.materialId))throw Error('Выберите материал из базы.')}
+  else if(b.source==='url')b.url=urlInput(value(fd,'url'));
+  else if(b.source==='file'){const file=fd.get('file');if(file?.size)b.upload=file;else if(s.old?.source==='file'&&s.old.file)b.file=s.old.file;else throw Error('Выберите файл.')}
+  else throw Error('Выберите источник материала.')
+ }
+ return b
+}
+async function saveForm(fd,s){
+ if(!s||s.actor!==actor()?.id||!activeMode()||getView()!=='course-builder')throw Error('Контекст изменился. Откройте форму заново.');
+ const c=readCourse(s.id),g=curriculum(c).grading;
+ if(s.kind==='grading'){
+  const type=value(fd,'grading'),description=value(fd,'description');if(!Object.hasOwn(GRADES,type)||description.length>40000)throw Error('Проверьте правила оценивания.');
+  commit(c.id,s.expected,m=>{m.grading={type,description};if(type==='points')for(const b of m.blocks.filter(b=>b.type==='task')){const score=amount(value(fd,'score-'+b.id),1000000,true);if(!score)throw Error('Укажите максимальный балл: '+b.title);b.maxScore=score}},'Изменена система оценивания');return
+ }
+ const b=parseBlock(fd,s,g);let created=null;
+ try{
+  if(b.upload){created=await storeFile(b.upload,c.org,c.id,b.type);b.file=created;delete b.upload}
+  if(session!==s||s.actor!==actor()?.id||getView()!=='course-builder')throw Error('Контекст изменился. Откройте форму заново.');
+  commit(c.id,s.expected,m=>{if(s.old){const i=m.blocks.findIndex(x=>x.id===s.old.id);if(i<0)throw Error('Блок не найден.');m.blocks[i]=b}else m.blocks.push(b)},s.old?'Изменено содержание':'Добавлен блок',s.old?'edit':'create');
+ }catch(e){if(created)await removeFile(created,c.org,c.id);throw e}
+ if(s.old?.file?.id&&s.old.file.id!==b.file?.id)await removeFile(s.old.file,c.org,c.id)
+}
+function publish(c){
+ if(!can(c)||!allowed('course-builder','approve'))return;
+ const model=curriculum(c);
+ if(!model.blocks.length)throw Error('Добавьте содержание курса перед публикацией.');
+ if(model.grading.type==='points'&&model.blocks.some(b=>b.type==='task'&&(!Number.isInteger(b.maxScore)||b.maxScore<1)))throw Error('Укажите максимальный балл для каждого задания.');
+ const data=P.read(),old=clone(c),history=clone(data.history||[]),idx=data.courses.indexOf(c);
+ try{P.saveCourse({...clone(c)},true)}catch(e){if(idx>=0)data.courses[idx]=old;data.history=history;throw e}
+ ui().main()
+}
+function saveCard(input){
+ if(!activeMode()||getView()!=='course-builder')return false;
+ const old=input.id?readCourse(input.id):null;
+ if(!allowed('course-builder',old?'edit':'create')||!P.canEdit(input.org)||input.org!==actor()?.org)throw Error('Сохранение курса недоступно.');
+ const data=P.read(),courses=[...data.courses],history=clone(data.history||[]);
+ let saved;
+ try{saved=P.saveCourse(input,old?.status==='Опубликован')}catch(e){data.courses=courses;data.history=history;throw e}
+ ui().closeCourseDialog();openEditor(saved.id);return true
+}
+function handle(k,v){
+ if(k==='close'){if(!busy)close();return}
+ if(busy||!activeMode())return;
+ if(k==='open-editor'){openEditor(v);return}
+ if(getView()!=='course-builder'||!active||active.actor!==actor().id)return;
+ const c=readCourse(active.id);if(!can(c))return;
+ const m=curriculum(c),b=m.blocks.find(x=>x.id===v);
+ if(k==='back'){active=null;close();ui().main();return}
+ if(k==='card'){ui().courseForm(c.id);return}
+ if(k==='preview'){preview(c);return}
+ if(k==='grading'){gradingForm(c);return}
+ if(k==='publish'){publish(c);return}
+ if(k==='add'){blockForm(c,v);return}
+ if(k==='edit'&&b){blockForm(c,b.type,b);return}
+ if(k==='remove'&&b&&allowed('course-builder','delete')){
+  if(!confirm('Удалить блок «'+b.title+'»?'))return;
+  commit(c.id,signature(c),x=>{x.blocks=x.blocks.filter(y=>y.id!==v)},'Удалён блок','delete');
+  if(b.file)removeFile(b.file,c.org,c.id);ui().main()
+ }
+ if((k==='move-up'||k==='move-down')&&b){
+  const i=m.blocks.findIndex(x=>x.id===v),j=i+(k==='move-up'?-1:1);
+  if(j<0||j>=m.blocks.length)return;
+  commit(c.id,signature(c),x=>{[x.blocks[i],x.blocks[j]]=[x.blocks[j],x.blocks[i]]},'Изменён порядок содержания');ui().main()
+ }
+}
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-cq]');if(!b||b.disabled||document.body.classList.contains('ailam-inspect'))return;try{handle(b.dataset.cq,b.dataset.cqValue||'')}catch(err){fail(err)}});
+document.addEventListener('change',e=>{if(!e.target.closest?.('#cq-form'))return;if(e.target.name==='source')for(const el of $('cq-form').querySelectorAll('[data-cq-source]'))el.hidden=el.dataset.cqSource!==e.target.value;if(e.target.name==='grading'){const box=$('cq-form').querySelector('[data-cq-points]');if(box){box.hidden=e.target.value!=='points';for(const i of box.querySelectorAll('input')){i.disabled=box.hidden;i.required=!box.hidden}}}});
+document.addEventListener('submit',async e=>{
+ if(e.target.id!=='cq-form')return;e.preventDefault();if(busy||!session)return;
+ const s=session,button=e.target.querySelector('button[type="submit"]');busy=true;if(button)button.disabled=true;
+ try{await saveForm(new FormData(e.target),s);close();ui().main()}catch(err){fail(err)}finally{busy=false;if(button)button.disabled=false}
+});
+window.addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent||!e.data?.ailam||e.data.kind!=='presentation')return;
+ const d=e.data,key=d.actor+'|'+d.releaseId+'|'+d.mode;
+ if(context?.key!==key){active=null;close();revokeUrls(true)}
+ context={key,mode:d.mode,releaseViews:Array.isArray(d.releaseViews)?d.releaseViews:[]}
+});
+window.AilamCourseContent={activeMode,can,showExistingMaterial,renderEditor,onView,openCourse,openEditor,appendDetail,libraryExtras,hydrate,saveCard,curriculum,commit,parseBlock,signature,safeUrl,amount,saveForm};
+})();
