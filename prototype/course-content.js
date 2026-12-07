@@ -8,7 +8,7 @@ const uid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.ra
 const TYPES={theory:'Теория',material:'Дополнительные материалы',photo:'Фото',video:'Видео',task:'Задание'};
 const GRADES={points:'Балльная',five:'Пятибалльная',pass:'Зачёт / незачёт',none:'Без оценивания'};
 const MAX_FILE=50*1024*1024;
-let context=null,active=null,session=null,assetsPromise=null,hydration=0,objectUrls=new Set(),busy=false;
+let context=null,active=null,session=null,assetsPromise=null,hydration=0,objectUrls=new Map(),busy=false;
 const ui=()=>window.AilamPortalUI;
 const getView=()=>typeof state==='object'?state.view:'';
 const actor=()=>P.actor();
@@ -88,20 +88,20 @@ function mediaBlock(b,c){
  if(b.type==='video'&&url.startsWith('https:')&&/\.(mp4|webm|ogv|ogg)(?:$|[?#])/i.test(url))return `<figure class="cq-media"><video controls preload="metadata" src="${esc(url)}"></video><figcaption><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Открыть видео ↗</a></figcaption></figure>`;
  return `<a class="cq-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${b.type==='video'?'Смотреть видео':'Открыть материал'} ↗</a>`
 }
-function revokeUrls(){for(const url of objectUrls)URL.revokeObjectURL(url);objectUrls.clear()}
+function revokeUrls(all=false){for(const [node,url] of objectUrls)if(all||!node.isConnected){URL.revokeObjectURL(url);objectUrls.delete(node)}}
 function hydrate(root=document){
- const run=++hydration;revokeUrls();
+ revokeUrls();
  for(const node of root.querySelectorAll('[data-cq-file]')){
-  const target=node.querySelector('.cq-file-target');let c,b;
+  if(node.dataset.cqLoading==='1'||objectUrls.has(node))continue;node.dataset.cqLoading='1';const target=node.querySelector('.cq-file-target');let c,b;
   try{c=readCourse(node.dataset.cqCourse);b=curriculum(c).blocks.find(x=>x.id===node.dataset.cqBlock&&x.file?.id===node.dataset.cqFile);if(!b)throw Error()}catch{target.textContent='Файл недоступен.';continue}
   fileFor(b.file,c.org,c.id).then(blob=>{
-   if(run!==hydration||!node.isConnected)return;
+   if(!node.isConnected)return;
    if(!blob){target.textContent='Файл не найден в этом браузере.';return}
-   const url=URL.createObjectURL(blob);objectUrls.add(url);
+   const url=URL.createObjectURL(blob);objectUrls.set(node,url);
    if(b.type==='photo'){const img=document.createElement('img');img.src=url;img.alt=b.title;img.loading='lazy';target.replaceChildren(img)}
    else if(b.type==='video'){const v=document.createElement('video');v.src=url;v.controls=true;v.preload='metadata';target.replaceChildren(v)}
    else{const a=document.createElement('a');a.href=url;a.download=b.file.name;a.textContent='Скачать файл';a.className='cq-link';target.replaceChildren(a)}
-  }).catch(()=>{if(node.isConnected&&run===hydration)target.textContent='Файл недоступен.'})
+  }).catch(()=>{if(node.isConnected)target.textContent='Файл недоступен.'})
  }
 }
 function contentMarkup(b,c,g){
@@ -110,11 +110,11 @@ function contentMarkup(b,c,g){
 function editorMarkup(c){
  const model=curriculum(c),blocks=model.blocks;
  const points=model.grading.type==='points'?blocks.filter(b=>b.type==='task').reduce((n,b)=>n+Number(b.maxScore||0),0):null;
- return `<section class="cq-root"><div class="cq-heading"><div>${btn('back','‹ К списку курсов')}<h1>${esc(c.title)}</h1><span class="cq-status">${esc(c.status)}</span></div><div class="cq-actions">${btn('preview','Предпросмотр',c.id)}${btn('card','Параметры курса',c.id)}${c.status!=='Опубликован'&&allowed('course-builder','approve')?btn('publish','Опубликовать',c.id,true):''}</div></div><div class="cq-settings"><div><strong>Система оценивания</strong><span>${esc(GRADES[model.grading.type])}${points!==null?' · '+points+' баллов за курс':''}</span></div>${btn('grading','Настроить',c.id)}</div><div class="cq-content-head"><h2>Содержание курса</h2><span>${blocks.length} ${blocks.length===1?'блок':'блоков'}</span></div><div class="cq-add">${Object.entries(TYPES).map(([k,n])=>btn('add','＋ '+n,k)).join('')}</div><div class="cq-blocks">${blocks.map((b,i)=>`<article class="cq-block"><header><div class="cq-block-heading"><span class="cq-order">${i+1}</span><div><small>${esc(TYPES[b.type]||b.type)}</small><h3>${esc(b.title)}</h3></div></div><div class="cq-actions">${btn('move-up','↑',b.id,false,`aria-label="Переместить выше" ${i===0?'disabled':''}`)}${btn('move-down','↓',b.id,false,`aria-label="Переместить ниже" ${i===blocks.length-1?'disabled':''}`)}${btn('edit','Изменить',b.id)}${allowed('course-builder','delete')?btn('remove','Удалить',b.id):''}</div></header><div class="cq-block-body">${contentMarkup(b,c,model.grading)}</div></article>`).join('')||note('Добавьте первый блок содержания.')}</div></section>`
+ return `<section class="cq-root"><div class="cq-heading"><div>${btn('back','‹ К списку курсов')}<h1>${esc(c.title)}</h1><span class="cq-status">${esc(c.status)}</span></div><div class="cq-actions">${btn('preview','Предпросмотр',c.id)}${btn('card','Параметры курса',c.id)}${c.status!=='Опубликован'&&allowed('course-builder','approve')?btn('publish','Опубликовать',c.id,true):''}</div></div><div class="cq-settings"><div><strong>Система оценивания</strong><span>${esc(GRADES[model.grading.type])}${points!==null?' · '+points+' баллов за курс':''}</span></div>${btn('grading','Настроить',c.id)}</div><div class="cq-content-head"><h2>Содержание курса</h2><span>${blocks.length} ${blocks.length===1?'блок':'блоков'}</span></div><div class="cq-add">${allowed('course-builder','create')?Object.entries(TYPES).map(([k,n])=>btn('add','＋ '+n,k)).join(''):''}</div><div class="cq-blocks">${blocks.map((b,i)=>`<article class="cq-block"><header><div class="cq-block-heading"><span class="cq-order">${i+1}</span><div><small>${esc(TYPES[b.type]||b.type)}</small><h3>${esc(b.title)}</h3></div></div><div class="cq-actions">${btn('move-up','↑',b.id,false,`aria-label="Переместить выше" ${i===0?'disabled':''}`)}${btn('move-down','↓',b.id,false,`aria-label="Переместить ниже" ${i===blocks.length-1?'disabled':''}`)}${btn('edit','Изменить',b.id)}${allowed('course-builder','delete')?btn('remove','Удалить',b.id):''}</div></header><div class="cq-block-body">${contentMarkup(b,c,model.grading)}</div></article>`).join('')||note('Добавьте первый блок содержания.')}</div></section>`
 }
 function onView(view){
  if(view!=='course-builder'){active=null}
- if(!['course-builder','courses','catalog','materials'].includes(view)){close();hydration++;revokeUrls()}
+ if(!['course-builder','courses','catalog','materials'].includes(view)){close();hydration++;revokeUrls(true)}
 }
 function renderEditor(view){
  if(view!=='course-builder'||!active)return null;
@@ -130,6 +130,7 @@ function openEditor(id){
  active={id:c.id,actor:actor().id};if(getView()!=='course-builder')ui().navigate('course-builder');else ui().main();
  return true
 }
+function showExistingMaterial(c){return !activeMode()||!c.curriculum}
 function openCourse(id){
  if(!activeMode()||getView()!=='course-builder')return false;
  return openEditor(id)
@@ -163,10 +164,10 @@ function close(){const dlg=$('cq-dialog');if(dlg?.open)dlg.close();session=null}
 function fail(err){const box=$('cq-error');if($('cq-dialog')?.open&&box)box.textContent=err.message;else alert(err.message||'Не удалось выполнить действие.')}
 function gradingForm(c){
  if(!can(c))return;const model=curriculum(c);
- modal('Система оценивания',select('grading','Шкала оценивания',Object.entries(GRADES),model.grading.type)+area('description','Правила оценивания',model.grading.description),{kind:'grading',id:c.id,actor:actor().id,expected:signature(c)})
+ modal('Система оценивания',select('grading','Шкала оценивания',Object.entries(GRADES),model.grading.type)+area('description','Правила оценивания',model.grading.description)+`<div data-cq-points ${model.grading.type==='points'?'':'hidden'}>${model.blocks.filter(b=>b.type==='task').map(b=>field('score-'+b.id,b.title+' · Максимальный балл',b.maxScore??'','number','min="1" max="1000000" step="1" '+(model.grading.type==='points'?'required':'disabled'))).join('')}</div>`,{kind:'grading',id:c.id,actor:actor().id,expected:signature(c)})
 }
 function sourceFields(b,type){
- const opts=[...(type==='material'?[['library','Из базы материалов']]:[]),['file','Загрузить файл'],['url','По ссылке']];
+ const opts=[...(type==='material'&&allowed('materials')?[['library','Из базы материалов']]:[]),['file','Загрузить файл'],['url','По ссылке']];
  const source=b.source||opts[0][0];
  const libraryOptions=[['','Выберите материал'],...library().map(m=>[m.id,m.title])];
  const accept=type==='photo'?'image/jpeg,image/png,image/webp,image/gif,image/avif':type==='video'?'video/mp4,video/webm,video/ogg,video/quicktime':'';
@@ -208,7 +209,7 @@ async function saveForm(fd,s){
  const c=readCourse(s.id),g=curriculum(c).grading;
  if(s.kind==='grading'){
   const type=value(fd,'grading'),description=value(fd,'description');if(!Object.hasOwn(GRADES,type)||description.length>40000)throw Error('Проверьте правила оценивания.');
-  commit(c.id,s.expected,m=>{m.grading={type,description}},'Изменена система оценивания');return
+  commit(c.id,s.expected,m=>{m.grading={type,description};if(type==='points')for(const b of m.blocks.filter(b=>b.type==='task')){const score=amount(value(fd,'score-'+b.id),1000000,true);if(!score)throw Error('Укажите максимальный балл: '+b.title);b.maxScore=score}},'Изменена система оценивания');return
  }
  const b=parseBlock(fd,s,g);let created=null;
  try{
@@ -262,7 +263,7 @@ function handle(k,v){
  }
 }
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-cq]');if(!b||b.disabled||document.body.classList.contains('ailam-inspect'))return;try{handle(b.dataset.cq,b.dataset.cqValue||'')}catch(err){fail(err)}});
-document.addEventListener('change',e=>{if(e.target.closest?.('#cq-form')&&e.target.name==='source')for(const el of $('cq-form').querySelectorAll('[data-cq-source]'))el.hidden=el.dataset.cqSource!==e.target.value});
+document.addEventListener('change',e=>{if(!e.target.closest?.('#cq-form'))return;if(e.target.name==='source')for(const el of $('cq-form').querySelectorAll('[data-cq-source]'))el.hidden=el.dataset.cqSource!==e.target.value;if(e.target.name==='grading'){const box=$('cq-form').querySelector('[data-cq-points]');if(box){box.hidden=e.target.value!=='points';for(const i of box.querySelectorAll('input')){i.disabled=box.hidden;i.required=!box.hidden}}}});
 document.addEventListener('submit',async e=>{
  if(e.target.id!=='cq-form')return;e.preventDefault();if(busy||!session)return;
  const s=session,button=e.target.querySelector('button[type="submit"]');busy=true;if(button)button.disabled=true;
@@ -271,8 +272,8 @@ document.addEventListener('submit',async e=>{
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||!e.data?.ailam||e.data.kind!=='presentation')return;
  const d=e.data,key=d.actor+'|'+d.releaseId+'|'+d.mode;
- if(context?.key!==key){active=null;close()}
+ if(context?.key!==key){active=null;close();revokeUrls(true)}
  context={key,mode:d.mode,releaseViews:Array.isArray(d.releaseViews)?d.releaseViews:[]}
 });
-window.AilamCourseContent={activeMode,can,renderEditor,onView,openCourse,openEditor,appendDetail,libraryExtras,hydrate,saveCard,curriculum,commit,parseBlock,signature,safeUrl,amount,saveForm};
+window.AilamCourseContent={activeMode,can,showExistingMaterial,renderEditor,onView,openCourse,openEditor,appendDetail,libraryExtras,hydrate,saveCard,curriculum,commit,parseBlock,signature,safeUrl,amount,saveForm};
 })();
