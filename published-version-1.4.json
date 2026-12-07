@@ -1,0 +1,286 @@
+{
+  "schema": 1,
+  "published": true,
+  "updatedAt": "2026-12-07T13:56:00Z",
+  "snapshot": {
+    "schema": 1,
+    "version": {
+      "id": "ailam-1.4-static",
+      "name": "Айлам 1.4",
+      "description": "Версия 1.3 и модули дополнительного образования в режиме «Школа».",
+      "items": {
+        "overview": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Ключевые показатели, сигналы мониторинга и быстрые переходы для руководителя.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "passport": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Сводные показатели организации: контингент, кадры, материальная база и финансы.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "documents": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Подготовка, регистрация, согласование и отправка документов.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "events": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Организация и просмотр собраний, концертов, экскурсий, лекций, праздников и других внеурочных мероприятий. Календарь, карточки событий, место и время, целевая аудитория по организациям, должностям, обучающимся, родителям и классам.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "tasks": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Постановка поручений, назначение исполнителей, контроль сроков и приёмка результата.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "worktasks": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Рабочие задачи сотрудников и отслеживание их выполнения.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "messenger": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Переписка между участниками образовательной платформы.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "conferences": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Планирование конференций и совещаний, состав участников и итоги.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "lms-schedule": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Расписание занятий с учётом преподавателей, классов, групп и кабинетов.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "4ef89a6d-c098-4bde-9832-5af4988bbe30": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Динамические рейтинги школ, классов, учеников и учителей на основе записей журнала. Средний балл, посещаемость, доли оценок 4–5 и положительных оценок (для школ), интенсивность оценивания на уроках (для учителей, классов и учеников). Фильтры периода, школы, класса и предмета.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "course-builder": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Создание и настройка курсов дополнительного образования: содержание, преподаватель, расписание, материалы и состав группы.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "courses": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Курсы организации и участие учащихся в дополнительном образовании.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "catalog": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "Каталог доступных курсов дополнительного образования.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        },
+        "materials": {
+          "status": "draft",
+          "rev": 1,
+          "requirements": "База учебных материалов для использования в курсах и занятиях.",
+          "criteria": "",
+          "design": "",
+          "implementation": "",
+          "assignee": "",
+          "comments": []
+        }
+      },
+      "designConfig": {
+        "patches": [],
+        "specs": {}
+      },
+      "accessConfig": {
+        "schema": 1,
+        "sections": {
+          "s4": {
+            "modes": {
+              "school": {
+                "enabled": true
+              }
+            },
+            "roles": {}
+          }
+        },
+        "modules": {
+          "course-builder": {
+            "modes": {
+              "ministry": {
+                "enabled": false
+              },
+              "uo": {
+                "enabled": false
+              },
+              "school": {
+                "enabled": true
+              },
+              "kindergarten": {
+                "enabled": false
+              },
+              "college": {
+                "enabled": false
+              },
+              "student": {
+                "enabled": false
+              },
+              "parent": {
+                "enabled": false
+              }
+            },
+            "roles": {}
+          },
+          "courses": {
+            "modes": {
+              "ministry": {
+                "enabled": false
+              },
+              "uo": {
+                "enabled": false
+              },
+              "school": {
+                "enabled": true
+              },
+              "kindergarten": {
+                "enabled": false
+              },
+              "college": {
+                "enabled": false
+              },
+              "student": {
+                "enabled": false
+              },
+              "parent": {
+                "enabled": false
+              }
+            },
+            "roles": {}
+          },
+          "catalog": {
+            "modes": {
+              "ministry": {
+                "enabled": false
+              },
+              "uo": {
+                "enabled": false
+              },
+              "school": {
+                "enabled": true
+              },
+              "kindergarten": {
+                "enabled": false
+              },
+              "college": {
+                "enabled": false
+              },
+              "student": {
+                "enabled": false
+              },
+              "parent": {
+                "enabled": false
+              }
+            },
+            "roles": {}
+          },
+          "materials": {
+            "modes": {
+              "ministry": {
+                "enabled": false
+              },
+              "uo": {
+                "enabled": false
+              },
+              "school": {
+                "enabled": true
+              },
+              "kindergarten": {
+                "enabled": false
+              },
+              "college": {
+                "enabled": false
+              },
+              "student": {
+                "enabled": false
+              },
+              "parent": {
+                "enabled": false
+              }
+            },
+            "roles": {}
+          }
+        }
+      }
+    },
+    "preview": {
+      "mode": "school",
+      "actor": "school-director",
+      "mid": "course-builder",
+      "requestedRole": "",
+      "onlyVersion": true
+    },
+    "role": "owner"
+  }
+}
