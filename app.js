@@ -69,6 +69,39 @@ function createCourseRelease(base, catalog, id) {
  return result
 }
 
+function configureStudentRelease(v,catalog){
+ if(v.studentAccessRevision===1)return false;
+ const include=['events','4ef89a6d-c098-4bde-9832-5af4988bbe30','my-schedule','course-builder','courses','catalog','materials','messenger','conferences','online'];
+ const allow=new Set(include),cfg=v.accessConfig||(v.accessConfig={schema:1,sections:{},modules:{}});
+ cfg.modules||={};cfg.sections||={};v.items||={};
+ // The learner's personal timetable and online classroom are existing catalog modules.
+ for(const id of include){
+  if(!Object.hasOwn(v.items,id)){
+   const module=catalog.modules.find(m=>m.id===id&&!m.archived);if(!module)throw Error('Missing '+id);
+   v.items[id]={status:'draft',rev:1,requirements:module.description||'',criteria:'',design:'',implementation:'',assignee:'',comments:[]};
+   if(v.excludedItems)delete v.excludedItems[id];
+  }
+ }
+ for(const m of catalog.modules){
+  const node=cfg.modules[m.id]||(cfg.modules[m.id]={modes:{},roles:{}});
+  node.modes||={};node.roles||={};
+  if(['my-schedule','online'].includes(m.id))for(const mode of ['ministry','uo','school','kindergarten','college','parent'])node.modes[mode]={...(node.modes[mode]||{}),enabled:false};
+  node.modes.student={...(node.modes.student||{}),enabled:allow.has(m.id)};
+  node.roles.student||={};
+  const old=node.roles.student.student||{};
+  const rights={view:allow.has(m.id),create:false,edit:false,delete:false,agree:false,approve:false,sign:false,send:false,export:false,return:false};
+  if(m.id==='messenger'){rights.send=true;rights.edit=true}
+  if(m.id==='materials')rights.export=true;
+  node.roles.student.student={...old,enabled:allow.has(m.id),rights};
+ }
+ for(const s of catalog.sections){
+  if(!catalog.modules.some(m=>allow.has(m.id)&&m.sectionId===s.id))continue;
+  const node=cfg.sections[s.id]||(cfg.sections[s.id]={modes:{},roles:{}});
+  node.modes||={};node.roles||={};node.modes.student={...(node.modes.student||{}),enabled:true};node.roles.student||={};node.roles.student.student={...(node.roles.student.student||{}),enabled:true}
+ }
+ v.studentAccessRevision=1;
+ return true
+}
 function releaseNumber(v){return String(v?.name||'').trim().match(/^(?:Айлам\s*)?(1\.[34])$/i)?.[1]||''}
 function requestedRelease(){const value=new URL(location.href).searchParams.get('version');return ['1.3','1.4'].includes(value)?value:''}
 function staticLink(v){const link=new URL(Pub.url(location.href));const number=releaseNumber(v);if(number)link.searchParams.set('version',number);return link.href}
@@ -77,10 +110,11 @@ async function readStaticVersions(){const docs=await Promise.all([readStaticRele
 async function ensureLocalReleases(){
  const old13=state.versions.find(v=>releaseNumber(v)==='1.3');
  const old14=state.versions.find(v=>releaseNumber(v)==='1.4');
- if(old13&&old14)return;
+ if(old13&&old14){if(configureStudentRelease(old14,catalog))try{localStorage.setItem('ailam-product-v1',JSON.stringify(state))}catch(e){console.warn(e)}return;}
  let source=old13;
  if(!source){const doc=await readStaticRelease('published-version.json');source=JSON.parse(JSON.stringify(doc.snapshot.version));state.versions.push(source)}
  if(!old14){const id=source.id==='ailam-1.3-static'?'ailam-1.4-static':(globalThis.crypto?.randomUUID?.()||'release-14-'+Date.now().toString(36));state.versions.push(createCourseRelease(source,catalog,id))}
+ const release14=state.versions.find(v=>releaseNumber(v)==='1.4');if(release14)configureStudentRelease(release14,catalog);
  try{localStorage.setItem('ailam-product-v1',JSON.stringify(state))}catch(e){console.warn('Не удалось сохранить новые версии локально',e)}
 }
 
@@ -153,7 +187,7 @@ function applyPublished(docs,initial){
  $('import').closest('label').hidden=true;$('import').disabled=true;
  $('shareContextNotice').textContent='Статическая демонстрация '+v.name+'. Настройки доступны для просмотра.';$('shareContextNotice').hidden=false;
  $('publishVersion').hidden=true;$('stopAutoPublish').hidden=true;$('refreshPublished').hidden=true;
- if(initial){tab='design';window.AilamDesign.restoreSharedContext(s.preview)}
+ if(initial){tab='design';const preview=new URL(location.href).searchParams.get('mode')==='student'&&number==='1.4'?{mode:'student',actor:'student-school',mid:'my-schedule',requestedRole:'',onlyVersion:true}:s.preview;window.AilamDesign.restoreSharedContext(preview)}
  publicationStatus={kind:'saved',message:'Опубликовано: '+new Date(doc.updatedAt).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})};
  $('workspaceHeader').hidden=false;render();updatePublicationStatus()
 }
@@ -194,7 +228,7 @@ fetch('catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return 
   if(!state.versions.length)state.versions.push({id:'initial',name:'Айлам 1.0',description:'Новая рабочая версия — состав необходимо подтвердить',items:{}});
   const requested=state.versions.find(v=>releaseNumber(v)===requestedRelease());
   vid=requested?.id||(state.versions.some(v=>v.id===state.activeVersionId)?state.activeVersionId:state.versions[0].id);
-  if(requested&&releaseNumber(requested)==='1.4')window.AilamDesign.restoreSharedContext({mode:'school',actor:'school-director',mid:'course-builder',requestedRole:'',onlyVersion:true});
+  if(requested&&releaseNumber(requested)==='1.4')window.AilamDesign.restoreSharedContext(new URL(location.href).searchParams.get('mode')==='student'?{mode:'student',actor:'student-school',mid:'my-schedule',requestedRole:'',onlyVersion:true}:{mode:'school',actor:'school-director',mid:'course-builder',requestedRole:'',onlyVersion:true});
   if(requested)try{save()}catch(e){console.warn('Не удалось сохранить выбранную версию',e)}
  }
  render();updatePublicationStatus()
