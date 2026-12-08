@@ -3,7 +3,7 @@
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const modes={ministry:'Министерство',uo:'Управление образования',school:'Школа',kindergarten:'Дошкольное учреждение',college:'СПО',student:'Ученик / студент',parent:'Родитель'};
  const defaultPeople={ministry:[{id:'minister',title:'Министр'}],uo:[{id:'education-head',title:'Руководитель УО'}],school:[{id:'school-director',title:'Директор школы'},{id:'school-deputy',title:'Заместитель директора'},{id:'teacher',title:'Учитель'}],kindergarten:[{id:'rainbow-director',title:'Заведующая ДО'}],college:[{id:'economy-director',title:'Директор СПО'}],student:[{id:'student-school',title:'Ученик школы'},{id:'student-college',title:'Студент СПО'}],parent:[{id:'parent',title:'Родитель'}]};
- let mode='school',actor='school-director',mid='tasks',onlyVersion=true,requestedRole='',inspector=false,inspect=false,drawerTab='interface',selected=null,people=[],ctx,frame,ready=false,notice='',requestView='',pendingSharedContext=null;
+ let mode='school',actor='school-director',mid='tasks',onlyVersion=true,requestedRole='',inspector=false,inspect=false,drawerTab='interface',selected=null,people=[],ctx,frame,ready=false,notice='',requestView='',pendingSharedContext=null,studentLoginKey='',studentSignedIn=false;
  const view=m=>m?.id==='assessments'?'control-works':m?.id==='4ef89a6d-c098-4bde-9832-5af4988bbe30'?'rankings':m?.id;
  const mod=()=>ctx.catalog.modules.find(m=>m.id===mid);
  const v=()=>ctx.version;
@@ -23,8 +23,24 @@
  send('presentation',{actor,mode,role:currentRole(),releaseId:v().id,versionName:v().name.replace(/^Айлам\s*/i,''),scope:allowed,releaseViews:all.filter(m=>!m.archived&&window.AilamAccess.evaluate(v(),m,mode,currentRole(),false).available).map(view).filter(Boolean),knownViews,rightsByView,patches:cfg().patches||[]});
  }
  function warn(s){notice=s;const b=$('designNotice');if(b){b.hidden=!s;b.textContent=s;b.parentElement.classList.toggle('is-unavailable',!!s)}}
+ const studentEntryScreen='__student_login__';
+ function hasStudentLogin(){return mode==='student'&&!!v()?.studentAccessRevision&&/^Айлам\s*1\.4$/i.test(v().name.trim())}
+ function syncStudentLogin(){
+  const key=hasStudentLogin()?v().id+'|'+actor:'';
+  if(key!==studentLoginKey){studentLoginKey=key;studentSignedIn=false}
+  const showing=!!key&&!studentSignedIn;
+  window.AilamStudentLogin.setVisible(showing);
+  const control=$('previewModule');if(control)control.value=showing?studentEntryScreen:mid;
+  if(showing&&inspect){inspect=false;send('inspect',{enabled:false})}
+  return showing
+ }
+ function enterStudent(){
+  if(!hasStudentLogin()||studentLoginKey!==v().id+'|'+actor||studentSignedIn)return;
+  studentSignedIn=true;updateSelectors();chooseView();drawer()
+ }
  function chooseView(){
  const m=mod();selected=null;requestView='';
+ if(syncStudentLogin()){warn('');presentation();send('inspect',{enabled:false});return}
  if(mode==='parent'){warn('В Rev26 отдельный интерфейс родителя ещё не реализован. Права можно настроить в разделе «Версии».');return}
  if(requestedRole&&!profileList().some(p=>window.AilamAccess.roleKey(p)===requestedRole)){warn('Для роли «'+(window.AilamAccess.roles[mode]?.[requestedRole]||requestedRole)+'» нет демонстрационного профиля в Rev26.');return}
  if(!m){warn('Нет доступных модулей в выбранной версии и роли. Проверьте раздел «Состав и права».');presentation();return}
@@ -36,7 +52,7 @@
  if(requestedRole&&matching)actor=matching.id;
  else if(!list.some(p=>p.id===actor))actor=list[0]?.id||'';
  $('previewActor').innerHTML=list.map(p=>`<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')+(requestedRole&&!matching?`<option value="__missing__">${esc(window.AilamAccess.roles[mode]?.[requestedRole]||requestedRole)} · нет профиля</option>`:'');
- $('previewActor').value=requestedRole&&!matching?'__missing__':actor;const ms=modules();$('previewModule').innerHTML=ms.length?ms.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}${Object.hasOwn(v().items,m.id)?'':' · вне версии'}</option>`).join(''):'<option value="">Нет модулей</option>';if(!ms.some(m=>m.id===mid))mid=ms[0]?.id||'';$('previewModule').value=mid;$('previewMode').value=mode;$('versionScope').checked=onlyVersion;$('previewMode').disabled=false;if(!mid)warn('Нет доступных модулей. Проверьте состав версии и права роли.');}
+ $('previewActor').value=requestedRole&&!matching?'__missing__':actor;const ms=modules();$('previewModule').innerHTML=(hasStudentLogin()?'<option value="__student_login__">Вход</option>':'')+(ms.length?ms.map(m=>`<option value="${esc(m.id)}">${esc(m.name)}${Object.hasOwn(v().items,m.id)?'':' · вне версии'}</option>`).join(''):'<option value="">Нет модулей</option>');if(!ms.some(m=>m.id===mid))mid=ms[0]?.id||'';$('previewModule').value=hasStudentLogin()&&(!studentSignedIn||studentLoginKey!==v().id+'|'+actor)?studentEntryScreen:mid;$('previewMode').value=mode;$('versionScope').checked=onlyVersion;$('previewMode').disabled=false;if(!mid)warn('Нет доступных модулей. Проверьте состав версии и права роли.');}
  function drawer(){
  const d=$('designDrawer');if(!d)return;d.hidden=!inspector;if(!inspector)return;const m=mod();if(!m){d.innerHTML='<div class="drawer-head">Модуль не выбран <button id="closeInspector">×</button></div>';$('closeInspector').onclick=()=>toggleInspector(false);return}
  const i=v().items[mid];let buttons=`<button id="closeInspector" title="Свернуть">×</button>`;
@@ -71,15 +87,17 @@
  function applySharedContext(p){mode=p.mode;actor=p.actor;mid=p.mid;onlyVersion=p.onlyVersion;requestedRole=p.requestedRole||'';requestView='';selected=null;inspector=false;inspect=false;}
  function mount(args){
  ctx=args;const root=$('content');if(!$('designWorkspace')){
- $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=22"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div></div></div>`;
- ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}
+ $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=22"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div>${window.AilamStudentLogin.markup()}</div></div>`;
+ window.AilamStudentLogin.bind(enterStudent);
+ ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{if(e.target.value===studentEntryScreen&&hasStudentLogin())studentSignedIn=false;else mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}
  $('previewMode').onchange=e=>{mode=e.target.value;requestedRole='';actor=profileList()[0]?.id||'';if(mode==='student'&&v().studentAccessRevision)mid='my-schedule';else if(!onlyVersion){if(mode==='student')mid='my-schedule';else if(['my-schedule','my-performance'].includes(mid))mid='overview'}updateSelectors();chooseView();drawer()};$('previewActor').onchange=e=>{if(e.target.value==='__missing__')return;requestedRole='';actor=e.target.value;updateSelectors();chooseView();drawer()};updateSelectors();chooseView();drawer();$('inspectorToggle').setAttribute('aria-expanded',String(inspector));
  $('hideWorkspaceHeader').onclick=()=>setHeaderHidden(true,true);$('restoreWorkspaceHeader').onclick=()=>setHeaderHidden(false,true);setHeaderHidden(headerHidden());
  }
  window.addEventListener('message',e=>{if(e.origin!==location.origin||!frame||e.source!==frame.contentWindow||!e.data?.ailam||!$('designWorkspace'))return;const d=e.data;
  if(d.kind==='ready'){people=d.people||[];ready=true;if(pendingSharedContext){applySharedContext(pendingSharedContext);pendingSharedContext=null}updateSelectors();chooseView();drawer();}
  if(d.kind==='restore-workspace-header'){if(document.body.classList.contains('workspace-chrome-hidden'))setHeaderHidden(false,true);return}
- if(d.kind==='presentation-ready'){presentation();send('inspect',{enabled:inspect});}
+ if(d.kind==='presentation-ready'){presentation();send('inspect',{enabled:inspect&&(!hasStudentLogin()||studentSignedIn)});}
+ if(['unavailable','view','element'].includes(d.kind)&&$('studentLogin')&&!$('studentLogin').hidden)return;
  if(d.kind==='unavailable')warn(d.reason||'Экран не подготовлен');
  if(d.kind==='view'){
  if(d.actor&&d.actor!==actor)return;
@@ -91,5 +109,5 @@
  if(d.kind==='element'&&inspect){const current=cfg().patches.find(p=>p.actor===actor&&p.view===view(mod())&&p.locator===d.locator);selected={...d,...current};drawer()}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.body.classList.remove('preview-full');if(document.body.classList.contains('workspace-chrome-hidden'))setHeaderHidden(false,true)}});
- window.AilamDesign={mount,modes,contextSnapshot(){return {mode,actor,mid,onlyVersion,requestedRole}},restoreSharedContext(p){pendingSharedContext={...p};applySharedContext(p)},selectContext(selection){if(Object.hasOwn(modes,selection.mode)){mode=selection.mode;requestedRole=selection.role||'';actor=profileList().find(p=>window.AilamAccess.roleKey(p)===requestedRole)?.id||profileList()[0]?.id||'';}mid=selection.mid||mid;onlyVersion=true;requestView='';selected=null;},leave(){ready=false;frame=null;document.body.classList.remove('preview-full');setHeaderHidden(false);},snapshot(version,mid){return {patches:(version.designConfig?.patches||[]).filter(p=>p.view===view(ctx?.catalog.modules.find(m=>m.id===mid))),specs:JSON.parse(JSON.stringify(version.designConfig?.specs?.[mid]||{}))}}};
+ window.AilamDesign={mount,modes,contextSnapshot(){return {mode,actor,mid,onlyVersion,requestedRole}},restoreSharedContext(p){pendingSharedContext={...p};applySharedContext(p)},selectContext(selection){if(Object.hasOwn(modes,selection.mode)){mode=selection.mode;requestedRole=selection.role||'';actor=profileList().find(p=>window.AilamAccess.roleKey(p)===requestedRole)?.id||profileList()[0]?.id||'';}mid=selection.mid||mid;onlyVersion=true;requestView='';selected=null;},leave(){ready=false;frame=null;studentLoginKey='';studentSignedIn=false;document.body.classList.remove('preview-full');setHeaderHidden(false);},snapshot(version,mid){return {patches:(version.designConfig?.patches||[]).filter(p=>p.view===view(ctx?.catalog.modules.find(m=>m.id===mid))),specs:JSON.parse(JSON.stringify(version.designConfig?.specs?.[mid]||{}))}}};
 })();
