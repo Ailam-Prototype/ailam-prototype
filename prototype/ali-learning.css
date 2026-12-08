@@ -1,0 +1,231 @@
+/* Learning screens use the same surfaces, type and controls as the Ali workspace. */
+html[data-ailam-theme="ali"] {
+  & #main:has(.p-course-grid, .cq-root, .acc-root, #p-date, #p-results-year, [data-p="call-course"]) {
+    & .p-heading, & .cq-heading, & .acc-heading {
+      align-items: start;
+      margin: 0 0 24px;
+      gap: 12px 20px;
+    }
+    & .p-heading > div:first-child { display: block; }
+    & :is(.p-heading, .cq-heading, .acc-heading) h1 {
+      margin: 0;
+      color: var(--ali-text);
+      font-size: 24px;
+      font-weight: 580;
+      line-height: 1.3;
+      letter-spacing: -.6px;
+    }
+    & .p-heading p { margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: var(--ali-muted); }
+    & .p-panel { margin: 16px 0; border-radius: 16px; background: var(--ali-panel); border-color: var(--ali-line); }
+    & .p-panel > header { min-height: 52px; padding: 12px 16px; border-color: var(--ali-line); }
+    & .p-panel > header h2 { font-size: 16px; font-weight: 580; }
+    & .p-table th, & .p-table td { height: 44px; color: var(--ali-text); border-color: var(--ali-line); }
+    & .p-table th { color: var(--ali-muted); font-size: 12px; font-weight: 550; }
+    & .p-list-tools, & .p-toolbar {
+      display: flex;
+      align-items: end;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin: 0 0 20px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+    }
+    & :is(.p-list-tools, .p-toolbar) label {
+      display: grid;
+      gap: 6px;
+      flex: 0 1 auto;
+      color: var(--ali-muted);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+    & .p-list-tools > label:first-child { flex: 0 1 300px; }
+    & :is(.p-list-tools, .p-toolbar) :is(input, select) {
+      height: 40px;
+      min-width: 0;
+      padding: 0 14px;
+      border: 1px solid var(--ali-line);
+      border-radius: 10px;
+      background: var(--ali-panel);
+      color: var(--ali-text);
+      font: inherit;
+      font-size: 14px;
+    }
+    & .p-toolbar small { margin-block: auto; color: var(--ali-muted); }
+  }
+
+  & :is(#main:has(.p-course-grid, .cq-root, .acc-root, #p-date, #p-results-year, [data-p="call-course"]), #cq-dialog, #p-dialog:has(.p-course-detail-hero, #p-course-form, .p-reading)) .button {
+    min-height: 36px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--ali-tint);
+    color: var(--ali-text);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 520;
+    line-height: 18px;
+    box-shadow: none;
+  }
+  & :is(#main, #p-dialog, #cq-dialog) :is(.p-course-body footer .button:first-child, .p-material > .button, .cq-btn.primary),
+  & :is(#main:has(.p-course-grid), #p-dialog:has(#p-course-form), #cq-dialog) .button.primary {
+    background: var(--ali-brand);
+    color: #201900;
+  }
+  & :is(.p-course-card, .p-material, .cq-root, .cq-dialog, .cq-detail, .acc-root) :is(button, a, summary):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  & #main .p-course-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    gap: 16px;
+  }
+  & #main :is(.p-course-card, .p-material) {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-width: 0;
+    border: 1px solid var(--ali-line);
+    border-radius: 16px;
+    background: var(--ali-panel);
+    color: var(--ali-text);
+    box-shadow: none;
+  }
+  & #main .p-course-art {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    height: auto;
+    min-height: 56px;
+    padding: 14px 16px;
+    background: var(--ali-tint);
+    color: var(--ali-text);
+  }
+  & #main .p-course-art .icon, & #main .p-material > span:has(.icon) {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 7px;
+    border-radius: 10px;
+    background: var(--ali-active);
+    color: var(--ali-text);
+  }
+  & #main .p-course-art span {
+    padding: 4px 10px;
+    border-radius: 99px;
+    background: var(--ali-surface);
+    color: var(--ali-muted);
+    font-size: 11px;
+    font-weight: 550;
+    letter-spacing: .35px;
+  }
+  & #main .p-course-body { gap: 9px; padding: 16px; }
+  & #main :is(.p-course-body, .p-material) h2 {
+    min-height: 0;
+    margin: 0;
+    color: var(--ali-text);
+    font-size: 18px;
+    font-weight: 580;
+    line-height: 1.35;
+    letter-spacing: -.3px;
+    overflow-wrap: anywhere;
+  }
+  & #main :is(.p-course-body, .p-material) p {
+    min-height: 0;
+    margin: 0;
+    color: var(--ali-muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  & #main :is(.p-course-meta, .p-course-body > small, .p-material > small) {
+    color: var(--ali-muted);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  & #main .p-course-meta { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--ali-line); }
+  & #main .p-course-body footer { flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+  & :is(#main .p-course-body, #p-dialog .p-course-detail-hero) .p-badge {
+    display: inline-flex;
+    align-self: start;
+    align-items: center;
+    width: fit-content;
+    padding: 3px 9px;
+    border: 0;
+    border-radius: 99px;
+    background: var(--ali-tint);
+    color: var(--ali-text);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  & :is(#main .p-course-body, #p-dialog .p-course-detail-hero) .p-badge.green { background: var(--am-green-bg); color: var(--am-green-ink); }
+  & #main .p-material { align-items: start; gap: 10px; padding: 16px; }
+  & #main .p-material > .button { margin-top: auto; }
+  & #p-dialog .p-course-detail-hero { padding: 16px; background: var(--ali-panel); border: 1px solid var(--ali-line); border-radius: 14px; }
+  & #p-dialog .p-course-detail-hero p, & .p-reading { color: var(--ali-text); font-size: 14px; line-height: 1.6; }
+  & #p-dialog .p-course-detail-hero > span:not(.p-badge) { color: var(--ali-muted); }
+
+  & .cq-workspace { gap: 14px; }
+  & #main .cq-heading { align-items: end; }
+  & #main .cq-heading h1 { margin: 12px 0 6px; }
+  & :is(.cq-tree, .cq-properties, .cq-topic-work, .cq-preview-module, .cq-library-grid .cq-block) {
+    border-radius: 14px;
+    border-color: var(--ali-line);
+    background: var(--ali-panel);
+  }
+  & .cq-pane-title, & .cq-section-title, & .cq-prop-section { border-color: var(--ali-line); }
+  & .cq-pane-title { min-height: 48px; padding: 10px 14px; background: var(--ali-tint); }
+  & .cq-pane-title :is(h2, strong), & .cq-section-title h3 { color: var(--ali-text); font-size: 15px; font-weight: 580; }
+  & .cq-tree-course, & .cq-module summary { color: var(--ali-text); font-size: 13px; }
+  & .cq-tree-topic { padding: 9px; border-radius: 12px; font-size: 13px; }
+  & .cq-tree-topic[aria-pressed="true"], & .cq-tree .cq-btn[aria-pressed="true"] { background: var(--ali-active); color: var(--ali-text); }
+  & .cq-topic-section { padding: 14px; }
+  & .cq-topic-section .cq-block, & .cq-preview-topic { border-radius: 10px; background: var(--ali-surface); }
+  & #main .cq-root .cq-actions .cq-btn { min-height: 32px; padding: 6px 11px; white-space: normal; }
+  & .cq-prop-section, & .cq-content-head { padding: 14px; }
+  & .cq-prop-section h3 { color: var(--ali-muted); font-size: 12px; }
+  & .cq-dialog { border: 1px solid var(--ali-line); border-radius: 18px; color: var(--ali-text); background: var(--ali-surface); }
+  & .cq-dialog > header, & #cq-form > footer { background: var(--ali-panel); border-color: var(--ali-line); }
+  & :is(#cq-form, #p-course-form) :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="file"]) {
+    border: 1px solid var(--ali-line);
+    border-radius: 8px;
+    background: var(--ali-surface);
+    color: var(--ali-text);
+  }
+  & .cq-library { margin-top: 24px; }
+
+  & #main .acc-tabs {
+    gap: 4px;
+    margin-bottom: 20px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--ali-line);
+  }
+  & #main .acc-tabs button {
+    min-height: 36px;
+    padding: 8px 16px;
+    border: 0;
+    border-radius: 99px;
+    background: transparent;
+    color: var(--ali-text);
+    font-size: 14px;
+    font-weight: 520;
+  }
+  & #main .acc-tabs button[aria-pressed="true"], & #main .acc-theme-choice.active { background: var(--ali-active); color: var(--ali-text); }
+  & #main .acc-card { border: 1px solid var(--ali-line); border-radius: 16px; background: var(--ali-panel); }
+  & #main .acc-card header h2 { color: var(--ali-text); font-size: 16px; font-weight: 580; }
+  & #main :is(.acc-card header p, .acc-field dt, .acc-hint) { color: var(--ali-muted); font-size: 12px; }
+  & #main .acc-field dd { color: var(--ali-text); font-size: 14px; }
+  & #main .p-agenda > button { min-height: 62px; border-color: var(--ali-line); color: var(--ali-text); background: var(--ali-panel); }
+  & #main .p-agenda > button:hover { background: var(--ali-tint); }
+  & #main .p-agenda .p-time { color: var(--ali-text); background: var(--ali-active); border-radius: 9px; }
+
+  @media (max-width: 680px) {
+    & #main:has(.p-course-grid, #p-date, #p-results-year) .p-heading { display: flex; flex-wrap: wrap; gap: 10px; }
+    & #main:has(.p-course-grid) .p-list-tools > label { flex: 1 1 135px; min-width: 0; }
+    & #main .p-course-grid { gap: 12px; }
+    & #main .cq-heading .cq-actions { justify-content: start; }
+  }
+}

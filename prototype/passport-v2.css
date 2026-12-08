@@ -101,11 +101,11 @@
 .pp-tree-controls{position:absolute;bottom:12px;right:12px;display:flex;align-items:center;gap:4px;padding:4px 6px;border:1px solid #e2e4e2;background:var(--pp-surface);border-radius:10px;font-size:12px}
 .pp-tree-controls .pp-btn{min-height:28px;min-width:27px;border:0;box-shadow:none;background:transparent;font-size:16px;padding:2px 6px}
 .pp-tree-controls span{font-variant-numeric:tabular-nums;min-width:42px;text-align:center}
-html[data-ailam-theme=dark] .pp-tabs>.pp-btn[aria-pressed=true],html[data-ailam-theme=dark] .pp-person-card.pp-leader,html[data-ailam-theme=dark] .pp-tree-node.pp-tree-root{background:#413621;border-color:#8f7445;color:#f1d197}
-html[data-ailam-theme=dark] .pp-table th{background:#272c31}
-html[data-ailam-theme=dark] .pp-structure{background:#1d2125;border-color:#383d43}
-html[data-ailam-theme=dark] .pp-tree-node{background:#282d32;border-color:#43484d;color:#e4e7e9}
-html[data-ailam-theme=dark] .pp-highlight{background:#403621}
+html[data-ailam-color-scheme=dark] .pp-tabs>.pp-btn[aria-pressed=true],html[data-ailam-color-scheme=dark] .pp-person-card.pp-leader,html[data-ailam-color-scheme=dark] .pp-tree-node.pp-tree-root{background:#413621;border-color:#8f7445;color:#f1d197}
+html[data-ailam-color-scheme=dark] .pp-table th{background:#272c31}
+html[data-ailam-color-scheme=dark] .pp-structure{background:#1d2125;border-color:#383d43}
+html[data-ailam-color-scheme=dark] .pp-tree-node{background:#282d32;border-color:#43484d;color:#e4e7e9}
+html[data-ailam-color-scheme=dark] .pp-highlight{background:#403621}
 @media(max-width:700px){.pp-field{grid-template-columns:minmax(0,1fr);gap:4px;padding:10px 12px}.pp-class-row{grid-template-columns:1fr;gap:5px}.pp-class-row h3{margin:4px 0}.pp-class-cards{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.pp-tabs>.pp-btn{padding:6px 8px}.pp-tools input[type=search]{width:100%}.pp-check-grid{grid-template-columns:1fr}.pp-tree-viewport{height:470px}}
 
 /* MTB uses the existing passport table, field and dialog components. */

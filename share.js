@@ -20,6 +20,7 @@ function snapshot(v,preview,role='owner'){
  // Share only the selected product version, not local portal records or discussion history.
  // Requirements, criteria, workflow status and interface settings are preserved.
  const version={id:String(v.id),name:String(v.name),description:String(v.description||''),items:{},designConfig:JSON.parse(JSON.stringify(v.designConfig||{patches:[],specs:{}})),accessConfig:JSON.parse(JSON.stringify(v.accessConfig||{schema:1,sections:{},modules:{}}))};
+ if([1,2].includes(v.studentAccessRevision))version.studentAccessRevision=v.studentAccessRevision;
  for(const [id,i] of Object.entries(v.items||{}))version.items[id]={status:i.status,rev:i.rev,requirements:i.requirements||'',criteria:i.criteria||'',design:'',implementation:'',assignee:'',comments:[]};
  return validate({schema:1,version,preview:{mode:preview.mode,actor:preview.actor,mid:preview.mid,requestedRole:preview.requestedRole||'',onlyVersion:!!preview.onlyVersion},role:['owner','pm','dev'].includes(role)?role:'owner'})
 }

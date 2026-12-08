@@ -86,11 +86,11 @@ function adaptValue(v,kind){
  return convertColor(parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16),h.length===8?parseInt(h.slice(6,8),16)/255:1,kind)
  })
 }
-function scopedSelector(selector){return selector.split(/,(?![^(]*\))/).map(x=>{x=x.trim();if(x.startsWith(':root'))return x.replace(':root',':root[data-ailam-theme="dark"]');if(/^html\b/.test(x))return x.replace(/^html/,'html[data-ailam-theme="dark"]');return ':where(html[data-ailam-theme="dark"]) '+x}).join(',')}
+function scopedSelector(selector){return selector.split(/,(?![^(]*\))/).map(x=>{x=x.trim();if(x.startsWith(':root'))return x.replace(':root',':root[data-ailam-color-scheme="dark"]');if(/^html\b/.test(x))return x.replace(/^html/,'html[data-ailam-color-scheme="dark"]');return ':where(html[data-ailam-color-scheme="dark"]) '+x}).join(',')}
 function darkRules(rules){
  let out='';
  for(const rule of rules){
- if(rule.type===1&&rule.style&&rule.selectorText&&!rule.selectorText.includes('data-ailam-theme')){
+ if(rule.type===1&&rule.style&&rule.selectorText&&!rule.selectorText.includes('data-ailam-color-scheme')){
  let props='';
  for(const prop of rule.style){
  const v=rule.style.getPropertyValue(prop);if(prop.startsWith('--'))continue;
@@ -106,10 +106,10 @@ function prepareTheme(){
  if(themeBuilt)return;themeBuilt=true;
  let css='';for(const sheet of document.styleSheets){try{css+=darkRules(sheet.cssRules)}catch{}}
  const style=document.createElement('style');style.id='acc-dark-adapter';style.textContent=css;document.head.append(style);
- const overrides=document.createElement('style');overrides.id='acc-dark-overrides';overrides.textContent=`html[data-ailam-theme=dark]{color-scheme:dark;--bg:#181b1e;--surface:#22262a;--text:#e5e8eb;--muted:#a0a9b3;--line:#393f45;--p-line:#393f45;--p-muted:#a0a9b3;--p-ink:#e5e8eb;--amber-light:#44371b;--green:#294136;--green-text:#b7d8b8;--red:#462d2d;--red-text:#efb3af;background:#181b1e;color:#e5e8eb}html[data-ailam-theme=dark] body{background:#181b1e;color:#e5e8eb}html[data-ailam-theme=dark] .button.primary,html[data-ailam-theme=dark] .brand-mark,html[data-ailam-theme=dark] .avatar{background:#edb641!important;color:#302713!important;border-color:#edb641!important}html[data-ailam-theme=dark] .acc-top-user.acc-current,html[data-ailam-theme=dark] .acc-tabs button[aria-pressed=true]{background:#343331;color:#f2ca78}html[data-ailam-theme=dark] input.acc-switch:checked{background:#d1a349;border-color:#d1a349}html[data-ailam-theme=dark] .acc-theme-light{background:#f0f2f4!important}html[data-ailam-theme=dark] .acc-theme-dark{background:#20252b!important}html[data-ailam-theme=dark] .p-sidebar .nav-item.active{background:#493b24;color:#f0d195}`;
+ const overrides=document.createElement('style');overrides.id='acc-dark-overrides';overrides.textContent=`html[data-ailam-color-scheme=dark]{color-scheme:dark;--bg:#181b1e;--surface:#22262a;--text:#e5e8eb;--muted:#a0a9b3;--line:#393f45;--p-line:#393f45;--p-muted:#a0a9b3;--p-ink:#e5e8eb;--amber-light:#44371b;--green:#294136;--green-text:#b7d8b8;--red:#462d2d;--red-text:#efb3af;background:#181b1e;color:#e5e8eb}html[data-ailam-color-scheme=dark] body{background:#181b1e;color:#e5e8eb}html[data-ailam-color-scheme=dark] .button.primary,html[data-ailam-color-scheme=dark] .brand-mark,html[data-ailam-color-scheme=dark] .avatar{background:#edb641!important;color:#302713!important;border-color:#edb641!important}html[data-ailam-color-scheme=dark] .acc-top-user.acc-current,html[data-ailam-color-scheme=dark] .acc-tabs button[aria-pressed=true]{background:#343331;color:#f2ca78}html[data-ailam-color-scheme=dark] input.acc-switch:checked{background:#d1a349;border-color:#d1a349}html[data-ailam-color-scheme=dark] .acc-theme-light{background:#f0f2f4!important}html[data-ailam-color-scheme=dark] .acc-theme-dark{background:#20252b!important}html[data-ailam-color-scheme=dark] .p-sidebar .nav-item.active{background:#493b24;color:#f0d195}`;
  document.head.append(overrides)
 }
-function applyTheme(){if(read().theme==='dark'){prepareTheme();document.documentElement.dataset.ailamTheme='dark'}else delete document.documentElement.dataset.ailamTheme}
+function applyTheme(){if(read().theme==='dark'){prepareTheme();document.documentElement.dataset.ailamColorScheme='dark'}else delete document.documentElement.dataset.ailamColorScheme}
 function refresh(){if(['profile','my-settings','notifications'].includes(state.view))window.AilamPortalUI.main()}
 function update(fn){
  const p=P.actor();if(!p)return;

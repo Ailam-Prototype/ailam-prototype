@@ -85,12 +85,12 @@
 .oc-day-current strong{font-size:13px;color:var(--oc-text)}
 .oc-error{margin:0 16px 10px;padding:9px 12px;border-radius:6px;background:#fcece9;color:#a33c36;font-size:12px}
 .oc-error:empty{display:none}
-html[data-ailam-theme=dark] .oc-table th{background:#2b3034}
-html[data-ailam-theme=dark] .oc-date-school{background:#29392e}
-html[data-ailam-theme=dark] .oc-date-weekend{background:#292c30}
-html[data-ailam-theme=dark] .oc-date-holiday{background:#3e3426}
-html[data-ailam-theme=dark] .oc-date-vacation{background:#2b3544}
-html[data-ailam-theme=dark] .oc-date-outside{background:#202327}
-html[data-ailam-theme=dark] .oc-work-label{color:#a7c8ac}
+html[data-ailam-color-scheme=dark] .oc-table th{background:#2b3034}
+html[data-ailam-color-scheme=dark] .oc-date-school{background:#29392e}
+html[data-ailam-color-scheme=dark] .oc-date-weekend{background:#292c30}
+html[data-ailam-color-scheme=dark] .oc-date-holiday{background:#3e3426}
+html[data-ailam-color-scheme=dark] .oc-date-vacation{background:#2b3544}
+html[data-ailam-color-scheme=dark] .oc-date-outside{background:#202327}
+html[data-ailam-color-scheme=dark] .oc-work-label{color:#a7c8ac}
 @media(max-width:1000px){.oc-top-grid,.oc-bottom-grid{grid-template-columns:1fr}}
 @media(max-width:720px){.oc-shift-editors{grid-template-columns:1fr}.oc-period-edit{grid-template-columns:1fr 1fr}.oc-form-grid{grid-template-columns:1fr 1fr}.oc-date{padding:4px;min-height:54px}.oc-date small{display:none}.oc-month-grid{margin:0 5px 8px}}

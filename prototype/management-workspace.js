@@ -154,9 +154,20 @@ function ratingData(ids,from,to){
  const Rk=window.AilamRankings,orgs=ids.map(id=>D.orgs[id]).filter(o=>o?.type==='ОО');
  const signature=JSON.stringify([orgs.map(o=>[o.id,window.AilamPassport?.revision(o.id)||0,...Array.from({length:academicYear(to)-academicYear(from)+1},(_,i)=>academicYear(from)+i).map(y=>{try{return (localStorage.getItem('ailam.school-lessons.v1.'+o.id+'.'+y)||'')+(localStorage.getItem('ailam.school-calendar.v1.'+o.id+'.'+y)||'')}catch{return ''}})]),from,to,Math.floor(Date.now()/60000)]);
  if(trendCache.has(signature))return trendCache.get(signature);
- const result={school:[],class:[],student:[],teacher:[],errors:[]};
+ const result={school:[],class:[],student:[],teacher:[],errors:[],days:{}};
  for(const o of orgs){try{let rows=[];for(let y=academicYear(from);y<=academicYear(to);y++){const start=from>y+'-09-01'?from:y+'-09-01',end=to<(y+1)+'-08-31'?to:(y+1)+'-08-31';if(start<=end)rows.push(...A.journal(o.id,y,{},start,end))}
  const g=Rk.aggregate(o,A.catalog(o.id),rows);for(const k of Object.keys(metricName))result[k].push(...g[k]);
+ if(window.AilamAli&&state.view==='overview'){
+   const byDate=new Map();
+   for(const row of rows){
+     const date=row.lesson?.date;if(!date)continue;
+     if(!byDate.has(date))byDate.set(date,[]);
+     byDate.get(date).push(row);
+   }
+   for(const [date,lessons] of byDate){
+     (result.days[date]||=[]).push(Rk.aggregate(o,A.catalog(o.id),lessons).school[0]);
+   }
+ }
  }catch(e){result.errors.push(o.name+': '+e.message)}}
  if(trendCache.size>=8)trendCache.delete(trendCache.keys().next().value);trendCache.set(signature,result);return result
 }
@@ -236,9 +247,16 @@ function dashboard(){
  if(allowed('worktasks')){addStat('Задачи в работе',w.tasks.filter(activeTest).length,'tasks');if(show('tasks'))cards.push(listPanel('tasks','Задачи',w.tasks,workOpts,'worktasks'))}
  if(allowed('events')){const a=eventRows(ids);addStat('Предстоящие события',a.filter(r=>r.upcoming).length,'events');if(show('events')){cards.push(listPanel('events','События',a,[['upcoming','Предстоящие',r=>r.upcoming],['low','Оценка < 3',r=>r.low],['all','Все',allTest]],'events'));cards.push(eventAudiencePanel(a))}}
  if(allowed('rankings')&&show('rankings'))cards.push(rankingPanel(ids));
- return `<section class="mg-root mg-dashboard">
+ let intro='';
+ if(window.AilamAli){
+   const dates=ratingPeriod('7');
+   const ratings=du.section==='all'&&allowed('rankings')?ratingData(ids,dates.from,dates.to):null;
+   intro=window.AilamAli.dashboard({p,org:currentOrg(),orgName,stats,ratings,dates,section:du.section,
+     events:allowed('events')&&du.section==='all'?[...registry.values()].filter(r=>r.kind==='event'&&r.upcoming):[]});
+ }
+ return `<section class="mg-root mg-dashboard">${intro}
  <nav class="mg-tabs">${available.map(([k,n])=>button('dash-section',n,k,`aria-pressed="${du.section===k}"`)).join('')}</nav>
- ${stats.length?`<div class="mg-kpis">${stats.map(([n,v,k])=>`<button type="button" data-mg="dash-section" data-mg-value="${k}"><span>${esc(n)}</span><strong>${num(v)}</strong></button>`).join('')}</div>`:''}
+ ${stats.length&&(!window.AilamAli||du.section!=='all')?`<div class="mg-kpis">${stats.map(([n,v,k])=>`<button type="button" data-mg="dash-section" data-mg-value="${k}"><span>${esc(n)}</span><strong>${num(v)}</strong></button>`).join('')}</div>`:''}
  <div class="mg-dashboard-grid ${du.section==='all'?'':'mg-single'}">${cards.join('')||'<p class="mg-empty">В выбранной версии и роли нет доступных источников для этого представления.</p>'}</div>
  <p class="mg-note">Виджеты формируются только из модулей, доступных выбранной версии и роли. Для руководителя — доступная организация, для остальных — записи в пределах полномочий. Поручение и исполнение учреждения учитываются отдельно. Задача на доработке — ранее завершённая задача, возвращённая постановщиком в работу.</p></section>`;
 }

@@ -141,7 +141,7 @@ function urlInput(s){const result=safeUrl(s);if(!result)throw Error('Укажи�
 function openAssets(){
  if(!assetsPromise)assetsPromise=new Promise((resolve,reject)=>{
   if(!window.indexedDB){reject(Error('Хранилище файлов в браузере недоступно. Используйте ссылку.'));return}
-  const r=window.indexedDB.open('ailam-course-content-v1',1);
+  const r=window.indexedDB.open(document.documentElement.dataset.ailamTheme==='ali'?'ailam-course-content-v1-ali':'ailam-course-content-v1',1);
   r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('files'))r.result.createObjectStore('files',{keyPath:'id'})};
   r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('Не удалось открыть хранилище файлов.'));
  }).catch(e=>{assetsPromise=null;throw e});

@@ -20,16 +20,16 @@
  function presentation(){
  const all=ctx.catalog.modules,knownViews=[...new Set(all.map(view).filter(Boolean))],allowed=modules().map(view).filter(Boolean);
  const rightsByView=Object.fromEntries(all.filter(m=>view(m)).map(m=>[view(m),access(m).actions]));
- send('presentation',{actor,mode,role:currentRole(),releaseId:v().id,versionName:v().name.replace(/^Айлам\s*/i,''),scope:allowed,releaseViews:all.filter(m=>!m.archived&&window.AilamAccess.evaluate(v(),m,mode,currentRole(),false).available).map(view).filter(Boolean),knownViews,rightsByView,patches:cfg().patches||[]});
+ send('presentation',{actor,mode,role:currentRole(),releaseId:v().id,versionName:ctx.theme==='ali'?'1.4':v().name.replace(/^Айлам\s*/i,''),scope:allowed,releaseViews:all.filter(m=>!m.archived&&window.AilamAccess.evaluate(v(),m,mode,currentRole(),false).available).map(view).filter(Boolean),knownViews,rightsByView,patches:cfg().patches||[]});
  }
  function warn(s){notice=s;const b=$('designNotice');if(b){b.hidden=!s;b.textContent=s;b.parentElement.classList.toggle('is-unavailable',!!s)}}
  const studentEntryScreen='__student_login__';
- function hasStudentLogin(){return mode==='student'&&!!v()?.studentAccessRevision&&/^(?:Айлам\s*)?1\.4$/i.test(v().name.trim())}
+ function hasStudentLogin(){return mode==='student'&&!!v()?.studentAccessRevision&&(ctx.theme==='ali'||/^(?:Айлам\s*)?1\.4$/i.test(v().name.trim()))}
  function syncStudentLogin(){
   const key=hasStudentLogin()?v().id+'|'+actor:'';
   if(key!==studentLoginKey){studentLoginKey=key;studentSignedIn=false}
   const showing=!!key&&!studentSignedIn;
-  window.AilamStudentLogin.setVisible(showing);
+  window.AilamStudentLogin.setVisible(showing,ctx.theme==='ali');
   const control=$('previewModule');if(control)control.value=showing?studentEntryScreen:mid;
   if(showing&&inspect){inspect=false;send('inspect',{enabled:false})}
   return showing
@@ -86,8 +86,11 @@
  }
  function applySharedContext(p){mode=p.mode;actor=p.actor;mid=p.mid;onlyVersion=p.onlyVersion;requestedRole=p.requestedRole||'';requestView='';selected=null;inspector=false;inspect=false;}
  function mount(args){
- ctx=args;const root=$('content');if(!$('designWorkspace')){
- $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" src="prototype/index.html?v=23"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div>${window.AilamStudentLogin.markup()}</div></div>`;
+ ctx=args;ctx.theme=document.documentElement.dataset.ailamTheme||'';
+ const root=$('content');
+ if(!$('designWorkspace')||frame?.dataset.theme!==ctx.theme){
+ const frameUrl='prototype/index.html?v=24'+(ctx.theme==='ali'?'&theme=ali':'');
+ $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" data-theme="${ctx.theme}" src="${frameUrl}"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div>${window.AilamStudentLogin.markup()}</div></div>`;
  window.AilamStudentLogin.bind(enterStudent);
  ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{if(e.target.value===studentEntryScreen&&hasStudentLogin())studentSignedIn=false;else mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}
  $('previewMode').onchange=e=>{mode=e.target.value;requestedRole='';actor=profileList()[0]?.id||'';if(mode==='student'&&v().studentAccessRevision)mid='my-schedule';else if(!onlyVersion){if(mode==='student')mid='my-schedule';else if(['my-schedule','my-performance'].includes(mid))mid='overview'}updateSelectors();chooseView();drawer()};$('previewActor').onchange=e=>{if(e.target.value==='__missing__')return;requestedRole='';actor=e.target.value;updateSelectors();chooseView();drawer()};updateSelectors();chooseView();drawer();$('inspectorToggle').setAttribute('aria-expanded',String(inspector));

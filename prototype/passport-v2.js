@@ -90,7 +90,19 @@ function fieldsFor(id,tab){
  return {id:k,label,value,source,readonly:['head','parent','level'].includes(k)}
  })
 }
-function missingFields(id){if(!allowed('view',id))return [];return Object.keys(infoSchema).flatMap(tab=>fieldsFor(id,tab).filter(f=>blank(f.value)&&!(f.id==='parent'&&!org(id).parent)).map(f=>({org:id,tab,field:f.id,label:f.label,source:f.source})))}
+function passportFields(id){
+ if(!allowed('view',id))return [];
+ return Object.keys(infoSchema).flatMap(tab=>fieldsFor(id,tab)
+   .filter(f=>f.id!=='parent'||org(id).parent)
+   .map(f=>({...f,tab})));
+}
+function missingFields(id){
+ return passportFields(id).filter(f=>blank(f.value)).map(f=>({org:id,tab:f.tab,field:f.id,label:f.label,source:f.source}));
+}
+function completion(id){
+ const fields=passportFields(id);
+ return fields.length?Math.round(100*fields.filter(f=>!blank(f.value)).length/fields.length):null;
+}
 const button=(action,label,value='',attrs='',primary=false)=>`<button type="button" class="button ${primary?'primary':'secondary'} pp-btn" data-pp="${action}" data-pp-value="${esc(value)}" ${attrs}>${esc(label)}</button>`;
 const tabs=(values,active,action,style='')=>`<nav class="pp-tabs ${style}">${Object.entries(values).map(([k,n])=>button(action,n,k,`aria-pressed="${active===k}"`)).join('')}</nav>`;
 const section=(title,body,actions='')=>`<section class="pp-card"><header><h2>${esc(title)}</h2>${actions}</header>${body}</section>`;
@@ -506,5 +518,5 @@ for(const k of ['pointerup','pointercancel'])document.addEventListener(k,()=>{pa
 let lastActor='';
 window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==parent||!e.data?.ailam||e.data.kind!=='presentation')return;releaseViews=Array.isArray(e.data.releaseViews)?e.data.releaseViews:null;const next=e.data.actor+'|'+e.data.releaseId;if(lastActor!==next){lastActor=next;close()}});
 for(const id of Object.keys(D.orgs))applyOrg(id);
-window.AilamPassport={render,openRecord,hydrateCatalog,seedCatalog,groupAt,fieldsFor,missingFields,treeLayout,validParent,data,revision:id=>data(id).revision};
+window.AilamPassport={render,openRecord,hydrateCatalog,seedCatalog,groupAt,fieldsFor,missingFields,completion,treeLayout,validParent,data,revision:id=>data(id).revision};
 })();
