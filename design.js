@@ -24,7 +24,7 @@
  }
  function warn(s){notice=s;const b=$('designNotice');if(b){b.hidden=!s;b.textContent=s;b.parentElement.classList.toggle('is-unavailable',!!s)}}
  const studentEntryScreen='__student_login__';
- function hasStudentLogin(){return mode==='student'&&!!v()?.studentAccessRevision&&/^Айлам\s*1\.4$/i.test(v().name.trim())}
+ function hasStudentLogin(){return mode==='student'&&!!v()?.studentAccessRevision&&/^(?:Айлам\s*)?1\.4$/i.test(v().name.trim())}
  function syncStudentLogin(){
   const key=hasStudentLogin()?v().id+'|'+actor:'';
   if(key!==studentLoginKey){studentLoginKey=key;studentSignedIn=false}
