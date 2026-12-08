@@ -69,9 +69,19 @@ function createCourseRelease(base, catalog, id) {
  return result
 }
 
+function excludeStudentCourseBuilder(v){
+ const cfg=v.accessConfig||(v.accessConfig={schema:1,sections:{},modules:{}});
+ cfg.modules||={};const node=cfg.modules['course-builder']||(cfg.modules['course-builder']={modes:{},roles:{}});
+ node.modes||={};node.roles||={};node.roles.student||={};
+ const role=node.roles.student.student||(node.roles.student.student={});
+ const changed=v.studentAccessRevision!==2||node.modes.student?.enabled!==false||role.enabled!==false||role.rights?.view!==false;
+ node.modes.student={...(node.modes.student||{}),enabled:false};
+ role.enabled=false;role.rights={...(role.rights||{}),view:false,create:false,edit:false,delete:false,agree:false,approve:false,sign:false,send:false,export:false,return:false};
+ v.studentAccessRevision=2;return changed
+}
 function configureStudentRelease(v,catalog){
- if(v.studentAccessRevision===1)return false;
- const include=['events','4ef89a6d-c098-4bde-9832-5af4988bbe30','my-schedule','course-builder','courses','catalog','materials','messenger','conferences','online'];
+ if(v.studentAccessRevision===1||v.studentAccessRevision===2)return excludeStudentCourseBuilder(v);
+ const include=['events','4ef89a6d-c098-4bde-9832-5af4988bbe30','my-schedule','courses','catalog','materials','messenger','conferences','online'];
  const allow=new Set(include),cfg=v.accessConfig||(v.accessConfig={schema:1,sections:{},modules:{}});
  cfg.modules||={};cfg.sections||={};v.items||={};
  // The learner's personal timetable and online classroom are existing catalog modules.
@@ -99,7 +109,7 @@ function configureStudentRelease(v,catalog){
   const node=cfg.sections[s.id]||(cfg.sections[s.id]={modes:{},roles:{}});
   node.modes||={};node.roles||={};node.modes.student={...(node.modes.student||{}),enabled:true};node.roles.student||={};node.roles.student.student={...(node.roles.student.student||{}),enabled:true}
  }
- v.studentAccessRevision=1;
+ excludeStudentCourseBuilder(v);
  return true
 }
 function releaseNumber(v){return String(v?.name||'').trim().match(/^(?:Айлам\s*)?(1\.[34])$/i)?.[1]||''}
@@ -208,7 +218,7 @@ $('stopAutoPublish').onclick=()=>{try{publisher.disconnect()}catch(e){alert(e.me
 $('returnLocalVersions').onclick=()=>{location.href=Pub.url(location.href,true)};
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#share=')||sharedSnapshot&&!publishedView)location.reload()});
 
-$('newVersion').onclick=newVersion;$('role').onchange=e=>{if(publishedView){$('role').value='viewer';return}role=e.target.value;render()};document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||!state)return;let d=b.dataset;if(d.versionPane){versionPane=d.versionPane;render();return}if(d.tab){tab=d.tab;query='';filter='all';render()}if(d.version)selectVersion(d.version);if(d.action==='new-version')newVersion();if(d.module)openModule(d.module);if(d.add&&role==='owner'){add(d.add);save();render()}if(d.action==='add'){tab='catalog';query='';render()}if(d.action==='settings'){let v=version();modal(`<h2>Настройки версии</h2><div class="fields"><label>Название<input id="vn" value="${esc(v.name)}" ${role==='owner'?'':'readonly'}></label><label>Описание<textarea id="vd" ${role==='owner'?'':'readonly'}>${esc(v.description)}</textarea></label></div>${role==='owner'?'<button id="vs" class="primary">Сохранить</button>':''}`);if($('vs'))$('vs').onclick=()=>act(()=>{v.name=$('vn').value.trim()||v.name;v.description=$('vd').value;log('Изменены настройки')})}});document.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;render();$('search').focus();$('search').setSelectionRange(query.length,query.length)}});document.addEventListener('change',e=>{if(e.target.id==='filter'){filter=e.target.value;render()}});$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='ailam-product-state.json';a.click();URL.revokeObjectURL(a.href)};$('import').onchange=async e=>{if(sharedSnapshot){e.target.value='';return}try{let s=JSON.parse(await e.target.files[0].text());if(!Array.isArray(s.versions)||!s.versions.length||!Array.isArray(s.history)||s.versions.some(v=>!v.id||!v.items||typeof v.items!=='object'||Object.values(v.items).some(i=>!i||!Object.hasOwn(labels,i.status)||!Array.isArray(i.comments)||!Number.isInteger(i.rev))))throw Error();if(confirm('Заменить локальное состояние импортом?')){state=s;vid=s.versions.some(v=>v.id===s.activeVersionId)?s.activeVersionId:s.versions[0].id;save();render()}}catch{alert('Некорректный файл состояния')}e.target.value=''};
+$('newVersion').onclick=newVersion;$('role').onchange=e=>{if(publishedView){$('role').value='viewer';return}role=e.target.value;render()};document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||!state)return;let d=b.dataset;if(d.versionPane){versionPane=d.versionPane;render();return}if(d.tab){tab=d.tab;query='';filter='all';render()}if(d.version)selectVersion(d.version);if(d.action==='new-version')newVersion();if(d.module)openModule(d.module);if(d.add&&role==='owner'){add(d.add);save();render()}if(d.action==='add'){tab='catalog';query='';render()}if(d.action==='settings'){let v=version();modal(`<h2>Настройки версии</h2><div class="fields"><label>Название<input id="vn" value="${esc(v.name)}" ${role==='owner'?'':'readonly'}></label><label>Описание<textarea id="vd" ${role==='owner'?'':'readonly'}>${esc(v.description)}</textarea></label></div>${role==='owner'?'<button id="vs" class="primary">Сохранить</button>':''}`);if($('vs'))$('vs').onclick=()=>act(()=>{v.name=$('vn').value.trim()||v.name;v.description=$('vd').value;log('Изменены настройки')})}});document.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;render();$('search').focus();$('search').setSelectionRange(query.length,query.length)}});document.addEventListener('change',e=>{if(e.target.id==='filter'){filter=e.target.value;render()}});$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='ailam-product-state.json';a.click();URL.revokeObjectURL(a.href)};$('import').onchange=async e=>{if(sharedSnapshot){e.target.value='';return}try{let s=JSON.parse(await e.target.files[0].text());if(!Array.isArray(s.versions)||!s.versions.length||!Array.isArray(s.history)||s.versions.some(v=>!v.id||!v.items||typeof v.items!=='object'||Object.values(v.items).some(i=>!i||!Object.hasOwn(labels,i.status)||!Array.isArray(i.comments)||!Number.isInteger(i.rev))))throw Error();if(confirm('Заменить локальное состояние импортом?')){state=s;for(const v of state.versions.filter(v=>releaseNumber(v)==='1.4'))configureStudentRelease(v,catalog);vid=s.versions.some(v=>v.id===s.activeVersionId)?s.activeVersionId:s.versions[0].id;save();render()}}catch{alert('Некорректный файл состояния')}e.target.value=''};
 
 function hasLocalVersions(){try{return !!JSON.parse(localStorage.getItem('ailam-product-v1'))?.versions?.length}catch{return false}}
 fetch('catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(async d=>{
