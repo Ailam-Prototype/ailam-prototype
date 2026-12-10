@@ -89,7 +89,7 @@
  ctx=args;ctx.theme=document.documentElement.dataset.ailamTheme||'';
  const root=$('content');
  if(!$('designWorkspace')||frame?.dataset.theme!==ctx.theme){
- const frameUrl='prototype/index.html?v=27'+(ctx.theme==='ali'?'&theme=ali':'');
+ const frameUrl='prototype/index.html?v=28'+(ctx.theme==='ali'?'&theme=ali':'');
  $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" data-theme="${ctx.theme}" src="${frameUrl}"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div>${window.AilamStudentLogin.markup()}</div></div>`;
  window.AilamStudentLogin.bind(enterStudent);
  ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{if(e.target.value===studentEntryScreen&&hasStudentLogin())studentSignedIn=false;else mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}

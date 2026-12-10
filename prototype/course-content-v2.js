@@ -312,13 +312,37 @@ function renderReader() {
   const hint = historyPractice.feedback(b,last);
   const explanation = last?.status==='checked' && (last.score===b.maxScore || !canTry) ? b.explanation : hint;
   const feedback = explanation ? `<p class="cq-lesson-feedback">${esc(explanation)}</p>` : '';
-  return `<section class="reader-task"><small>${esc(historyPractice.types[b.historyActivity]||'Задание')}</small><h3>${esc(b.title)}</h3><div class="cq-prose">${esc(b.text)}</div>${result?`<strong role="status">${esc(result)}</strong>`:''}${feedback}${btn('read-task',last ? (canTry?'Попробовать ещё раз':'Посмотреть результат') : 'Выполнить задание',b.id,true)}</section>`;
+  let exercise=btn('read-task',last ? (canTry?'Попробовать ещё раз':'Посмотреть результат') : 'Выполнить задание',b.id,true);
+  if(historyPractice.types[b.historyActivity]&&canTry){
+    exercise=`<form class="ha-inline" data-history-task="${esc(b.id)}" aria-label="${esc(b.title)}">${historyPractice.controls(b)}<p class="ha-error" role="alert"></p><button class="button primary cq-btn" type="submit">${last?'Проверить ещё раз':'Проверить ответ'}</button></form>`;
+  }
+  return `<section class="reader-task" tabindex="-1"><small>${esc(historyPractice.types[b.historyActivity]||'Задание')}</small><h3>${esc(b.title)}</h3><div class="cq-prose">${esc(b.text)}</div>${result?`<strong role="status">${esc(result)}</strong>`:''}${feedback}${exercise}</section>`;
  }).join('');
+ const practiceLinks = Object.entries({gallery:'Правители и картины',route:'Город на старой карте',stalingrad:'Найди Сталинград'}).map(([key,title])=>{
+   const topic=topics.find(x=>x.id==='history-atlas-'+key);
+   return topic?btn('read-topic',title,topic.id):'';
+ }).join('');
+ const shortcuts=index===0&&practiceLinks?`<nav class="ha-shortcuts" aria-label="Практические задания"><b>Практические задания</b>${practiceLinks}</nav>`:'';
  const dates = P.dates(c);
  reader.dialog.innerHTML = `<header class="reader-bar">${btn('read-back','К моим курсам')}<span>${scores.taskCount?'Выполнено заданий: '+scores.completedCount+' из '+scores.taskCount:''}</span></header>
  <div class="reader-layout"><aside class="reader-outline"><h2>Содержание курса</h2><nav aria-label="Темы курса">${outline}</nav></aside><div class="reader-paper"><header><h1 id="reader-title">${esc(c.title)}</h1><p>${esc(c.description)}</p><details class="reader-info"><summary>О курсе и занятиях</summary><p>${esc([c.teacher,P.D.orgs[c.org]?.short].filter(Boolean).join(' · '))}</p><p>${c.format==='online'?'Онлайн':esc('Очно · кабинет '+(c.room||'не назначен'))}</p>${dates.length?`<ul>${dates.map(d=>`<li>${esc(d.split('-').reverse().join('.'))} · ${esc(c.start)}–${esc(c.end)}</li>`).join('')}</ul>`:'<p>В своём темпе, без фиксированного расписания.</p>'}</details></header>
- ${t?`<section class="reader-topic"><small>Тема ${index+1} из ${topics.length}</small><h2 tabindex="-1">${esc(t.title)}</h2>${blocks||note('В этой теме пока нет материалов.')}</section>`:note('Содержание курса пока не добавлено.')}
+ ${shortcuts}${t?`<section class="reader-topic"><small>Тема ${index+1} из ${topics.length}</small><h2 tabindex="-1">${esc(t.title)}</h2>${blocks||note('В этой теме пока нет материалов.')}</section>`:note('Содержание курса пока не добавлено.')}
  <footer>${index>0?btn('read-topic','Предыдущая тема',topics[index-1].id):''}${index+1<topics.length?btn('read-topic','Следующая тема',topics[index+1].id,true):btn('read-back','К моим курсам')}</footer></div></div>`;
+ for(const form of reader.dialog.querySelectorAll('form[data-history-task]')){
+  const task=work.find(b=>b.id===form.dataset.historyTask),previous=attemptsByTask.get(task.id)?.at(-1)?.answer;
+  if(task.historyActivity==='portraits')historyPractice.bindPortraits(form,task,previous);
+  if(previous?.selected)for(const input of form.querySelectorAll('input[type=radio]'))input.checked=previous.selected.includes(input.value);
+  if(previous?.blanks)for(const blank of task.blanks)form.elements.namedItem('blank-'+blank.key).value=previous.blanks[blank.key]||'';
+  const expected=signature(c);
+  form.addEventListener('submit',e=>{
+   e.preventDefault();
+   try{
+    saveAttempt(readerCourse(),new FormData(form),{taskId:task.id,expected});
+    renderReader();
+    reader.dialog.querySelector(`form[data-history-task="${CSS.escape(task.id)}"]`)?.closest('.reader-task')?.focus({preventScroll:true});
+   }catch(error){form.querySelector('.ha-error').textContent=error.message}
+  });
+ }
  hydrate(reader.dialog);
 }
 
