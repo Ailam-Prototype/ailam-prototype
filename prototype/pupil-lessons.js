@@ -130,7 +130,7 @@
     return m;
   }
   function seed(data, directory, academic) {
-    if (data.pupilLessonRevision >= 1) return data;
+    if (data.pupilLessonRevision >= 1) return window.AilamHistoryAtlas.updateCards(data);
     for (const person of Object.values(directory.people)) {
       if (person.role !== 'student' || !person.studentId || directory.orgs[person.org]?.type !== 'ОО') continue;
       const courses = data.courses.filter(c => c.org === person.org && c.status === 'Опубликован' && c.students.includes(person.studentId));
@@ -149,12 +149,12 @@
       }
     }
     data.pupilLessonRevision = 1;
-    return data;
+    return window.AilamHistoryAtlas.updateCards(data);
   }
   function withLessons(c, m) {
     const unit = units[c.pupilLessonPack];
     if (!unit) return m;
-    if (m.pupilLessonEdition) return addFigures(c,m);
+    if (m.pupilLessonEdition) return window.AilamHistoryAtlas.enrich(c,addFigures(c,m));
     const id = 'ailam-lesson-' + c.pupilLessonPack;
     const topics = unit.topics.map(([key,title]) => ({id:id+'-'+key,title}));
     const onlyLibrary = !c.curriculum && m.blocks.every(b => b.source === 'library');
@@ -171,7 +171,7 @@
         {...task,id:topicId+'-task',topicId,type:'task',maxScore:task.pairs?.length || 1});
     });
     m.pupilLessonEdition = 1;
-    return addFigures(c,m);
+    return window.AilamHistoryAtlas.enrich(c,addFigures(c,m));
   }
   window.AilamPupilLessons = {seed, withLessons, figure:key => Object.hasOwn(figures,key) ? figures[key] : null};
 })();

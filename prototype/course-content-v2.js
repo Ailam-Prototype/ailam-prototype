@@ -1,6 +1,7 @@
 (function courseContent(){
 'use strict';
 const P=window.AilamPortal;
+const historyPractice=window.AilamHistoryPractice;
 const $=id=>document.getElementById(id);
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=x=>JSON.parse(JSON.stringify(x));
@@ -100,6 +101,7 @@ function validatePublish(m){
 }
 function gradeTask(b,answer){
  const max=Number(b.maxScore),full=n=>({status:'checked',score:formatScore(Math.max(0,Math.min(max,n)))});
+ if(b.historyActivity==='blanks')return full(historyPractice.blankPoints(b,answer));
  if(b.questionType==='test'){
   const correct=new Set((b.options||[]).filter(o=>o.correct).map(o=>o.id)),chosen=new Set(answer.selected||[]),valid=new Set((b.options||[]).map(o=>o.id));
   if(!chosen.size||[...chosen].some(x=>!valid.has(x))||(!b.multiple&&chosen.size!==1))throw Error('Выберите допустимые варианты ответа.');
@@ -224,15 +226,17 @@ function matchElementMarkup(side,b,c){
  return `${side.text?`<span>${esc(side.text)}</span>`:''}${side.file?mediaBlock({id:b.id,title:side.text||'Изображение',type:'photo',source:'file',file:side.file},c):side.url?mediaBlock({id:b.id,title:side.text||'Изображение',type:'photo',source:'url',url:side.url},c):''}`
 }
 function taskInfo(b,c,reveal=false){
- const extra=b.questionType==='test'?`${b.multiple?'Несколько ответов':'Один ответ'} · Автоматическая проверка`:b.questionType==='match'?'Автоматическая проверка':CHECKS[b.checkMode]||'Проверка преподавателем';
+ const extra=b.historyActivity?'Автоматическая проверка':b.questionType==='test'?`${b.multiple?'Несколько ответов':'Один ответ'} · Автоматическая проверка`:b.questionType==='match'?'Автоматическая проверка':CHECKS[b.checkMode]||'Проверка преподавателем';
  let body='';
  if(reveal&&b.questionType==='test')body=`<div class="cq-answer-list">${(b.options||[]).map(o=>`<div>${o.correct?'✓':'○'} ${esc(o.text)}</div>`).join('')}</div>`;
  if(reveal&&b.questionType==='open'&&b.checkMode==='exact')body=`<div class="cq-criteria"><strong>Допустимые ответы</strong><div class="cq-prose">${esc((b.accepted||[]).join('\n'))}</div></div>`;
  if(reveal&&b.questionType==='open'&&b.checkMode==='ai')body=`<div class="cq-criteria"><strong>Эталон ответа</strong><div class="cq-prose">${esc(b.reference||'')}</div></div>`;
  if(reveal&&b.questionType==='match')body=`<div class="cq-pair-preview">${(b.pairs||[]).map(p=>`<div>${matchElementMarkup(p.left,b,c)}</div><span>↔</span><div>${matchElementMarkup(p.right,b,c)}</div>`).join('')}</div>`;
- return `<div class="cq-task-meta"><span>${esc(QUESTION_TYPES[b.questionType]||'Открытый ответ')}</span><span>${esc(extra)}</span><strong>${esc(pointsText(b.maxScore))}</strong>${b.partial?'<span>Частичные баллы</span>':''}</div>${body}${reveal&&b.criteria?`<div class="cq-criteria"><strong>Критерии оценивания</strong><div class="cq-prose">${esc(b.criteria)}</div></div>`:''}`
+ if(reveal&&b.historyActivity==='blanks')body=`<div class="cq-prose">${b.blanks.map(x=>esc(x.key+' — '+x.accepted.join(' / '))).join('<br>')}</div>`;
+ return `<div class="cq-task-meta"><span>${esc(historyPractice.types[b.historyActivity]||QUESTION_TYPES[b.questionType]||'Открытый ответ')}</span><span>${esc(extra)}</span><strong>${esc(pointsText(b.maxScore))}</strong>${b.partial?'<span>Частичные баллы</span>':''}</div>${body}${reveal&&b.criteria?`<div class="cq-criteria"><strong>Критерии оценивания</strong><div class="cq-prose">${esc(b.criteria)}</div></div>`:''}`
 }
 function contentMarkup(b,c,g,reveal=false){
+ if(b.type==='theory')return `<div class="cq-prose">${esc(b.text)}</div>${historyPractice.supplement(b)}`;
  if(b.type==='photo'&&b.source==='lesson')return mediaBlock(b,c);
  return `${b.text?`<div class="cq-prose">${esc(b.text)}</div>`:''}${['material','photo','video'].includes(b.type)?mediaBlock(b,c):''}${b.type==='task'?taskInfo(b,c,reveal):''}`
 }
@@ -241,7 +245,7 @@ function treeMarkup(c,m,sel){
  return `<aside class="cq-tree"><div class="cq-pane-title"><strong>Структура курса</strong></div><div class="cq-tree-scroll"><div class="cq-tree-course">${esc(c.title)}</div>${m.modules.map((mod,mi)=>`<details class="cq-module" ${mod.id===sel.moduleId?'open':''}><summary><span class="cq-tree-label">Модуль ${mi+1}. ${esc(mod.title)}</span></summary>${btn('select-module','Настройки модуля',mod.id,false,`aria-pressed="${sel.moduleId===mod.id&&!sel.topicId}"`)}${mod.topics.map((t,ti)=>`<button type="button" class="cq-tree-topic" data-cq="select-topic" data-cq-value="${esc(t.id)}" aria-pressed="${sel.topicId===t.id}"><span>${mi+1}.${ti+1}</span><span>${esc(t.title)}</span><small>${topicsBlocks(m,t.id).filter(b=>b.type==='task').length}</small></button>`).join('')}${add?btn('topic-new','＋ Добавить тему',mod.id):''}</details>`).join('')||note('Модулей пока нет')}</div>${add?`<div class="cq-tree-footer">${btn('module-new','＋ Добавить модуль','',true)}</div>`:''}</aside>`
 }
 function blockCard(b,c,m,i,list){
- return `<article class="cq-block"><header><div class="cq-block-heading"><div><small>${esc(b.type==='task'?QUESTION_TYPES[b.questionType]||'Открытый ответ':TYPES[b.type])}</small><h3>${esc(b.title)}</h3></div></div><div class="cq-actions">${list.length>1?btn('move-up','↑',b.id,false,`aria-label="Выше" ${i===0?'disabled':''}`)+btn('move-down','↓',b.id,false,`aria-label="Ниже" ${i===list.length-1?'disabled':''}`):''}${b.type==='task'?btn('try-task','Проверить',b.id):''}${btn('edit','Изменить',b.id)}${deleteAllowed(c)?btn('remove','Удалить',b.id):''}</div></header><div class="cq-block-body">${contentMarkup(b,c,m.grading,true)}</div></article>`
+ return `<article class="cq-block"><header><div class="cq-block-heading"><div><small>${esc(b.type==='task'?historyPractice.types[b.historyActivity]||QUESTION_TYPES[b.questionType]||'Открытый ответ':TYPES[b.type])}</small><h3>${esc(b.title)}</h3></div></div><div class="cq-actions">${list.length>1?btn('move-up','↑',b.id,false,`aria-label="Выше" ${i===0?'disabled':''}`)+btn('move-down','↓',b.id,false,`aria-label="Ниже" ${i===list.length-1?'disabled':''}`):''}${b.type==='task'?btn('try-task','Проверить',b.id):''}${btn('edit','Изменить',b.id)}${deleteAllowed(c)?btn('remove','Удалить',b.id):''}</div></header><div class="cq-block-body">${contentMarkup(b,c,m.grading,true)}</div></article>`
 }
 function topicBody(c,m,t,mod){
  if(!mod)return `<section class="cq-topic-work"><div class="cq-pane-title"><strong>Содержание курса</strong></div>${note('Создайте первый модуль.')}${createAllowed(c)?btn('module-new','＋ Добавить модуль','',true):''}</section>`;
@@ -300,13 +304,15 @@ function renderReader() {
  const scores = previewScores(c,m), attemptsByTask = attemptMap(c,m);
  const outline = m.modules.map(mod => `<section><h3>${esc(mod.title)}</h3>${mod.topics.map(topic => `<button type="button" data-cq="read-topic" data-cq-value="${esc(topic.id)}" aria-current="${topic.id===reader.topic?'step':'false'}">${esc(topic.title)}</button>`).join('')}</section>`).join('');
  const blocks = work.map(b => {
-  if(b.type === 'theory') return `<article class="reader-theory">${b.title !== t.title ? `<h3>${esc(b.title)}</h3>` : ''}<div class="cq-prose">${esc(b.text)}</div></article>`;
+  if(b.type === 'theory') return `<article class="reader-theory">${b.title !== t.title ? `<h3>${esc(b.title)}</h3>` : ''}${contentMarkup(b,c,m.grading)}</article>`;
   if(b.type !== 'task') return `<section class="reader-material"><h3>${esc(b.title)}</h3>${contentMarkup(b,c,m.grading)}</section>`;
   const list = attemptsByTask.get(b.id)||[], last = list.at(-1);
   const result = last ? (last.status==='checked' ? `Последний результат: ${last.score} из ${b.maxScore}` : 'Ответ ожидает проверки') : '';
   const canTry = m.grading.attempts===null || list.length < m.grading.attempts;
-  const feedback = last?.status==='checked' && b.explanation && (last.score===b.maxScore || !canTry) ? `<p class="cq-lesson-feedback">${esc(b.explanation)}</p>` : '';
-  return `<section class="reader-task"><small>Задание</small><h3>${esc(b.title)}</h3><div class="cq-prose">${esc(b.text)}</div>${result?`<strong role="status">${esc(result)}</strong>`:''}${feedback}${btn('read-task',last ? (canTry?'Попробовать ещё раз':'Посмотреть результат') : 'Выполнить задание',b.id,true)}</section>`;
+  const hint = historyPractice.feedback(b,last);
+  const explanation = last?.status==='checked' && (last.score===b.maxScore || !canTry) ? b.explanation : hint;
+  const feedback = explanation ? `<p class="cq-lesson-feedback">${esc(explanation)}</p>` : '';
+  return `<section class="reader-task"><small>${esc(historyPractice.types[b.historyActivity]||'Задание')}</small><h3>${esc(b.title)}</h3><div class="cq-prose">${esc(b.text)}</div>${result?`<strong role="status">${esc(result)}</strong>`:''}${feedback}${btn('read-task',last ? (canTry?'Попробовать ещё раз':'Посмотреть результат') : 'Выполнить задание',b.id,true)}</section>`;
  }).join('');
  const dates = P.dates(c);
  reader.dialog.innerHTML = `<header class="reader-bar">${btn('read-back','К моим курсам')}<span>${scores.taskCount?'Выполнено заданий: '+scores.completedCount+' из '+scores.taskCount:''}</span></header>
@@ -445,6 +451,7 @@ function blockForm(c,type,old=null){
  const b=old||{type,title:type==='theory'?'Теория':'',text:'',criteria:'',maxScore:1,questionType:'test'};
  let body=field('title','Название',b.title,'text','required maxlength="180"');
  if(type==='theory')body+=area('text','Теория',b.text,true);
+ else if(historyPractice.types[b.historyActivity])body+=area('text','Условие задания',b.text,true)+field('maxScore','Максимальный балл',b.maxScore,'number','min="1" max="1000000" step="1" required')+area('criteria','Критерии оценивания',b.criteria)+taskInfo(b,c,true);
  else if(type==='task')body+=area('text','Вопрос / условие задания',b.text,true)+questionFields(b);
  else body+=sourceFields(b,type)+area('text','Описание',b.text);
  modal((old?'Изменить':'Добавить')+' · '+TYPES[type],body,{kind:'block',id:c.id,actor:actor().id,expected:signature(c),type,topicId,old:old?clone(old):null});
@@ -468,6 +475,12 @@ function parseBlock(fd,s,g){
  if(!b.title||b.title.length>180)throw Error('Укажите название блока.');
  if(b.text.length>40000)throw Error('Текст слишком длинный.');
  if(type==='theory'||type==='task'){if(!b.text)throw Error('Добавьте текст или условие задания.')}
+ if(type==='theory'&&s.old?.atlasUnit)b.atlasUnit=s.old.atlasUnit;
+ if(historyPractice.types[s.old?.historyActivity]){
+  const maxScore=amount(value(fd,'maxScore'),1000000,true);
+  if(!maxScore)throw Error('Укажите положительный максимальный балл.');
+  return {...s.old,...b,maxScore,criteria:value(fd,'criteria')};
+ }
  if(type==='task'){
   if(s.old?.visualBlockId)b.visualBlockId=s.old.visualBlockId;
   b.criteria=value(fd,'criteria');b.maxScore=amount(value(fd,'maxScore'),1000000,true);
@@ -570,13 +583,15 @@ function tryTask(c,id){
  if(visual)body+=mediaBlock(visual,c);
  if(list.length)body+=`<div class="cq-attempt-list">${list.map((a,i)=>`<div><span>Попытка ${i+1}</span><strong>${a.status==='checked'?pointsText(a.score)+' / '+b.maxScore:a.status==='ai'?'ИИ не подключён':'Ожидает проверки преподавателем'}</strong>${!P.student()&&a.status!=='checked'?btn('review-attempt','Проверить вручную',id+'|'+i):''}</div>`).join('')}</div>`;
  if(canAttempt){
-  if(b.questionType==='test')body+=`<div class="cq-answer-list">${(b.shuffle?shuffle(b.options):b.options).map(o=>`<label class="cq-check"><input type="${b.multiple?'checkbox':'radio'}" name="answer" value="${esc(o.id)}"> ${esc(o.text)}</label>`).join('')}</div>`;
+  if(historyPractice.types[b.historyActivity])body+=historyPractice.controls(b);
+  else if(b.questionType==='test')body+=`<div class="cq-answer-list">${(b.shuffle?shuffle(b.options):b.options).map(o=>`<label class="cq-check"><input type="${b.multiple?'checkbox':'radio'}" name="answer" value="${esc(o.id)}"> ${esc(o.text)}</label>`).join('')}</div>`;
   else if(b.questionType==='match'){
    const right=b.shuffle?shuffle(b.pairs):[...b.pairs];
    body+=`<div class="cq-match-attempt"><div class="cq-match-bank"><strong>Элементы для сопоставления</strong>${right.map((p,i)=>`<div><span>${i+1}.</span>${matchElementMarkup(p.right,b,c)}</div>`).join('')}</div><div class="cq-match-left">${b.pairs.map(p=>`<div>${matchElementMarkup(p.left,b,c)}${select('match-'+p.id,'Соответствие',[['','Выберите элемент'],...right.map((x,i)=>[x.id,(i+1)+'. '+(x.right.text||'Изображение')])],'')}</div>`).join('')}</div></div>`
   }else body+=area('answerText','Ваш ответ','',true)
  }else body+=note('Лимит попыток исчерпан.');
  modal(P.student()?b.title:'Пробное прохождение · '+b.title,body,canAttempt?{kind:P.student()?'pupil-attempt':'attempt',id:c.id,taskId:b.id,actor:actor().id,expected:signature(c)}:null);
+ if(canAttempt&&b.historyActivity==='portraits')historyPractice.bindPortraits($('cq-form'),b);
  const submit=$('cq-form')?.querySelector('button[type="submit"]');if(submit)submit.textContent='Проверить ответ';hydrate($('cq-dialog'))
 }
 function saveAttempt(c,fd,s){
@@ -584,7 +599,7 @@ function saveAttempt(c,fd,s){
  const m=curriculum(c),b=m.blocks.find(x=>x.id===s.taskId&&x.type==='task'),map=attemptMap(c,m);
  if(!b)throw Error('Задание не найдено.');
  const list=map.get(b.id)||[];if(m.grading.attempts!==null&&list.length>=m.grading.attempts)throw Error('Лимит попыток исчерпан.');
- const answer=b.questionType==='test'?{selected:fd.getAll('answer')}:b.questionType==='match'?{pairs:Object.fromEntries(b.pairs.map(p=>[p.id,value(fd,'match-'+p.id)]))}:{text:value(fd,'answerText')};
+ const answer=b.historyActivity==='blanks'?historyPractice.readBlanks(b,fd):b.questionType==='test'?{selected:fd.getAll('answer')}:b.questionType==='match'?{pairs:Object.fromEntries(b.pairs.map(p=>[p.id,value(fd,'match-'+p.id)]))}:{text:value(fd,'answerText')};
  const next=[...list,{...gradeTask(b,answer),answer}];
  if(P.student()){
   const updated=new Map(map).set(b.id,next);

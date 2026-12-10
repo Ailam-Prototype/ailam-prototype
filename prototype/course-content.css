@@ -198,3 +198,60 @@ dialog.pupil-reader[open]{--reader-accent:#285878;--reader-soft:#eaf2f8;position
 .reader-task .cq-lesson-feedback { margin: 6px 0 0; line-height: 1.5; }
 .cq-library-grid .cq-lesson-figure img { max-height: 240px; }
 #cq-dialog .cq-image-link img { max-height: min(36vh, 360px); }
+
+.ha-reference { color:inherit; }
+.ha-reference a,.ha-map a { color:var(--reader-accent,#315e82); text-underline-offset:3px; }
+.ha-reference>p,.ha-map figcaption { margin:9px 0; font-size:.85rem; line-height:1.55; }
+.ha-gallery { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr)); gap:16px; margin:22px 0; }
+.ha-gallery figure,.ha-map { margin:0; min-width:0; }
+.ha-art-link { display:block; background:#eeebe2; border-radius:9px; overflow:hidden; }
+.ha-gallery img { width:100%; height:clamp(180px,23vw,300px); object-fit:contain; display:block; }
+.ha-gallery figcaption { margin:8px 0 0; line-height:1.45; font-size:.85rem; }
+.ha-gallery figcaption :is(strong,span) { display:block; }
+.ha-gallery figcaption strong { font-size:.98rem; }
+.ha-dates { border-spacing:0; border-collapse:collapse; width:100%; margin-top:22px; color:inherit; font-size:.94rem; line-height:1.5; }
+.ha-dates caption { text-align:left; font-weight:700; font-size:1.06rem; padding:0 0 8px; }
+.ha-dates :is(th,td) { text-align:left; vertical-align:top; padding:9px 12px; border-bottom:1px solid #aeb8bf70; }
+.ha-dates th:first-child { width:28%; }
+.ha-dates thead { background:#8096ad1c; }
+.ha-map { margin:18px auto 10px; }
+.ha-map-volga { max-width:490px; }
+.ha-map-central { max-width:680px; }
+.ha-map-frame { position:relative; isolation:isolate; overflow:hidden; background:#f3f1e4; border:1px solid #bbc3b6; border-radius:10px; color:#203e42; }
+.ha-map-frame>img { width:100%; height:100%; display:block; }
+.ha-pin,.ha-point { position:absolute; }
+.ha-named { display:flex; align-items:center; gap:4px; transform:translate(-5px,-50%); }
+.ha-named.ha-west { flex-direction:row-reverse; transform:translate(calc(-100% + 5px),-50%); }
+.ha-named i { box-sizing:border-box; width:10px; height:10px; border-radius:50%; background:#835025; border:2px solid #fff; }
+.ha-named b { font:600 clamp(11px,1.3vw,15px)/1.25 system-ui,sans-serif; padding:2px 3px; border-radius:3px; background:#fffaf0e8; }
+.ha-point { width:42px; height:42px; transform:translate(-50%,-50%); display:grid; place-items:center; cursor:pointer; }
+.ha-point span { position:absolute; left:calc(50% + 13px); background:#fff9eede; border-radius:3px; padding:0 3px; font:bold 13px/1.35 system-ui,sans-serif; pointer-events:none; }
+.ha-map .ha-point input { appearance:none; box-sizing:border-box; display:block; margin:0; min-width:0; width:23px; height:23px; border-radius:50%; border:2px solid #3c6063; background:#fffdf6; cursor:pointer; box-shadow:0 1px 3px #26423c35; }
+.ha-map .ha-point input:checked { background:#236763; border:4px solid white; outline:2px solid #236763; }
+.ha-map .ha-point input:focus-visible,.ha-map .ha-blank input:focus-visible,.ha-card:focus-visible { outline:3px solid #18689f; outline-offset:3px; }
+.ha-blank { display:flex; flex-direction:column; align-items:center; transform:translate(-50%,-10px); gap:3px; }
+.ha-blank b { display:grid; place-items:center; width:21px; height:21px; border-radius:50%; color:white; background:#315b5e; font:bold 13px/1 system-ui,sans-serif; }
+.ha-map .ha-blank input { box-sizing:border-box; width:clamp(85px,21vw,136px); max-width:none; min-width:0; height:33px; margin:0; padding:4px 5px; background:#fffdf8; color:#17373a; border:1px solid #628380; border-radius:5px; text-align:center; font:500 14px/1.2 system-ui,sans-serif; }
+.ha-pairing { container-type:inline-size; }
+.ha-pairing h3 { margin:15px 0 7px; font-size:1rem; }
+.ha-bank,.ha-targets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px; }
+.ha-card { box-sizing:border-box; background:var(--cq-surface,#fff); color:inherit; border:1px solid #a8b5bd; border-radius:9px; padding:6px; min-width:0; width:100%; display:flex; flex-direction:column; text-align:left; font:inherit; cursor:pointer; }
+.ha-card:hover { border-color:#327b76; }
+.ha-person { cursor:grab; }
+.ha-person:active { cursor:grabbing; }
+.ha-person[aria-pressed=true] { border-color:#246863; box-shadow:0 0 0 2px #246863; }
+.ha-card>img { display:block; width:100%; height:clamp(80px,19vh,154px); object-fit:contain; border-radius:5px; background:#eeebe2; }
+.ha-card strong,.ha-card small { margin:6px 2px 0; line-height:1.35; overflow-wrap:anywhere; }
+.ha-card small { font-size:.76rem; margin-top:2px; margin-bottom:5px; }
+.ha-card strong { font-size:.94rem; }
+.ha-slot { display:flex; align-items:center; justify-content:center; text-align:center; gap:5px; margin-top:auto; padding:5px; min-height:34px; border:1px dashed #7b8f91; border-radius:5px; width:100%; box-sizing:border-box; font-size:.8rem; }
+.ha-filled .ha-slot { background:#e2eee8; color:#1e4942; border-color:#568678; }
+.ha-slot img { width:25px; height:32px; object-fit:contain; flex:none; }
+.ha-live { margin:10px 0 0; font-size:.91rem; }
+@container (max-width:470px) {
+  .ha-bank,.ha-targets { display:flex; flex-direction:column; }
+  .ha-card { display:grid; grid-template-columns:75px minmax(0,1fr); column-gap:9px; align-items:center; }
+  .ha-card>img { grid-column:1; grid-row:1/4; height:74px; }
+  .ha-card strong,.ha-card small,.ha-slot { grid-column:2; margin:0; }
+  .ha-slot { justify-content:flex-start; min-height:27px; padding:3px; }
+}
