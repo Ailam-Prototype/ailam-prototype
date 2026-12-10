@@ -187,3 +187,14 @@ dialog.pupil-reader[open]{--reader-accent:#285878;--reader-soft:#eaf2f8;position
 .reader-task,.reader-material{padding:15px}
 .reader-paper footer .cq-btn{flex:1}
 }
+
+/* One image reference is shared by the lesson, its exercise and the materials list. */
+.cq-lesson-figure { margin: 12px 0 0; min-width: 0; }
+.cq-image-link { display: block; color: var(--ali-text, #304b5a); font-size: 14px; text-decoration: none; }
+.cq-image-link img { display: block; width: auto; max-width: 100%; max-height: 540px; margin-inline: auto; border-radius: 6px; background: #f3f5ef; cursor: zoom-in; }
+.cq-image-link span { display: inline-block; margin-top: 6px; text-decoration: underline; text-underline-offset: 3px; }
+.cq-lesson-figure figcaption p { margin: 8px 0 4px; font-size: 15px; line-height: 1.55; }
+.cq-lesson-figure figcaption a { color: var(--ali-muted, #4a616c); font-size: 13px; overflow-wrap: anywhere; }
+.reader-task .cq-lesson-feedback { margin: 6px 0 0; line-height: 1.5; }
+.cq-library-grid .cq-lesson-figure img { max-height: 240px; }
+#cq-dialog .cq-image-link img { max-height: min(36vh, 360px); }

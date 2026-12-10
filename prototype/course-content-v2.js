@@ -173,6 +173,12 @@ const gradeText=(g,b)=>g.type==='points'?(b.maxScore==null?'Баллы не за
 const valueText=b=>b.cost==null?'Не указано':Number(b.cost).toLocaleString('ru-RU',{maximumFractionDigits:2});
 function fileSize(n){return n>=1024*1024?(n/1024/1024).toFixed(1)+' МБ':Math.ceil(n/1024)+' КБ'}
 function mediaBlock(b,c){
+ if(b.type==='photo' && b.source==='lesson'){
+  const figure=window.AilamPupilLessons.figure(b.figureKey);
+  if(!figure)return note('Иллюстрация недоступна.');
+  const url=`lesson-art/${b.figureKey}.webp`;
+  return `<figure class="cq-lesson-figure"><a class="cq-image-link" href="${esc(url)}" target="_blank" rel="noopener" aria-label="${esc('Открыть в полном размере: '+b.title)}"><img src="${esc(url)}" alt="${esc(figure.alt)}" decoding="async"><span>Открыть в полном размере</span></a><figcaption>${b.text?`<p>${esc(b.text)}</p>`:''}${figure.source?`<a href="${esc(figure.source)}" target="_blank" rel="noopener noreferrer">${esc(figure.credit)}</a>`:''}</figcaption></figure>`;
+ }
  if(b.source==='library'){
   const m=library().find(m=>m.id===b.materialId);
   return m&&allowed('materials')?`<button type="button" class="button secondary cq-btn" data-p="material" data-id="${esc(m.id)}">Читать материал</button>`:m?`<div class="cq-prose">${esc(m.content||'')}</div>`:note('Материал отсутствует в базе.')
@@ -227,6 +233,7 @@ function taskInfo(b,c,reveal=false){
  return `<div class="cq-task-meta"><span>${esc(QUESTION_TYPES[b.questionType]||'Открытый ответ')}</span><span>${esc(extra)}</span><strong>${esc(pointsText(b.maxScore))}</strong>${b.partial?'<span>Частичные баллы</span>':''}</div>${body}${reveal&&b.criteria?`<div class="cq-criteria"><strong>Критерии оценивания</strong><div class="cq-prose">${esc(b.criteria)}</div></div>`:''}`
 }
 function contentMarkup(b,c,g,reveal=false){
+ if(b.type==='photo'&&b.source==='lesson')return mediaBlock(b,c);
  return `${b.text?`<div class="cq-prose">${esc(b.text)}</div>`:''}${['material','photo','video'].includes(b.type)?mediaBlock(b,c):''}${b.type==='task'?taskInfo(b,c,reveal):''}`
 }
 function treeMarkup(c,m,sel){
@@ -298,7 +305,8 @@ function renderReader() {
   const list = attemptsByTask.get(b.id)||[], last = list.at(-1);
   const result = last ? (last.status==='checked' ? `Последний результат: ${last.score} из ${b.maxScore}` : 'Ответ ожидает проверки') : '';
   const canTry = m.grading.attempts===null || list.length < m.grading.attempts;
-  return `<section class="reader-task"><small>Задание</small><h3>${esc(b.title)}</h3><div class="cq-prose">${esc(b.text)}</div>${result?`<strong role="status">${esc(result)}</strong>`:''}${btn('read-task',last ? (canTry?'Попробовать ещё раз':'Посмотреть результат') : 'Выполнить задание',b.id,true)}</section>`;
+  const feedback = last?.status==='checked' && b.explanation && (last.score===b.maxScore || !canTry) ? `<p class="cq-lesson-feedback">${esc(b.explanation)}</p>` : '';
+  return `<section class="reader-task"><small>Задание</small><h3>${esc(b.title)}</h3><div class="cq-prose">${esc(b.text)}</div>${result?`<strong role="status">${esc(result)}</strong>`:''}${feedback}${btn('read-task',last ? (canTry?'Попробовать ещё раз':'Посмотреть результат') : 'Выполнить задание',b.id,true)}</section>`;
  }).join('');
  const dates = P.dates(c);
  reader.dialog.innerHTML = `<header class="reader-bar">${btn('read-back','К моим курсам')}<span>${scores.taskCount?'Выполнено заданий: '+scores.completedCount+' из '+scores.taskCount:''}</span></header>
@@ -392,7 +400,7 @@ function gradingForm(c){
 }
 
 function sourceFields(b,type){
- const opts=[...(type==='material'&&allowed('materials')?[['library','Из базы материалов']]:[]),['file','Загрузить файл'],['url','По ссылке']];
+ const opts=[...(type==='photo'&&b.source==='lesson'&&window.AilamPupilLessons.figure(b.figureKey)?[['lesson','Иллюстрация из курса']]:[]),...(type==='material'&&allowed('materials')?[['library','Из базы материалов']]:[]),['file','Загрузить файл'],['url','По ссылке']];
  const source=opts.some(([k])=>k===b.source)?b.source:opts[0][0];
  const libraryOptions=[['','Выберите материал'],...library().map(m=>[m.id,m.title])];
  const accept=type==='photo'?'image/jpeg,image/png,image/webp,image/gif,image/avif':type==='video'?'video/mp4,video/webm,video/ogg,video/quicktime':'';
@@ -461,6 +469,7 @@ function parseBlock(fd,s,g){
  if(b.text.length>40000)throw Error('Текст слишком длинный.');
  if(type==='theory'||type==='task'){if(!b.text)throw Error('Добавьте текст или условие задания.')}
  if(type==='task'){
+  if(s.old?.visualBlockId)b.visualBlockId=s.old.visualBlockId;
   b.criteria=value(fd,'criteria');b.maxScore=amount(value(fd,'maxScore'),1000000,true);
   if(!b.maxScore||b.criteria.length>40000)throw Error('Укажите положительный максимальный балл и корректные критерии.');
   b.questionType=value(fd,'questionType');if(!Object.hasOwn(QUESTION_TYPES,b.questionType))throw Error('Выберите тип задания.');
@@ -483,6 +492,7 @@ function parseBlock(fd,s,g){
   }
  }else if(type!=='theory'){
   b.source=value(fd,'source');
+  if(b.source==='lesson'&&type==='photo'&&s.old?.source==='lesson'&&window.AilamPupilLessons.figure(s.old.figureKey)){b.figureKey=s.old.figureKey;return b}
   if(b.source==='library'&&type==='material'){b.materialId=value(fd,'materialId');if(!allowed('materials')||!library().some(m=>m.id===b.materialId))throw Error('Выберите материал из базы.')}
   else if(b.source==='url')b.url=urlInput(value(fd,'url'));
   else if(b.source==='file'){const file=fd.get('file');if(file?.size)b.upload=file;else if(s.old?.source==='file'&&s.old.file)b.file=s.old.file;else throw Error('Выберите файл.')}
@@ -556,6 +566,8 @@ function tryTask(c,id){
  const m=curriculum(c),b=m.blocks.find(x=>x.id===id&&x.type==='task');if(!b)return;
  const list=attemptMap(c,m).get(id)||[],limit=m.grading.attempts,canAttempt=limit===null||list.length<limit;
  let body=`<div class="cq-prose">${esc(b.text)}</div><div class="cq-task-meta">${pointsText(b.maxScore)} · Попытки: ${list.length}${limit===null?' / ∞':' / '+limit}</div>`;
+ const visual=b.visualBlockId&&m.blocks.find(x=>x.id===b.visualBlockId&&x.type==='photo');
+ if(visual)body+=mediaBlock(visual,c);
  if(list.length)body+=`<div class="cq-attempt-list">${list.map((a,i)=>`<div><span>Попытка ${i+1}</span><strong>${a.status==='checked'?pointsText(a.score)+' / '+b.maxScore:a.status==='ai'?'ИИ не подключён':'Ожидает проверки преподавателем'}</strong>${!P.student()&&a.status!=='checked'?btn('review-attempt','Проверить вручную',id+'|'+i):''}</div>`).join('')}</div>`;
  if(canAttempt){
   if(b.questionType==='test')body+=`<div class="cq-answer-list">${(b.shuffle?shuffle(b.options):b.options).map(o=>`<label class="cq-check"><input type="${b.multiple?'checkbox':'radio'}" name="answer" value="${esc(o.id)}"> ${esc(o.text)}</label>`).join('')}</div>`;
