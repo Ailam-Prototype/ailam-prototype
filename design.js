@@ -89,7 +89,7 @@
  ctx=args;ctx.theme=document.documentElement.dataset.ailamTheme||'';
  const root=$('content');
  if(!$('designWorkspace')||frame?.dataset.theme!==ctx.theme){
- const frameUrl='prototype/index.html?v=24'+(ctx.theme==='ali'?'&theme=ali':'');
+ const frameUrl='prototype/index.html?v=25'+(ctx.theme==='ali'?'&theme=ali':'');
  $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" data-theme="${ctx.theme}" src="${frameUrl}"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div>${window.AilamStudentLogin.markup()}</div></div>`;
  window.AilamStudentLogin.bind(enterStudent);
  ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{if(e.target.value===studentEntryScreen&&hasStudentLogin())studentSignedIn=false;else mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}
@@ -98,6 +98,7 @@
  }
  window.addEventListener('message',e=>{if(e.origin!==location.origin||!frame||e.source!==frame.contentWindow||!e.data?.ailam||!$('designWorkspace'))return;const d=e.data;
  if(d.kind==='ready'){people=d.people||[];ready=true;if(pendingSharedContext){applySharedContext(pendingSharedContext);pendingSharedContext=null}updateSelectors();chooseView();drawer();}
+ if(d.kind==='pupil-course'){document.body.classList.toggle('pupil-course-open',!!d.open&&mode==='student'&&d.actor===actor);return}
  if(d.kind==='restore-workspace-header'){if(document.body.classList.contains('workspace-chrome-hidden'))setHeaderHidden(false,true);return}
  if(d.kind==='presentation-ready'){presentation();send('inspect',{enabled:inspect&&(!hasStudentLogin()||studentSignedIn)});}
  if(['unavailable','view','element'].includes(d.kind)&&$('studentLogin')&&!$('studentLogin').hidden)return;
@@ -112,5 +113,5 @@
  if(d.kind==='element'&&inspect){const current=cfg().patches.find(p=>p.actor===actor&&p.view===view(mod())&&p.locator===d.locator);selected={...d,...current};drawer()}
  });
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){document.body.classList.remove('preview-full');if(document.body.classList.contains('workspace-chrome-hidden'))setHeaderHidden(false,true)}});
- window.AilamDesign={mount,modes,contextSnapshot(){return {mode,actor,mid,onlyVersion,requestedRole}},restoreSharedContext(p){pendingSharedContext={...p};applySharedContext(p)},selectContext(selection){if(Object.hasOwn(modes,selection.mode)){mode=selection.mode;requestedRole=selection.role||'';actor=profileList().find(p=>window.AilamAccess.roleKey(p)===requestedRole)?.id||profileList()[0]?.id||'';}mid=selection.mid||mid;onlyVersion=true;requestView='';selected=null;},leave(){ready=false;frame=null;studentLoginKey='';studentSignedIn=false;document.body.classList.remove('preview-full');setHeaderHidden(false);},snapshot(version,mid){return {patches:(version.designConfig?.patches||[]).filter(p=>p.view===view(ctx?.catalog.modules.find(m=>m.id===mid))),specs:JSON.parse(JSON.stringify(version.designConfig?.specs?.[mid]||{}))}}};
+ window.AilamDesign={mount,modes,contextSnapshot(){return {mode,actor,mid,onlyVersion,requestedRole}},restoreSharedContext(p){pendingSharedContext={...p};applySharedContext(p)},selectContext(selection){if(Object.hasOwn(modes,selection.mode)){mode=selection.mode;requestedRole=selection.role||'';actor=profileList().find(p=>window.AilamAccess.roleKey(p)===requestedRole)?.id||profileList()[0]?.id||'';}mid=selection.mid||mid;onlyVersion=true;requestView='';selected=null;},leave(){document.body.classList.remove('pupil-course-open');ready=false;frame=null;studentLoginKey='';studentSignedIn=false;document.body.classList.remove('preview-full');setHeaderHidden(false);},snapshot(version,mid){return {patches:(version.designConfig?.patches||[]).filter(p=>p.view===view(ctx?.catalog.modules.find(m=>m.id===mid))),specs:JSON.parse(JSON.stringify(version.designConfig?.specs?.[mid]||{}))}}};
 })();

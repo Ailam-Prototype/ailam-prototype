@@ -104,7 +104,7 @@ function collect(start,end){
  });
  if(access('course'))attempt('Дополнительные занятия',()=>{
  for(const course of P.courses().filter(c=>c.fixed&&c.status==='Опубликован'&&c.org===p.org&&(P.student()?c.students.includes(p.studentId):c.teacher===p.name))){
- for(const d of P.dates(course))dated('course',course.id,d,course.title,{org:course.org,start:course.start,end:course.end,sub:course.format==='online'?'Онлайн-кабинет':'Каб. '+course.room,done:d<today()||d===today()&&course.end<=A.nowTime()});
+ for(const d of P.dates(course))dated('course',course.id,d,course.title,{org:course.org,start:course.start,end:course.end,sub:course.format==='online'?(P.student()?'Онлайн':'Онлайн-кабинет'):'Каб. '+course.room,done:d<today()||d===today()&&course.end<=A.nowTime()});
  }
  });
  if(access('meeting'))attempt('Конференции',()=>{

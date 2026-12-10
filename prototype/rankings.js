@@ -116,12 +116,43 @@ function renderTable(rows,metric,dimension){
  const supporting=metric==='attendance'?[['present','Присутствия'],['known','Отмечено']]:metric==='activity'?[['inClassMarks','Оценок на уроках'],['learnerLessons','Ученико-уроков']]:metric==='quality'?[['good','Оценок 4–5'],['marks','Всего оценок']]:metric==='pass'?[['passed','Оценок 3–5'],['marks','Всего оценок']]:[['sum','Сумма оценок'],['marks','Всего оценок']];
  return '<div class="rt-tablewrap"><table class="p-table rt-table"><thead><tr>'+sortHeader('rank','Место','rt-place')+sortHeader('name',name)+sortHeader('metric',METRICS[metric].name,'rt-num rt-active-metric')+supporting.map(([k,h])=>sortHeader(k,h,'rt-num')).join('')+sortHeader('lessons','Уроков','rt-num')+(dimension!=='student'?sortHeader('learners','Учеников','rt-num'):'')+sortHeader('coverage','Учтено посещений','rt-num')+'</tr></thead><tbody>'+shown.map(r=>'<tr><td class="rt-place"><span class="rt-rank '+(r.place===1?'rt-first':'')+'">'+(r.place??'—')+'</span></td><td><strong class="rt-name">'+esc(r.name)+'</strong><small>'+esc(context(r))+'</small></td><td class="rt-num rt-value">'+format(r[metric],metric)+'</td>'+supporting.map(([k])=>'<td class="rt-num">'+n(r[k])+'</td>').join('')+'<td class="rt-num">'+n(r.lessons)+'</td>'+(dimension!=='student'?'<td class="rt-num">'+n(r.learners)+'</td>':'')+'<td class="rt-num">'+format(r.coverage,'attendance')+'</td></tr>').join('')+(shown.length?'':'<tr><td colspan="'+(dimension==='student'?7:8)+'"><div class="rt-empty">Нет записей по выбранным условиям.</div></td></tr>')+'</tbody></table></div><footer class="rt-footer"><span>'+(rows.length?'Записи '+(from+1)+'–'+Math.min(from+pageSize,rows.length)+' из '+rows.length:'Нет совпадений')+'</span><div>'+button('page','←',''+(ui.page-1),ui.page===1?'disabled':'')+'<span>'+ui.page+' / '+pages+'</span>'+button('page','→',''+(ui.page+1),ui.page===pages?'disabled':'')+'</div></footer>';
 }
+function pupilRankings(){
+ const title='<div class="rt-heading"><h1>Мои рейтинги</h1>'+button('refresh','Обновить')+'</div>';
+ const empty=msg=>'<div class="rt-empty">'+esc(msg)+'</div>';
+ const org=D.orgs[P.actor().org],cat=org&&A.catalog(org.id),pupil=cat?.students.find(s=>s.id===P.actor().studentId);
+ if(!pupil?.classId || !cat.classes.some(c=>c.id===pupil.classId))return '<section class="rt-root rt-pupil">'+title+empty('Пока нет рейтингов с вашим участием.')+'</section>';
+ const standard=range(ui.period==='custom'?'30':ui.period,'','');
+ if(ui.period!=='custom'||!ui.start||!ui.end){ui.start=standard.start;ui.end=standard.end}
+ const toolbar=`<div class="rt-toolbar"><label class="rt-field"><span>Период</span><select id="rt-period">${opts(Object.entries(periodNames),ui.period)}</select></label>${ui.period==='custom'?`<label class="rt-field"><span>С</span><input id="rt-start" type="date" value="${esc(ui.start)}" max="${today()}"></label><label class="rt-field"><span>По</span><input id="rt-end" type="date" value="${esc(ui.end)}" max="${today()}"></label>`:''}`;
+ let date;
+ try{date=range(ui.period,ui.start,ui.end)}catch(err){return `<section class="rt-root rt-pupil">${title}${toolbar}</div><p role="alert">${esc(err.message)}</p></section>`}
+ const year=schoolYear(date.start);
+ const sig=JSON.stringify(['pupil',org.id,pupil.id,pupil.classId,date,window.AilamPassport?.revision(org.id),localStorage.getItem('ailam.school-lessons.v1.'+org.id+'.'+year),localStorage.getItem('ailam.school-calendar.v1.'+org.id+'.'+year),Math.floor(Date.now()/60000)]);
+ if(cache?.sig!==sig){
+  const rows=A.journal(org.id,year,{classId:pupil.classId},date.start,date.end).filter(r=>r.conducted&&r.classId===pupil.classId);
+  const enrolledSubjects=new Set(rows.filter(r=>r.id===pupil.id).map(r=>r.lesson.subjectId));
+  cache={sig,rows,subjects:cat.subjects.filter(s=>enrolledSubjects.has(s.id))};
+ }
+ if(!cache.subjects.some(s=>s.id===ui.subject))ui.subject='';
+ const filters=toolbar+(cache.subjects.length?`<label class="rt-field"><span>Предмет</span><select id="rt-subject">${opts([['','Все мои предметы'],...cache.subjects.map(s=>[s.id,s.name])],ui.subject)}</select></label>`:'')+'</div>';
+ // Only compare lessons in which this pupil was on the roster (including subgroups).
+ const lessons=new Set(cache.rows.filter(r=>r.id===pupil.id&&(!ui.subject||r.lesson.subjectId===ui.subject)).map(r=>r.lesson.id));
+ const classmates=cat.students.filter(s=>s.classId===pupil.classId);
+ const buckets=new Map(classmates.map((s,i)=>[s.id,mk(s.id,s.id===pupil.id?'Вы':'Ученик '+(i+1),org.id)]));
+ for(const row of cache.rows){const b=buckets.get(row.id);if(b&&lessons.has(row.lesson.id)&&!b.lessons.has(row.lesson.id))addRow(b,row,grades(row))}
+ const results=Array.from(buckets.values(),finish),own=results.find(r=>r.id===pupil.id);
+ const metrics=CHOICES.student.filter(k=>own&&own[k]!=null);
+ if(!metrics.length)return `<section class="rt-root rt-pupil">${title}${filters}${empty('За выбранный период у вас пока нет результатов для рейтинга.')}</section>`;
+ if(!metrics.includes(ui.metric))ui.metric=metrics[0];
+ const ranked=rank(results.filter(r=>r[ui.metric]!=null),ui.metric),mine=ranked.find(r=>r.id===pupil.id);
+ return `<section class="rt-root rt-pupil"><div class="rt-heading"><div><h1>Мои рейтинги</h1></div>${button('refresh','Обновить')}</div>${filters}<div class="rt-metrics" role="group" aria-label="Мои показатели">${metrics.map(k=>button('metric',METRICS[k].name,k,`aria-pressed="${ui.metric===k}"`)).join('')}</div><div class="rt-summary"><div><span>Моё место · ${esc(pupil.className)}</span><b>${mine.place} из ${ranked.length}</b></div><div><span>${esc(METRICS[ui.metric].name)}</span><b>${format(mine[ui.metric],ui.metric)}</b></div></div><div class="rt-method"><details><summary>Как считается показатель</summary><p>${esc(METRICS[ui.metric].description)}</p></details></div><div class="rt-tablewrap"><table class="p-table rt-table"><thead><tr><th>Место</th><th>Участник</th><th>${esc(METRICS[ui.metric].name)}</th></tr></thead><tbody>${ranked.map(r=>`<tr${r.id===pupil.id?' class="rt-own-row"':''}><td>${r.place}</td><td>${esc(r.name)}</td><td>${format(r[ui.metric],ui.metric)}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
 function render(){
  if(!P.actor()||!P.allowed('rankings')||window.AilamPreviewPermissions?.allowed('rankings','view')===false)return '<div class="p-empty">Модуль недоступен для текущего профиля.</div>';
  if(ui.actor!==P.actor().id){Object.assign(ui,{actor:P.actor().id,dimension:P.student()?'student':'school',metric:'average',period:'30',start:'',end:'',org:'',classId:'',subject:'',query:'',page:1,sortKey:'metric',sortDir:'desc'});cache=null}
- const pupil=P.student()?P.ownStudent():null;
+ if(P.student())return pupilRankings();
  const orgs=availableOrgs();
- if(pupil){ui.org=P.actor().org;ui.classId=ui.dimension==='student'?pupil.classId:'';}
  if(!orgs.length)return '<section class="rt-root"><h1>Рейтинги</h1><div class="rt-empty">Школьные рейтинги не применяются к этому типу организации. В базовой редакции используются данные общеобразовательных организаций.</div></section>';
  if(ui.org&&!orgs.some(o=>o.id===ui.org)){ui.org='';ui.classId=''}
  if(ui.dimension==='school')ui.classId='';
@@ -134,14 +165,13 @@ function render(){
  let dates=null,error='';try{dates=range(ui.period,ui.start,ui.end)}catch(e){error=e.message}
  const data=dates?getData(selected,dates,ui.subject,ui.classId):{school:[],class:[],student:[],teacher:[],errors:[]};
  const rawRank=rank(data[ui.dimension],ui.metric);
- const classStudents=pupil?A.catalog(P.actor().org).students.filter(s=>s.classId===pupil.classId):[];
- const all=pupil&&ui.dimension==='student'?rawRank.map(row=>row.id===pupil.id?{...row,name:row.name+' (Вы)'}:{...row,name:'Ученик '+(classStudents.findIndex(s=>s.id===row.id)+1)}):rawRank,q=ui.query.toLocaleLowerCase('ru').trim();
+ const all=rawRank,q=ui.query.toLocaleLowerCase('ru').trim();
  const list=sortRows(all.filter(r=>!q||[r.name,r.className,r.subjectNames,orgName(r.org)].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(q)),ui.sortKey,ui.sortDir,ui.metric);
  const measured=all.filter(r=>r.place!=null).length,leader=all.find(r=>r.place===1);
  return `<section class="rt-root"><div class="rt-heading"><div><h1>Рейтинги</h1></div>${button('refresh','Обновить')}</div>
  <div class="rt-tabs" role="group" aria-label="Категории рейтинга">${Object.entries(TYPES).map(([k,t])=>button('dimension',t,k,`aria-pressed="${ui.dimension===k}"`)).join('')}</div>
  <div class="rt-metrics" role="group" aria-label="Показатели">${CHOICES[ui.dimension].map(k=>button('metric',METRICS[k].name,k,`aria-pressed="${ui.metric===k}"`)).join('')}</div>
- <div class="rt-toolbar"><label class="rt-field"><span>Период</span><select id="rt-period">${opts(Object.entries(periodNames),ui.period)}</select></label>${ui.period==='custom'?`<label class="rt-field"><span>С</span><input id="rt-start" type="date" value="${esc(ui.start)}" max="${today()}"></label><label class="rt-field"><span>По</span><input id="rt-end" type="date" value="${esc(ui.end)}" max="${today()}"></label>`:''}<label class="rt-field"><span>Школа</span><select id="rt-org" ${pupil?'disabled':''}>${opts([...(pupil?[]:[['','Все доступные школы']]),...orgs.map(o=>[o.id,o.name])],ui.org)}</select></label>${cat&&ui.dimension!=='school'&&!pupil?`<label class="rt-field"><span>Класс</span><select id="rt-class">${opts([['','Все классы'],...cat.classes.map(c=>[c.id,c.name])],ui.classId)}</select></label>`:''}<label class="rt-field"><span>Предмет</span><select id="rt-subject">${opts([['','Все предметы'],...subjects],ui.subject)}</select></label><label class="rt-field rt-search"><span>Поиск</span><input id="rt-query" type="text" value="${esc(ui.query)}" placeholder="Название или ФИО"></label></div>
+ <div class="rt-toolbar"><label class="rt-field"><span>Период</span><select id="rt-period">${opts(Object.entries(periodNames),ui.period)}</select></label>${ui.period==='custom'?`<label class="rt-field"><span>С</span><input id="rt-start" type="date" value="${esc(ui.start)}" max="${today()}"></label><label class="rt-field"><span>По</span><input id="rt-end" type="date" value="${esc(ui.end)}" max="${today()}"></label>`:''}<label class="rt-field"><span>Школа</span><select id="rt-org">${opts([['','Все доступные школы'],...orgs.map(o=>[o.id,o.name])],ui.org)}</select></label>${cat&&ui.dimension!=='school'?`<label class="rt-field"><span>Класс</span><select id="rt-class">${opts([['','Все классы'],...cat.classes.map(c=>[c.id,c.name])],ui.classId)}</select></label>`:''}<label class="rt-field"><span>Предмет</span><select id="rt-subject">${opts([['','Все предметы'],...subjects],ui.subject)}</select></label><label class="rt-field rt-search"><span>Поиск</span><input id="rt-query" type="text" value="${esc(ui.query)}" placeholder="Название или ФИО"></label></div>
  <div class="rt-summary"><div><span>В рейтинге</span><b>${n(measured)} / ${n(all.length)}</b></div><div><span>Лучший результат</span><b>${leader?format(leader[ui.metric],ui.metric):'—'}</b></div><div><span>Период расчёта</span><b class="rt-date">${dates?esc(dates.start.split('-').reverse().join('.')+' — '+dates.end.split('-').reverse().join('.')):'—'}</b></div></div>
  <div class="rt-method"><details><summary>Как считается показатель</summary><p>${esc(METRICS[ui.metric].description)}</p><p>${esc(descriptions[ui.dimension])}</p><p>Места определяются по отображаемому округлённому значению, одинаковые результаты имеют одинаковое место. При нулевом знаменателе отображается «—», место не присваивается.</p></details>${ui.metric==='activity'?'<span>100 % = в среднем 1 оценка за один ученико-урок</span>':''}</div>
  ${error?`<p class="rt-error" role="alert">${esc(error)}</p>`:''}${data.errors.length?`<p class="rt-error" role="alert">Не удалось получить данные: ${esc(data.errors.join('; '))}. Рейтинг неполный.</p>`:''}${renderTable(list,ui.metric,ui.dimension)}
@@ -151,6 +181,7 @@ function repaint(){if(window.AilamEntry?.isActive()&&state.view==='rankings')win
 document.addEventListener('click',e=>{
  const b=e.target.closest?.('[data-rating-action]');if(!b||b.disabled||window.AilamPreviewPermissions?.allowed('rankings','view')===false)return;
  const k=b.dataset.ratingAction,v=b.dataset.ratingValue;
+ if(P.student()&&!['metric','refresh'].includes(k))return;
  if(k==='dimension'&&Object.hasOwn(TYPES,v)){ui.dimension=v;if(!CHOICES[v].includes(ui.metric))ui.metric=CHOICES[v][0];if(v==='school')ui.classId='';ui.sortKey='metric';ui.sortDir='desc';ui.page=1}
  else if(k==='metric'&&CHOICES[ui.dimension].includes(v)){ui.metric=v;ui.sortKey='metric';ui.sortDir='desc';ui.page=1}
  else if(k==='sort'&&['rank','name','metric','present','known','inClassMarks','learnerLessons','good','marks','passed','sum','lessons','learners','coverage'].includes(v)){ui.sortDir=ui.sortKey===v?(ui.sortDir==='asc'?'desc':'asc'):['name','rank'].includes(v)?'asc':'desc';ui.sortKey=v;ui.page=1}
@@ -161,7 +192,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('change',e=>{
  const fields={'rt-period':'period','rt-start':'start','rt-end':'end','rt-org':'org','rt-class':'classId','rt-subject':'subject'};
- const k=fields[e.target.id];if(!k)return;
+ const k=fields[e.target.id];if(!k||P.student()&&['org','classId'].includes(k))return;
  ui[k]=e.target.value;ui.page=1;if(k==='org')ui.classId='';repaint();
 });
 document.addEventListener('input',e=>{if(e.target.id!=='rt-query')return;ui.query=e.target.value;ui.page=1;const pos=e.target.selectionStart;repaint();const f=document.getElementById('rt-query');f?.focus();try{f?.setSelectionRange(pos,pos)}catch{}});

@@ -131,3 +131,59 @@
 html[data-ailam-color-scheme=dark] .cq-tree-topic[aria-pressed=true],html[data-ailam-color-scheme=dark] .cq-tree .cq-btn[aria-pressed=true]{background:#413621;color:#f1d197}
 @media(max-width:1250px){.cq-workspace{grid-template-columns:minmax(164px,200px) minmax(0,1fr)}.cq-properties{grid-column:2;position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.cq-properties>.cq-pane-title{grid-column:1/-1}.cq-tree{grid-row:1/span 2}}
 @media(max-width:800px){.cq-workspace{grid-template-columns:minmax(0,1fr)}.cq-tree,.cq-properties{position:static;grid-column:auto;grid-row:auto}.cq-tree-scroll{max-height:260px}.cq-properties{display:block}.cq-threshold-grid{grid-template-columns:1fr}.cq-pair-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cq-pair-link{display:none}.cq-match-attempt{grid-template-columns:1fr}.cq-option-row{grid-template-columns:1fr auto}.cq-option-row>.cq-check{padding-bottom:0}}
+
+/* The course is a full-viewport dialog; lesson and material dialogs open above it. */
+dialog.pupil-reader[open]{--reader-accent:#285878;--reader-soft:#eaf2f8;position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#fff;color:#202936;overflow:auto;overscroll-behavior:contain;font:400 16px/1.55 Inter,system-ui,sans-serif}
+
+[data-ailam-theme="ali"] dialog.pupil-reader{--reader-accent:var(--ali-text);--reader-soft:var(--ali-active);background:var(--ali-surface);color:var(--ali-text);font-family:"Ailam Inter",Inter,system-ui,sans-serif}
+
+[data-ailam-theme="ali"] .pupil-reader :is(.reader-outline,.reader-task,.reader-material){background:var(--ali-panel);border-color:var(--ali-line)}
+
+[data-ailam-theme="ali"] .pupil-reader :is(.reader-bar,.reader-topic){border-color:var(--ali-line)}
+
+[data-ailam-theme="ali"] .pupil-reader :is(.reader-bar,.reader-info,.reader-outline h3,.reader-paper header>p){color:var(--ali-muted)}
+
+[data-ailam-theme="ali"] .pupil-reader .reader-task{border-left-color:var(--ali-brand)}
+
+[data-ailam-theme="ali"] .pupil-reader .cq-btn{border:0;border-radius:999px;background:var(--ali-tint);color:var(--ali-text);font-family:inherit;box-shadow:none}
+
+[data-ailam-theme="ali"] .pupil-reader .cq-btn.primary{background:var(--ali-brand);color:#201900}
+
+.pupil-reader *{box-sizing:border-box}
+.pupil-reader h1,.pupil-reader h2,.pupil-reader h3,.pupil-reader p{margin:0}
+.reader-bar,.reader-paper footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.reader-bar{padding:14px clamp(16px,4vw,70px);border-bottom:1px solid #dfe5eb;color:#455769;font-size:14px}
+.reader-layout{min-height:calc(100% - 65px);display:grid;grid-template-columns:clamp(225px,23vw,355px) minmax(0,1fr)}
+.reader-outline{padding:28px clamp(14px,2.4vw,42px);background:#f6f8fa;border-right:1px solid #e1e6eb}
+.reader-outline h2{font-size:18px}
+.reader-outline h3{margin:22px 0 8px;font-size:14px;color:#516477}
+.reader-outline button{display:block;width:100%;padding:10px 12px;border:0;border-radius:7px;background:transparent;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.reader-outline button[aria-current="step"]{background:var(--reader-soft);color:var(--reader-accent);font-weight:650}
+.reader-paper{width:100%;max-width:980px;padding:clamp(22px,4vw,72px);overflow-wrap:anywhere}
+.reader-paper h1{font-size:clamp(25px,3vw,40px);line-height:1.13}
+.reader-paper header>p{margin-top:12px;color:#48576a}
+.reader-info{margin-top:12px;font-size:14px;color:#42586b}
+.reader-info summary{cursor:pointer}
+.reader-info p,.reader-info ul{margin:6px 0}
+.reader-topic{margin-top:30px;border-top:1px solid #dfe5eb;padding-top:24px}
+.reader-topic small,.reader-task>small{font-size:14px;color:var(--reader-accent);font-weight:600}
+.reader-topic h2{font-size:clamp(22px,2.15vw,30px);line-height:1.25;margin:6px 0 16px}
+.reader-topic h3{font-size:19px;margin:6px 0}
+.pupil-reader .cq-prose{font-size:16px;line-height:1.65;white-space:pre-line}
+.reader-task,.reader-material{margin-top:20px;padding:18px 22px;background:#f7f9fb;border:1px solid #dce4ec;border-radius:10px}
+.reader-task{border-left:3px solid var(--reader-accent)}
+.reader-task>strong{display:block;margin-top:12px}
+.reader-task .cq-btn{margin-top:15px}
+.reader-paper footer{margin-top:28px}
+.pupil-reader .cq-btn{min-height:40px;font-size:14px}
+.pupil-reader :focus-visible{outline:2px solid var(--reader-accent);outline-offset:3px}
+
+@media(max-width:700px){.reader-layout{display:block}
+.reader-outline{padding:14px 16px;border-right:0;border-bottom:1px solid #dfe5eb}
+.reader-outline h3{margin:10px 0 4px}
+.reader-outline button{padding:6px 10px}
+.reader-paper{padding:22px 16px}
+.reader-bar{padding:10px 16px}
+.reader-task,.reader-material{padding:15px}
+.reader-paper footer .cq-btn{flex:1}
+}

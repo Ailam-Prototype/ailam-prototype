@@ -57,7 +57,7 @@ function normalizeTask(b){
 }
 function curriculum(c){
  const v=c.curriculum;
- if(v?.schema===2&&Array.isArray(v.modules)&&Array.isArray(v.blocks))return {...clone(v),grading:normalizedGrading(v.grading)};
+ if(v?.schema===2&&Array.isArray(v.modules)&&Array.isArray(v.blocks))return window.AilamPupilLessons.withLessons(c,{...clone(v),grading:normalizedGrading(v.grading)});
  const legacy=v?.schema===1&&Array.isArray(v.blocks)?clone(v.blocks):(c.materials||[]).filter(id=>library().some(m=>m.id===id)).map(id=>({id:'material-'+id,type:'material',title:library().find(m=>m.id===id).title,source:'library',materialId:id}));
  const m={schema:2,revision:v?.revision||0,grading:normalizedGrading(v?.grading),modules:[],blocks:[]};
  if(legacy.length){
@@ -67,7 +67,7 @@ function curriculum(c){
    const b=old.type==='task'?normalizeTask(old):{...old};b.topicId=t.id;m.blocks.push(b)
   }
  }
- return m
+ return window.AilamPupilLessons.withLessons(c,m)
 }
 function validateStructure(m){
  validateGrading(m.grading);
@@ -257,7 +257,59 @@ function showContent(c,editable=false,tryable=false){
  return `<section class="cq-detail"><header><h2>Содержание курса</h2>${editable?btn('open-editor','Редактировать содержание',c.id):''}</header><div class="cq-detail-grade">${esc(GRADES[m.grading.type])} · ${pointsText(totalPoints(m.blocks))}${m.grading.description?`<div class="cq-prose">${esc(m.grading.description)}</div>`:''}</div>${m.modules.map((mod,i)=>`<details class="cq-preview-module" open><summary>Модуль ${i+1}. ${esc(mod.title)}</summary>${mod.topics.map((t,j)=>{const blocks=topicsBlocks(m,t.id);return `<details class="cq-preview-topic" open><summary>Тема ${i+1}.${j+1}. ${esc(t.title)} · ${pointsText(totalPoints(blocks))}</summary>${['theory','materials','tasks'].map((section,k)=>{const rows=blocks.filter(b=>k===0?b.type==='theory':k===1?['material','photo','video'].includes(b.type):b.type==='task');return rows.length?`<h3>${['Теория','Дополнительные материалы','Задания'][k]}</h3>${rows.map(b=>`<article class="cq-block cq-read-block"><header><h3>${esc(b.title)}</h3></header><div class="cq-block-body">${contentMarkup(b,c,m.grading,false)}${b.type==='task'&&tryable?btn('try-task','Проверить задание',b.id):''}</div></article>`).join('')}`:''}).join('')}</details>`}).join('')}</details>`).join('')||note('Содержание пока не добавлено.')}</section>`
 }
 
+let reader = null;
+function signalReader(open) {
+ if(parent !== window) parent.postMessage({ailam:true, kind:'pupil-course', open, actor:actor()?.id},location.origin);
+}
+function closeReader() {
+ if(!reader) return;
+ const dialog = reader.dialog;
+ reader = null;
+ close();
+ dialog.close(); dialog.remove();
+ revokeUrls(); signalReader(false);
+}
+function readerCourse() {
+ if(!reader || reader.actor !== actor()?.id || getView() !== 'courses' || !P.student() || !allowed('courses')) throw Error('Курс недоступен.');
+ return readCourse(reader.id);
+}
+function openReader(id) {
+ const c = readCourse(id);
+ closeReader();
+ const dialog = document.createElement('dialog');
+ dialog.className = 'pupil-reader'; dialog.setAttribute('aria-labelledby','reader-title');
+ document.body.append(dialog);
+ reader = {id:c.id, actor:actor().id, topic:'', dialog};
+ dialog.addEventListener('cancel',e => {e.preventDefault(); closeReader()});
+ dialog.addEventListener('close',() => {if(reader?.dialog === dialog && !dialog.open) closeReader()});
+ try {renderReader(); dialog.showModal(); signalReader(true)} catch(err) {closeReader(); throw err}
+ return true;
+}
+function renderReader() {
+ const c = readerCourse(), m = curriculum(c), topics = topicList(m);
+ const t = findTopic(m,reader.topic) || topics[0]; reader.topic = t?.id || '';
+ const index = topics.findIndex(x => x.id === reader.topic);
+ const work = t ? topicsBlocks(m,t.id) : [];
+ const scores = previewScores(c,m), attemptsByTask = attemptMap(c,m);
+ const outline = m.modules.map(mod => `<section><h3>${esc(mod.title)}</h3>${mod.topics.map(topic => `<button type="button" data-cq="read-topic" data-cq-value="${esc(topic.id)}" aria-current="${topic.id===reader.topic?'step':'false'}">${esc(topic.title)}</button>`).join('')}</section>`).join('');
+ const blocks = work.map(b => {
+  if(b.type === 'theory') return `<article class="reader-theory">${b.title !== t.title ? `<h3>${esc(b.title)}</h3>` : ''}<div class="cq-prose">${esc(b.text)}</div></article>`;
+  if(b.type !== 'task') return `<section class="reader-material"><h3>${esc(b.title)}</h3>${contentMarkup(b,c,m.grading)}</section>`;
+  const list = attemptsByTask.get(b.id)||[], last = list.at(-1);
+  const result = last ? (last.status==='checked' ? `Последний результат: ${last.score} из ${b.maxScore}` : 'Ответ ожидает проверки') : '';
+  const canTry = m.grading.attempts===null || list.length < m.grading.attempts;
+  return `<section class="reader-task"><small>Задание</small><h3>${esc(b.title)}</h3><div class="cq-prose">${esc(b.text)}</div>${result?`<strong role="status">${esc(result)}</strong>`:''}${btn('read-task',last ? (canTry?'Попробовать ещё раз':'Посмотреть результат') : 'Выполнить задание',b.id,true)}</section>`;
+ }).join('');
+ const dates = P.dates(c);
+ reader.dialog.innerHTML = `<header class="reader-bar">${btn('read-back','К моим курсам')}<span>${scores.taskCount?'Выполнено заданий: '+scores.completedCount+' из '+scores.taskCount:''}</span></header>
+ <div class="reader-layout"><aside class="reader-outline"><h2>Содержание курса</h2><nav aria-label="Темы курса">${outline}</nav></aside><div class="reader-paper"><header><h1 id="reader-title">${esc(c.title)}</h1><p>${esc(c.description)}</p><details class="reader-info"><summary>О курсе и занятиях</summary><p>${esc([c.teacher,P.D.orgs[c.org]?.short].filter(Boolean).join(' · '))}</p><p>${c.format==='online'?'Онлайн':esc('Очно · кабинет '+(c.room||'не назначен'))}</p>${dates.length?`<ul>${dates.map(d=>`<li>${esc(d.split('-').reverse().join('.'))} · ${esc(c.start)}–${esc(c.end)}</li>`).join('')}</ul>`:'<p>В своём темпе, без фиксированного расписания.</p>'}</details></header>
+ ${t?`<section class="reader-topic"><small>Тема ${index+1} из ${topics.length}</small><h2 tabindex="-1">${esc(t.title)}</h2>${blocks||note('В этой теме пока нет материалов.')}</section>`:note('Содержание курса пока не добавлено.')}
+ <footer>${index>0?btn('read-topic','Предыдущая тема',topics[index-1].id):''}${index+1<topics.length?btn('read-topic','Следующая тема',topics[index+1].id,true):btn('read-back','К моим курсам')}</footer></div></div>`;
+ hydrate(reader.dialog);
+}
+
 function onView(view){
+ if(reader && (view !== 'courses' || reader.actor !== actor()?.id || !allowed('courses'))) closeReader();
  if(view!=='course-builder'){if(active)close();active=null}
  if(!['course-builder','courses','catalog','materials'].includes(view)){close();hydration++;revokeUrls(true)}
 }
@@ -277,6 +329,7 @@ function openEditor(id){
 }
 function showExistingMaterial(c){return !activeMode()&&!studentContentMode()}
 function openCourse(id){
+ if(P.student() && getView()==='courses' && allowed('courses')) return openReader(id);
  if(!activeMode()||getView()!=='course-builder')return false;
  return openEditor(id)
 }
@@ -462,6 +515,7 @@ function saveStructure(c,fd,s){
  if(choice)setChoice(c,...choice)
 }
 async function saveForm(fd,s){
+ if(s?.kind==='pupil-attempt' && s.actor===actor()?.id && reader?.id===s.id){saveAttempt(readerCourse(),fd,s);return}
  if(!s||s.actor!==actor()?.id||!activeMode()||getView()!=='course-builder')throw Error('Контекст изменился. Откройте форму заново.');
  const c=readCourse(s.id),g=curriculum(c).grading;
  if(!can(c))throw Error('Редактирование курса недоступно.');
@@ -485,7 +539,11 @@ function shuffle(list){
  const result=[...list];for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]]}return result
 }
 function attemptMap(c,m){
- const prefix=keyFor(c)+'|',key=prefix+m.revision;for(const old of attempts.keys())if(old.startsWith(prefix)&&old!==key)attempts.delete(old);if(!attempts.has(key))attempts.set(key,new Map());return attempts.get(key)
+ const prefix=keyFor(c)+'|',key=prefix+m.revision;for(const old of attempts.keys())if(old.startsWith(prefix)&&old!==key)attempts.delete(old);if(!attempts.has(key)){
+  let entries=[];
+  if(P.student())try{entries=JSON.parse(localStorage.getItem('ailam.course-attempts.'+key)||'[]')}catch{}
+  attempts.set(key,new Map(entries));
+ }return attempts.get(key)
 }
 function previewScores(c,m){
  const map=attemptMap(c,m),tasks=m.blocks.filter(b=>b.type==='task');let earned=0,pending=0,completedCount=0,attempted=0;
@@ -498,7 +556,7 @@ function tryTask(c,id){
  const m=curriculum(c),b=m.blocks.find(x=>x.id===id&&x.type==='task');if(!b)return;
  const list=attemptMap(c,m).get(id)||[],limit=m.grading.attempts,canAttempt=limit===null||list.length<limit;
  let body=`<div class="cq-prose">${esc(b.text)}</div><div class="cq-task-meta">${pointsText(b.maxScore)} · Попытки: ${list.length}${limit===null?' / ∞':' / '+limit}</div>`;
- if(list.length)body+=`<div class="cq-attempt-list">${list.map((a,i)=>`<div><span>Попытка ${i+1}</span><strong>${a.status==='checked'?pointsText(a.score)+' / '+b.maxScore:a.status==='ai'?'ИИ не подключён':'Ожидает проверки преподавателем'}</strong>${a.status!=='checked'?btn('review-attempt','Проверить вручную',id+'|'+i):''}</div>`).join('')}</div>`;
+ if(list.length)body+=`<div class="cq-attempt-list">${list.map((a,i)=>`<div><span>Попытка ${i+1}</span><strong>${a.status==='checked'?pointsText(a.score)+' / '+b.maxScore:a.status==='ai'?'ИИ не подключён':'Ожидает проверки преподавателем'}</strong>${!P.student()&&a.status!=='checked'?btn('review-attempt','Проверить вручную',id+'|'+i):''}</div>`).join('')}</div>`;
  if(canAttempt){
   if(b.questionType==='test')body+=`<div class="cq-answer-list">${(b.shuffle?shuffle(b.options):b.options).map(o=>`<label class="cq-check"><input type="${b.multiple?'checkbox':'radio'}" name="answer" value="${esc(o.id)}"> ${esc(o.text)}</label>`).join('')}</div>`;
   else if(b.questionType==='match'){
@@ -506,7 +564,7 @@ function tryTask(c,id){
    body+=`<div class="cq-match-attempt"><div class="cq-match-bank"><strong>Элементы для сопоставления</strong>${right.map((p,i)=>`<div><span>${i+1}.</span>${matchElementMarkup(p.right,b,c)}</div>`).join('')}</div><div class="cq-match-left">${b.pairs.map(p=>`<div>${matchElementMarkup(p.left,b,c)}${select('match-'+p.id,'Соответствие',[['','Выберите элемент'],...right.map((x,i)=>[x.id,(i+1)+'. '+(x.right.text||'Изображение')])],'')}</div>`).join('')}</div></div>`
   }else body+=area('answerText','Ваш ответ','',true)
  }else body+=note('Лимит попыток исчерпан.');
- modal('Пробное прохождение · '+b.title,body,canAttempt?{kind:'attempt',id:c.id,taskId:b.id,actor:actor().id,expected:signature(c)}:null);
+ modal(P.student()?b.title:'Пробное прохождение · '+b.title,body,canAttempt?{kind:P.student()?'pupil-attempt':'attempt',id:c.id,taskId:b.id,actor:actor().id,expected:signature(c)}:null);
  const submit=$('cq-form')?.querySelector('button[type="submit"]');if(submit)submit.textContent='Проверить ответ';hydrate($('cq-dialog'))
 }
 function saveAttempt(c,fd,s){
@@ -515,7 +573,12 @@ function saveAttempt(c,fd,s){
  if(!b)throw Error('Задание не найдено.');
  const list=map.get(b.id)||[];if(m.grading.attempts!==null&&list.length>=m.grading.attempts)throw Error('Лимит попыток исчерпан.');
  const answer=b.questionType==='test'?{selected:fd.getAll('answer')}:b.questionType==='match'?{pairs:Object.fromEntries(b.pairs.map(p=>[p.id,value(fd,'match-'+p.id)]))}:{text:value(fd,'answerText')};
- list.push({...gradeTask(b,answer),answer});map.set(b.id,list)
+ const next=[...list,{...gradeTask(b,answer),answer}];
+ if(P.student()){
+  const updated=new Map(map).set(b.id,next);
+  try{localStorage.setItem('ailam.course-attempts.'+keyFor(c)+'|'+m.revision,JSON.stringify([...updated]))}catch{throw Error('Не удалось сохранить ответ в этом браузере.')}
+ }
+ map.set(b.id,next)
 }
 function reviewAttempt(c,id,index){
  const m=curriculum(c),b=m.blocks.find(x=>x.id===id),a=attemptMap(c,m).get(id)?.[index];if(!b||!a||a.status==='checked')return;
@@ -548,7 +611,15 @@ function saveCard(input){
 }
 function handle(k,v){
  if(k==='close'){if(!busy)close();return}
- if(busy||!activeMode())return;
+ if(busy)return;
+ if(reader && P.student()){
+  if(k==='read-back'){closeReader();return}
+  const c=readerCourse();
+  if(k==='read-topic'&&findTopic(curriculum(c),v)){reader.topic=v;renderReader();reader.dialog.querySelector('.reader-topic h2')?.focus();return}
+  if(k==='read-task'&&topicsBlocks(curriculum(c),reader.topic).some(b=>b.type==='task'&&b.id===v))tryTask(c,v);
+  return;
+ }
+ if(!activeMode())return;
  if(k==='open-editor'){openEditor(v);return}
  if(getView()!=='course-builder'||!active||active.actor!==actor().id)return;
  const c=readCourse(active.id);if(!can(c))return;
@@ -602,13 +673,14 @@ document.addEventListener('change',e=>{const t=e.target,grading=t.closest?.('[da
 document.addEventListener('submit',async e=>{
  if(e.target.id!=='cq-form')return;e.preventDefault();if(busy||!session)return;
  const s=session,button=e.target.querySelector('button[type="submit"]');busy=true;if(button)button.disabled=true;
- try{await saveForm(new FormData(e.target),s);close();ui().main();if(s.kind==='attempt'||s.kind==='review'){const c=readCourse(s.id);tryTask(c,s.taskId)}}catch(err){fail(err)}finally{busy=false;if(button)button.disabled=false}
+ try{await saveForm(new FormData(e.target),s);close();if(s.kind==='pupil-attempt'){renderReader();reader.dialog.querySelector('[data-cq-value="'+CSS.escape(s.taskId)+'"]')?.focus();return}ui().main();if(s.kind==='attempt'||s.kind==='review'){const c=readCourse(s.id);tryTask(c,s.taskId)}}catch(err){fail(err)}finally{busy=false;if(button)button.disabled=false}
 });
 window.addEventListener('message',e=>{
  if(e.origin!==location.origin||e.source!==parent||!e.data?.ailam||e.data.kind!=='presentation')return;
  const d=e.data,key=d.actor+'|'+d.releaseId+'|'+d.mode;
- if(context?.key!==key){active=null;close();revokeUrls(true);attempts.clear()}
- context={key,mode:d.mode,releaseViews:Array.isArray(d.releaseViews)?d.releaseViews:[]}
+ if(context?.key!==key){closeReader();active=null;close();revokeUrls(true);attempts.clear()}
+ context={key,mode:d.mode,releaseViews:Array.isArray(d.releaseViews)?d.releaseViews:[]};
+ if(reader && !d.scope?.includes('courses'))closeReader();
 });
 window.AilamCourseContent={activeMode,can,showExistingMaterial,renderEditor,onView,openCourse,openEditor,appendDetail,libraryExtras,hydrate,saveCard,cardSettings,curriculum,commit,parseBlock,signature,safeUrl,amount,saveForm,gradeTask,finalGrade,validateGrading,validateStructure,validatePublish,parseGrading,totalPoints,previewScores};
 })();

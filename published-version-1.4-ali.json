@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "published": true,
-  "updatedAt": "2026-12-08T12:54:23.000Z",
+  "updatedAt": "2026-12-10T18:54:00.874Z",
   "snapshot": {
     "schema": 1,
     "version": {
@@ -1427,15 +1427,15 @@
                 "enabled": false
               },
               "student": {
-                "enabled": true
+                "enabled": false
               }
             },
             "roles": {
               "student": {
                 "student": {
-                  "enabled": true,
+                  "enabled": false,
                   "rights": {
-                    "view": true,
+                    "view": false,
                     "create": false,
                     "edit": false,
                     "delete": false,
@@ -1660,7 +1660,7 @@
           }
         }
       },
-      "studentAccessRevision": 2
+      "studentAccessRevision": 3
     },
     "preview": {
       "mode": "school",

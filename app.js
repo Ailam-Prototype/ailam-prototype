@@ -83,22 +83,23 @@ function createCourseRelease(base, catalog, id) {
  return result
 }
 
-function excludeStudentCourseBuilder(v){
+function excludeStudentModules(v){
  const cfg=v.accessConfig||(v.accessConfig={schema:1,sections:{},modules:{}});
- cfg.modules||={};const node=cfg.modules['course-builder']||(cfg.modules['course-builder']={modes:{},roles:{}});
- node.modes||={};node.roles||={};node.roles.student||={};
- const role=node.roles.student.student||(node.roles.student.student={});
- const changed=v.studentAccessRevision!==2||node.modes.student?.enabled!==false||role.enabled!==false||role.rights?.view!==false;
- node.modes.student={...(node.modes.student||{}),enabled:false};
- role.enabled=false;role.rights={...(role.rights||{}),view:false,create:false,edit:false,delete:false,agree:false,approve:false,sign:false,send:false,export:false,return:false};
- v.studentAccessRevision=2;return changed
+ cfg.modules||={};let changed=v.studentAccessRevision!==3;
+ for(const id of ['course-builder','online']){
+  const node=cfg.modules[id]||(cfg.modules[id]={});node.modes||={};node.roles||={};node.roles.student||={};
+  const role=node.roles.student.student||(node.roles.student.student={});
+  if(node.modes.student?.enabled!==false||role.enabled!==false||role.rights?.view!==false)changed=true;
+  node.modes.student={...(node.modes.student||{}),enabled:false};role.enabled=false;
+  role.rights={...role.rights,view:false,create:false,edit:false,delete:false,agree:false,approve:false,sign:false,send:false,export:false,return:false};
+ }
+ v.studentAccessRevision=3;return changed
 }
 function configureStudentRelease(v,catalog){
- if(v.studentAccessRevision===1||v.studentAccessRevision===2)return excludeStudentCourseBuilder(v);
- const include=['events','4ef89a6d-c098-4bde-9832-5af4988bbe30','my-schedule','courses','catalog','materials','messenger','conferences','online'];
+ if(v.studentAccessRevision)return excludeStudentModules(v);
+ const include=['events','4ef89a6d-c098-4bde-9832-5af4988bbe30','my-schedule','courses','catalog','materials','messenger','conferences'];
  const allow=new Set(include),cfg=v.accessConfig||(v.accessConfig={schema:1,sections:{},modules:{}});
  cfg.modules||={};cfg.sections||={};v.items||={};
- // The learner's personal timetable and online classroom are existing catalog modules.
  for(const id of include){
   if(!Object.hasOwn(v.items,id)){
    const module=catalog.modules.find(m=>m.id===id&&!m.archived);if(!module)throw Error('Missing '+id);
@@ -123,7 +124,7 @@ function configureStudentRelease(v,catalog){
   const node=cfg.sections[s.id]||(cfg.sections[s.id]={modes:{},roles:{}});
   node.modes||={};node.roles||={};node.modes.student={...(node.modes.student||{}),enabled:true};node.roles.student||={};node.roles.student.student={...(node.roles.student.student||{}),enabled:true}
  }
- excludeStudentCourseBuilder(v);
+ excludeStudentModules(v);
  return true
 }
 const aliReleaseId='ailam-1.4-ali';

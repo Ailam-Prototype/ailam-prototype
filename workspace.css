@@ -21,3 +21,5 @@ body{min-width:320px}#workspaceHeader{display:flex;flex-direction:column;align-i
 .topbar,.contextbar{min-height:36px;padding:3px 10px}
 .contextbar{min-height:36px}
 @media(max-width:760px){#hideWorkspaceHeader span{display:none}.topbar,.contextbar{padding:3px 8px}}
+.is-design.pupil-course-open #workspaceHeader,.is-design.pupil-course-open #restoreWorkspaceHeader{display:none!important}
+.is-design.pupil-course-open #designWorkspace{position:fixed;inset:0;width:100%;height:100%;z-index:30}
