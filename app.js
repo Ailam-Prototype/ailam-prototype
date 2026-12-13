@@ -137,17 +137,42 @@ function createAliRelease(source){
  return release
 }
 function isCourseRelease(v){return isAliRelease(v)||releaseNumber(v)==='1.4'}
-function releaseNumber(v){if(isAliRelease(v))return '1.4-ali';return String(v?.name||'').trim().match(/^(?:Айлам\s*)?(1\.[34])$/i)?.[1]||''}
-function requestedRelease(){const value=new URL(location.href).searchParams.get('version');return ['1.3','1.4','1.4-ali'].includes(value)?value:''}
+const staticReleases={
+ '1.0':'published-version-1.0.json',
+ '1.3':'published-version.json',
+ '1.4':'published-version-1.4.json',
+ '1.4-ali':'published-version-1.4-ali.json'
+};
+function releaseNumber(v){
+ if(isAliRelease(v))return '1.4-ali';
+ const number=String(v?.name||'').trim().replace(/^Айлам\s*/i,'');
+ return Object.hasOwn(staticReleases,number)?number:''
+}
+function requestedRelease(){
+ const number=new URL(location.href).searchParams.get('version');
+ return Object.hasOwn(staticReleases,number)?number:''
+}
 function staticLink(v){const link=new URL(Pub.url(location.href));const number=releaseNumber(v);if(number)link.searchParams.set('version',number);return link.href}
 async function readStaticRelease(path){const r=await fetch(path,{cache:'no-store'});if(!r.ok)throw Error('Не удалось загрузить '+path);const doc=Pub.validate(await r.json());if(!doc.published)throw Error('Версия ещё не опубликована.');return doc}
-async function readStaticVersions(){const docs=await Promise.all([readStaticRelease('published-version.json'),readStaticRelease('published-version-1.4.json'),readStaticRelease('published-version-1.4-ali.json')]);return docs}
+function readStaticVersions(){return Promise.all(Object.values(staticReleases).map(readStaticRelease))}
 async function ensureLocalReleases(){
  let source=state.versions.find(v=>releaseNumber(v)==='1.3');
  let course=state.versions.find(v=>releaseNumber(v)==='1.4');
  let changed=false;
+ const full=state.versions.find(v=>releaseNumber(v)==='1.0'||v.id==='ailam-1.0-static');
+ const emptyInitial=full?.id==='initial'&&!Object.keys(full.items).length&&!Object.keys(full.excludedItems||{}).length;
+ if(!full||emptyInitial){
+  const doc=await readStaticRelease(staticReleases['1.0']);
+  const published=doc.snapshot.version;
+  if(emptyInitial){
+   full.items=published.items;
+   full.accessConfig??=published.accessConfig;
+   if(full.description==='Новая рабочая версия — состав необходимо подтвердить')full.description=published.description;
+  }else state.versions.push(published);
+  changed=true
+ }
  if(!source){
-  const doc=await readStaticRelease('published-version.json');
+  const doc=await readStaticRelease(staticReleases['1.3']);
   source=doc.snapshot.version;state.versions.push(source);changed=true
  }
  if(!course){
@@ -219,7 +244,7 @@ function publishedError(message){
 }
 
 function applyPublished(docs,initial){
- const number=requestedRelease()||'1.3';
+ const number=requestedRelease()||'1.0';
  const doc=docs.find(d=>releaseNumber(d.snapshot.version)===number);
  if(!doc)throw Error('Запрошенная версия отсутствует.');
  const s=doc.snapshot,v=s.version;
@@ -253,10 +278,9 @@ window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#share=')
 
 $('newVersion').onclick=newVersion;$('role').onchange=e=>{if(publishedView){$('role').value='viewer';return}role=e.target.value;render()};document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b||!state)return;let d=b.dataset;if(d.versionPane){versionPane=d.versionPane;render();return}if(d.tab){tab=d.tab;query='';filter='all';render()}if(d.version)selectVersion(d.version);if(d.action==='new-version')newVersion();if(d.module)openModule(d.module);if(d.add&&role==='owner'){add(d.add);save();render()}if(d.action==='add'){tab='catalog';query='';render()}if(d.action==='settings'){let v=version();modal(`<h2>Настройки версии</h2><div class="fields"><label>Название<input id="vn" value="${esc(v.name)}" ${role==='owner'?'':'readonly'}></label><label>Описание<textarea id="vd" ${role==='owner'?'':'readonly'}>${esc(v.description)}</textarea></label></div>${role==='owner'?'<button id="vs" class="primary">Сохранить</button>':''}`);if($('vs'))$('vs').onclick=()=>act(()=>{v.name=$('vn').value.trim()||v.name;v.description=$('vd').value;log('Изменены настройки')})}});document.addEventListener('input',e=>{if(e.target.id==='search'){query=e.target.value;render();$('search').focus();$('search').setSelectionRange(query.length,query.length)}});document.addEventListener('change',e=>{if(e.target.id==='filter'){filter=e.target.value;render()}});$('export').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));a.download='ailam-product-state.json';a.click();URL.revokeObjectURL(a.href)};$('import').onchange=async e=>{if(sharedSnapshot){e.target.value='';return}try{let s=JSON.parse(await e.target.files[0].text());if(!Array.isArray(s.versions)||!s.versions.length||!Array.isArray(s.history)||s.versions.some(v=>!v.id||!v.items||typeof v.items!=='object'||Object.values(v.items).some(i=>!i||!Object.hasOwn(labels,i.status)||!Array.isArray(i.comments)||!Number.isInteger(i.rev))))throw Error();if(confirm('Заменить локальное состояние импортом?')){state=s;await ensureLocalReleases();vid=s.versions.some(v=>v.id===s.activeVersionId)?s.activeVersionId:s.versions[0].id;save();render()}}catch{alert('Некорректный файл состояния')}e.target.value=''};
 
-function hasLocalVersions(){try{return !!JSON.parse(localStorage.getItem('ailam-product-v1'))?.versions?.length}catch{return false}}
 fetch('catalog.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(async d=>{
  catalog=d.project;
- if(Pub.isPublished(location.href)||(!new URL(location.href).searchParams.has('edit')&&!location.hash&&!hasLocalVersions())){
+ if(Pub.isPublished(location.href)||(!new URL(location.href).searchParams.has('edit')&&!location.hash.startsWith('#share='))){
   publishedView=true;await loadPublished(true);
   // Static release: load the same committed configuration for every visitor.
   return
