@@ -1496,7 +1496,8 @@
       history = base ? (filtered ? list.map((p) => prev(x, p)).filter(Boolean) : [...base.byId.values()]) : [],
       previous = rdMean(history),
       diff = previous != null && mean != null ? round(mean - previous) : null,
-      changes = ranked.map((p) => placeChange(x, p)).filter((v) => v != null);
+      schoolView = schools.includes(me().org),
+      changes = schoolView ? ranked.map((p) => placeChange(x, p)).filter((v) => v != null) : [];
     const kpi = (icon, title, value, extra = '') =>
       '<div class="rd-kpi"><div class="rd-mark">' +
       rdIcon(icon, 19) +
@@ -1508,12 +1509,14 @@
       extra +
       '</div></div>';
     return (
-      '<div class="rd-stats">' +
+      (schoolView ? '<div class="rd-stats rd-stats-school">' : '<div class="rd-stats">') +
       kpi('group', 'Школ', num(list.length)) +
       kpi('avg', 'Средний балл', num(mean)) +
       kpi('diff', 'Изменение среднего', rdChange(diff)) +
-      kpi('up', 'Поднялись', changes.length ? num(changes.filter((v) => v > 0).length) : '—') +
-      kpi('down', 'Опустились', changes.length ? num(changes.filter((v) => v < 0).length) : '—') +
+      (schoolView
+        ? kpi('up', 'Поднялись', changes.length ? num(changes.filter((v) => v > 0).length) : '—') +
+          kpi('down', 'Опустились', changes.length ? num(changes.filter((v) => v < 0).length) : '—')
+        : '') +
       kpi('low', 'Ниже 75%', num(ranked.filter((p) => p.score < 75).length)) +
       '</div>' +
       '<div class="rd-comparison">' +

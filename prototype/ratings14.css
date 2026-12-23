@@ -1658,11 +1658,14 @@ body:has(.rd-board) .p-workspace {
 }
 .rr .rd-stats {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   padding-block: 17px;
   background: #fff;
   border: 1px solid var(--edge);
   border-radius: 16px;
+}
+.rr .rd-stats-school {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 .rr .rd-kpi {
   padding: 0 clamp(10px, 1.35cqw, 20px);
@@ -1695,10 +1698,10 @@ body:has(.rd-board) .p-workspace {
   background: #f2f5f2;
   border-radius: 12px;
 }
-.rr .rd-kpi:nth-child(4) .rd-mark {
+.rr .rd-stats-school .rd-kpi:nth-child(4) .rd-mark {
   color: #178261;
 }
-.rr .rd-kpi:nth-child(5) .rd-mark {
+.rr .rd-stats-school .rd-kpi:nth-child(5) .rd-mark {
   color: #cb5b37;
 }
 .rr .rd-comparison {
@@ -2014,11 +2017,11 @@ body:has(.rd-board) .p-workspace {
     padding: 14px;
     min-height: 154px;
   }
-  .rr .rd-stats {
+  .rr .rd-stats-school {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px 0;
   }
-  .rr .rd-kpi:nth-child(4) {
+  .rr .rd-stats-school .rd-kpi:nth-child(4) {
     border: none;
   }
   .rr .rd-kpi {
@@ -2066,6 +2069,13 @@ body:has(.rd-board) .p-workspace {
   }
   .rr .rd-points {
     font-size: 20px;
+  }
+  .rr .rd-stats:not(.rd-stats-school) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .rr .rd-stats:not(.rd-stats-school) .rd-kpi:nth-child(3) {
+    border-left: none;
   }
   .rr .rd-kpi {
     padding-inline: 8px;
