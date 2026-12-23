@@ -1204,16 +1204,12 @@
     return true;
   }
   function schoolMonths(frames) {
-    // List every elapsed month of this school year, plus any earlier saved months.
-    const options = new Map(monthlyFrames(frames).map((f) => [monthKey(f.day), f.day]));
-    const today = monthKey(date());
-    for (let month = A.yearNow() + '-09'; month <= today; ) {
-      if (!options.has(month)) options.set(month, null);
-      const [y, m] = month.split('-').map(Number);
-      month = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
-    }
-    if (asofDay && !options.has(monthKey(asofDay))) options.set(monthKey(asofDay), null);
-    return [...options].sort(([a], [b]) => b.localeCompare(a));
+    const framesByMonth = new Map(monthlyFrames(frames).map((f) => [monthKey(f.day), f.day]));
+    const year = date().slice(0, 4);
+    return Array.from({ length: 12 }, (_, i) => {
+      const month = year + '-' + String(i + 1).padStart(2, '0');
+      return [month, framesByMonth.get(month)];
+    });
   }
   function schoolPeriodSelect(x) {
     if (!x.status) return '';
@@ -1233,7 +1229,7 @@
           ' title="' +
           (day ? 'На ' + pretty(day) : 'Нет сохранённых данных') +
           '">' +
-          e(monthText(month)) +
+          e(monthText(month).split(' ')[0]) +
           '</option>',
       )
       .join('');
@@ -1242,9 +1238,9 @@
       calendarIcon +
       '<select aria-label="Период рейтинга" data-f="rd-month"><option value="">' +
       e(current) +
-      '</option><optgroup label="Месяцы">' +
+      '</option>' +
       options +
-      '</optgroup></select></label>'
+      '</select></label>'
     );
   }
   function dateControl(x) {
@@ -2040,6 +2036,27 @@
     });
     fdWrite([header, ...values], 'Ailam-Schools-' + (x._frame?.day || x.day || date()) + '.xlsx', 'Рейтинг школ');
   }
+  function managementMenu() {
+    return (
+      '<div class="rd-manage"><button type="button" class="primary" data-r="manage" aria-expanded="false" aria-controls="rd-actions">Управление рейтингами<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+      '<div id="rd-actions" hidden>' +
+      btn('new', 'Создать') +
+      (can('delete') ? btn('rd-delete', 'Удалить') : '') +
+      (can('edit') ? btn('rd-edit', 'Редактировать') : '') +
+      '</div></div>'
+    );
+  }
+  function manageable(action) {
+    return rdRatings().filter((r) => own(r) && (action === 'rd-edit' || can('delete')));
+  }
+  function toggleManagement(open) {
+    const button = document.querySelector('#rr [data-r=manage]');
+    if (!button) return;
+    const menu = document.getElementById('rd-actions');
+    const show = open ?? menu.hidden;
+    menu.hidden = !show;
+    button.setAttribute('aria-expanded', String(show));
+  }
   function rdDashboard(x) {
     const writable = own(x) && !x._frame,
       active = lifecycle(x),
@@ -2066,7 +2083,7 @@
       !x._frame &&
         row(
           canSeeWeights() && activeSchools().length && btn('weights', rdIcon('settings') + 'Веса'),
-          create() && btn('new', '＋ Создать рейтинг', 'primary'),
+          create() && managementMenu(),
         ),
     );
     const sub = pair(
@@ -6210,7 +6227,16 @@
         can('delete') && btn('delete', 'Удалить', 'bad'),
       );
     }
-    if (panel === 'delete') {
+    if (panel === 'rd-edit' || panel === 'rd-delete') {
+      t = panel === 'rd-edit' ? 'Редактировать рейтинг' : 'Удалить рейтинг';
+      const choices = manageable(panel);
+      v = choices.length
+        ? '<div class="rd-names">' + choices.map((r) => btn('rd-target', e(r.title), '', r.id)).join('') + '</div>'
+        : sm('Нет доступных рейтингов.');
+    }
+    if (panel === 'delete' || panel === 'rd-confirm') {
+      if (panel === 'rd-confirm') x = manageable('rd-delete').find((r) => r.id === pid);
+      if (!x) return '';
       t = 'Удалить рейтинг?';
       v = box(
         sm(x.title),
@@ -6414,6 +6440,7 @@
   async function act(a, v) {
     if (!db || busy) return;
     let x = get();
+    if (a === 'destroy' && panel === 'rd-confirm') x = manageable('rd-delete').find((r) => r.id === pid);
     if (
       asofDay &&
       ![
@@ -6531,6 +6558,20 @@
         paint();
         return;
       }
+      case 'manage':
+        return toggleManagement();
+      case 'rd-target': {
+        if (!['rd-edit', 'rd-delete'].includes(panel) || !manageable(panel).some((r) => r.id === v)) return;
+        if (panel === 'rd-edit') {
+          const previous = id;
+          rdOpen(v);
+          rdReturn = previous;
+          return act('edit');
+        }
+        pid = v;
+        panel = 'rd-confirm';
+        break;
+      }
       case 'rd-select':
         rdOpen(v);
         break;
@@ -6646,11 +6687,11 @@
         await store(
           {
             ...db,
-            items: db.items.filter((t) => t.id !== id),
-            fav: Object.fromEntries(Object.entries(db.fav).map(([k, arr]) => [k, arr.filter((i) => i !== id)])),
+            items: db.items.filter((t) => t.id !== x.id),
+            fav: Object.fromEntries(Object.entries(db.fav).map(([k, arr]) => [k, arr.filter((i) => i !== x.id)])),
           },
           [],
-          id,
+          x.id,
         );
         reset();
         break;
@@ -6861,6 +6902,7 @@
     } else if (!panel && !['equal', 'add', 'remove', 'fav', 'journal', 'close'].includes(a)) window.scrollTo(0, 0);
   }
   document.addEventListener('click', (ev) => {
+    if (!ev.target.closest('#rr [data-r=manage]')) toggleManagement(false);
     if (ev.target.matches?.('#rr .rd-overlay')) {
       act('close').catch(error);
       return;
@@ -6898,6 +6940,11 @@
     if (panel === 'rd-filters' && ev.key === 'Enter' && ev.target.matches('input')) {
       ev.preventDefault();
       act('rd-apply').catch(error);
+      return;
+    }
+    if (ev.key === 'Escape' && document.querySelector('#rr #rd-actions:not([hidden])')) {
+      toggleManagement(false);
+      document.querySelector('#rr [data-r=manage]').focus();
       return;
     }
     if (ev.key === 'Escape' && panel) act('close').catch(error);

@@ -2845,3 +2845,52 @@ body:has(.rd-board) .p-workspace {
     flex: 1;
   }
 }
+
+.rr .rd-manage {
+  position: relative;
+  max-width: 100%;
+}
+.rr .rd-manage .primary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rr .rd-manage [aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.rr #rd-actions {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 100%;
+  min-width: 180px;
+  z-index: 35;
+  padding: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 10px 28px #16271c1c;
+}
+.rr #rd-actions button,
+.rr .rd-names button {
+  display: block;
+  width: 100%;
+  border: 0;
+  text-align: left;
+  background: white;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  padding: 11px 13px;
+}
+.rr .rd-names button {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+}
+.rr #rd-actions button:hover,
+.rr .rd-names button:hover {
+  background: #fff4d3;
+}
+.rr #rd-actions [data-r='rd-delete'] {
+  color: #b43d2e;
+}
