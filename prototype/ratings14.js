@@ -1636,10 +1636,7 @@
       '</label>';
     const heading = pair(
       '<div><h1>Рейтинги</h1>' + sm(D.orgs[me().org]?.name || D.orgs[me().org]?.short || 'Школы') + '</div>',
-      row(
-        btn('home', rdIcon('list') + 'Список рейтингов'),
-        !x._frame && create() && btn('new', '＋ Создать рейтинг', 'primary'),
-      ),
+      !x._frame && create() && row(btn('new', '＋ Создать рейтинг', 'primary')),
     );
     const sub = pair(
       row(
@@ -1648,14 +1645,9 @@
         '<div class="rd-selected" title="' + e(x.title) + '">' + e(x.title) + sm(period(x)) + '</div>',
       ),
       row(
-        writable && active === 1 && btn('refresh', rdIcon('refresh') + 'Обновить данные', 'bare'),
         writable &&
           ![3, 5].includes(active) &&
           btn('edit', rdIcon('edit') + (x.status ? 'Редактировать' : 'Продолжить'), x.status ? 'bare' : 'primary'),
-        writable &&
-          '<button type="button" class="rd-gear" data-r="actions" aria-label="Действия с рейтингом" title="Действия с рейтингом">' +
-            rdIcon('settings') +
-            '</button>',
         dateControl(x),
       ),
     );
