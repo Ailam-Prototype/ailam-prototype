@@ -325,14 +325,42 @@
       )
       .join('');
   }
+  function countRule(m) {
+    if (m.key === 'orders') return '';
+    if (averageGrades(m.name) && !calculated(m)) return 'average';
+    if (m.gradeCount || (calculated(m) && gradeColumn(inputTitle(m)) === 'grades')) return 'grades';
+    if (m.pupilCount || (m.aux && gradeColumn(m.name) === 'students')) return 'students';
+    if (/^(общее )?(число|количество) (оценок|отметок|учеников|учащихся)$/i.test(norm(m.name)))
+      return gradeColumn(m.name);
+    return '';
+  }
+  function countError(m, v) {
+    if (v == null) return false;
+    const k = countRule(m);
+    return k === 'average'
+      ? v < 0
+      : k === 'students'
+        ? !Number.isSafeInteger(v) || v < 1
+        : k === 'grades'
+          ? !Number.isSafeInteger(v) || v < 0
+          : false;
+  }
   function dataError(m, v) {
     if (v == null) return false;
-    return !Number.isFinite(v) || (!isRaw(m) && (v < m.min || v > inputMax(m)));
+    return countError(m, v) || !Number.isFinite(v) || (!isRaw(m) && (v < m.min || v > inputMax(m)));
   }
   const entryLabel = (m) =>
     inputTitle(m) + (isRaw(m) || averageGrades(m.name) ? '' : ' · ' + m.min + '…' + inputMax(m));
   const inputError = (m) =>
-    isRaw(m) ? 'Укажите числовое значение.' : 'Требуется число от ' + m.min + ' до ' + inputMax(m) + '.';
+    countRule(m) === 'students'
+      ? 'Число учеников должно быть целым и больше нуля.'
+      : countRule(m) === 'grades'
+        ? 'Введите целое число оценок от нуля в пределах шкалы.'
+        : countRule(m) === 'average'
+          ? 'Укажите неотрицательное среднее в пределах шкалы.'
+          : isRaw(m)
+            ? 'Укажите числовое значение.'
+            : 'Требуется число от ' + m.min + ' до ' + inputMax(m) + '.';
   function validateCalculation(x) {
     const fields = dataFields(x);
     if (fields.some((a) => !a.name?.trim()) || new Set(fields.map((a) => norm(a.name))).size !== fields.length)
@@ -569,12 +597,17 @@
     const statusLog = history.map((e) => ({ at: e.at, status: orderStatus(e.text) })).filter((e) => e.status);
     const later = events.some((e) => e.at.day > stop && orderStatus(e.text));
     const status = later ? statusLog[0]?.status || 'Новое' : r.status;
-    const accepted = ['Исполнено', 'Принято'].includes(status);
+    const reportedAccepted = ['Исполнено', 'Принято'].includes(status);
     const received = statusLog.find((e) => ['Исполнено', 'Принято'].includes(e.status))?.at;
     const submitted = statusLog.find((e) => ['На проверке', 'На доработке', 'Не исполнено'].includes(e.status));
     const report = submitted?.status === 'На проверке' ? submitted.at : null;
     const completed = stage?.end || report || received || orderStamp(r.completedAt);
     const start = stage?.start || issued;
+    const acceptance = received || orderStamp(r.completedAt);
+    const accepted =
+      reportedAccepted &&
+      (acceptance ? acceptance.day <= stop : stop >= date()) &&
+      (!completed || completed.day <= stop);
     const finish = accepted && completed?.day <= stop ? completed : null;
     const hours = finish?.timed && start?.timed && finish.ms >= start.ms ? (finish.ms - start.ms) / 3600000 : null;
     const pastDeadline = events.some((e) => e.at.day > stop && /^Срок изменён:/.test(e.text));
@@ -792,6 +825,7 @@
       source,
       vis,
       ms: copy(ms),
+      origins: x.origins,
       people: x.people.map(({ id, name, sub, org, school, person, classId, className }) => ({
         id,
         name,
@@ -982,6 +1016,19 @@
     Promise.all([primary, prior ? readFrame(live, prior) : null])
       .then(([x, prev]) => {
         if (dateView !== state || state.actor !== me()?.id) return;
+        if (prev && x._overall) {
+          const signature = componentSignature;
+          const ids = (a) =>
+            a._rows
+              .filter((p) => p.place)
+              .map((p) => p.id)
+              .sort()
+              .join('|');
+          if (signature(x) !== signature(prev) || ids(x) !== ids(prev)) {
+            x._incomparable = true;
+            prev = null;
+          }
+        }
         if (prev && x.type === prev.type) {
           // Never expose a previously hidden row through a delta or an explanation.
           x._base = { ...prev, byId: new Map(shown(prev).map((p) => [p.id, p])) };
@@ -1206,10 +1253,13 @@
   function schoolMonths(frames) {
     const framesByMonth = new Map(monthlyFrames(frames).map((f) => [monthKey(f.day), f.day]));
     const year = date().slice(0, 4);
+    const older = [...framesByMonth]
+      .filter(([key]) => key.slice(0, 4) !== year)
+      .sort(([a], [b]) => b.localeCompare(a));
     return Array.from({ length: 12 }, (_, i) => {
       const month = year + '-' + String(i + 1).padStart(2, '0');
       return [month, framesByMonth.get(month)];
-    });
+    }).concat(older);
   }
   function schoolPeriodSelect(x) {
     if (!x.status) return '';
@@ -1229,7 +1279,7 @@
           ' title="' +
           (day ? 'На ' + pretty(day) : 'Нет сохранённых данных') +
           '">' +
-          e(monthText(month).split(' ')[0]) +
+          e(month.slice(0, 4) === date().slice(0, 4) ? monthText(month).split(' ')[0] : monthText(month)) +
           '</option>',
       )
       .join('');
@@ -1355,7 +1405,34 @@
   // Computed views never enter the list of source ratings.
   const overallId = 'overall';
   const overallTitle = 'Общий рейтинг';
-  const activeSchools = () => rdRatings().filter((r) => lifecycle(r) === 1);
+  const common = (r) => r.type === 0 && r.org === 'ministry' && r.vis === 'Все участники';
+  const activeSchools = () => db.items.filter((r) => common(r) && lifecycle(r) === 1);
+  function coverage(ratings, weights = weightBook(date())) {
+    let ids;
+    for (const r of ratings) {
+      if ((weights[r.id] ?? 1) <= 0) continue;
+      const available = new Set(
+        calc(liveResults(r))
+          .filter((p) => p.place && p.vals.some(Number.isFinite))
+          .map((p) => p.id),
+      );
+      ids = ids ? new Set([...ids].filter((k) => available.has(k))) : available;
+    }
+    return ids?.size || 0;
+  }
+  function previewCoverage(x) {
+    if (x.type !== 0) return '';
+    if (!common(x))
+      return sm('Отдельный рейтинг. В общий входят только рейтинги министерства с видимостью «Все участники».');
+    if ((x.publishFrom || x.start) > date())
+      return sm('Включение в общий рейтинг проверяется на дату публикации.');
+    const n = coverage([...activeSchools().filter((r) => r.id !== x.id), x]);
+    return n
+      ? sm('В общем рейтинге с результатом после публикации — ' + n + ' школ.')
+      : info(
+          'Нет общих результатов. Рейтинг сохранится отдельно с нулевым весом. Изменить вес можно в разделе «Веса».',
+        );
+  }
   const canSetWeights = () => me().id === 'rankadmin' && can('edit');
   const canSeeWeights = () => leader() && !schools.includes(me().org);
   const weightBook = (day) => (db.schoolWeights || []).findLast((entry) => entry.day <= day)?.values || {};
@@ -1379,6 +1456,8 @@
     weightRows.forEach((r, j) => {
       values[r.id] = numbers[j];
     });
+    if (!coverage(activeSchools(), values))
+      throw Error('Нет школ с результатами по всем выбранным рейтингам. Проверьте веса.');
     const history = (db.schoolWeights || []).filter((rule) => rule.day < day);
     history.push({ day, values });
     busy = true;
@@ -1473,11 +1552,17 @@
   // One virtual frame per month. Each component keeps its own archived rules, values and cut-off.
   function overallHistory(live) {
     const months = new Map();
-    for (const source of db.items) {
-      if (source.type !== 0 || !source.status || !visible(source)) continue;
+    for (const source of [...db.items, ...(db.retired || [])]) {
+      if (!source.status || source.org !== 'ministry' || !visible(source)) continue;
       for (const frame of monthlyFrames(accessibleFrames(source))) {
         const meta = source.epochs[frame.epoch];
-        if (meta.type !== 0 || frame.kind === 'no-orders') continue;
+        if (
+          meta.type !== 0 ||
+          meta.vis !== 'Все участники' ||
+          source.vis === 'Только свой результат' ||
+          frame.kind === 'no-orders'
+        )
+          continue;
         const month = frame.day.slice(0, 7);
         if (!months.has(month)) months.set(month, []);
         months.get(month).push({ source, frame, meta: dateMeta(source, meta) });
@@ -1524,21 +1609,18 @@
       overallCache.rev === rev
     )
       return overallCache.live;
-    const sources = activeSchools();
-    if (!sources.length) return;
-    const live = overallHistory(
-      overallResult(
-        sources.map((r) => liveResults(r)),
-        day,
-      ),
-    );
+    const sources = activeSchools()
+      .map(liveResults)
+      .filter((x) => calc(x).some((p) => p.place && p.vals.some(Number.isFinite)));
+    if (!sources.length && !(db.retired || []).length && !activeSchools().length) return;
+    const live = overallHistory(overallResult(sources, day));
     overallCache = { db, actor, day, rev, live };
     return live;
   }
   function overallInfo(x) {
     return box(
       info(
-        'Общий балл школы — сумма баллов по рейтингам с учётом их долей. Чем больше вес, тем больше доля. При равных весах берётся среднее.',
+        'Учитываются общедоступные рейтинги школ министерства с результатами. Общий балл школы — сумма баллов по рейтингам с учётом их долей. Чем больше вес, тем больше доля. При равных весах берётся среднее.',
       ),
       x._frame &&
         sm(
@@ -1939,7 +2021,7 @@
       '</div>' +
       '<div class="rd-comparison">' +
       sm(
-        note +
+        (x._incomparable ? 'Изменился состав рейтингов, веса или состав школ. Динамика несопоставима.' : note) +
           (diff == null
             ? ''
             : ' · Средний балл ' +
@@ -1948,7 +2030,14 @@
               num(mean) +
               (previous > 0 ? ' (' + rdSigned(((mean - previous) * 100) / previous) + '%)' : '')),
       ) +
-      sm('Балл из 100 · Без результата — ' + num(list.length - ranked.length)) +
+      sm(
+        'С результатом — ' +
+          ranked.length +
+          ' из ' +
+          list.length +
+          ' · Без результата — ' +
+          num(list.length - ranked.length),
+      ) +
       '</div>'
     );
   }
@@ -2036,6 +2125,283 @@
     });
     fdWrite([header, ...values], 'Ailam-Schools-' + (x._frame?.day || x.day || date()) + '.xlsx', 'Рейтинг школ');
   }
+  // Originals are kept separately from the compact ranking record. Only commit
+  // an accepted import in the same IndexedDB transaction as its saved rating.
+  const fileAdmin = () => admin() && can('view');
+  function mayReadFile(record) {
+    return fileAdmin() && record && record.org === me().org;
+  }
+  function sourceSummary(x, m) {
+    if (m.key === 'orders') return sourceNames.orders;
+    const sources = new Set();
+    for (const p of x.people || []) {
+      const label = x.origins?.[p.id]?.[m.id]?.label;
+      if (label) sources.add(label);
+      else if (x.values?.[p.id]?.[m.id] != null) sources.add(provenance(x, p, m));
+    }
+    return [...sources].join(', ') || (m.sampleKey ? 'Демонстрационные данные' : sourceNames[sourceOf(m)]);
+  }
+  function provenance(x, p, m) {
+    if (m.key === 'orders') return sourceNames.orders;
+    return (
+      x.origins?.[p.id]?.[m.id]?.label || (m.sampleKey ? 'Демонстрационные данные' : sourceNames[sourceOf(m)])
+    );
+  }
+  function rememberSource(x, p, m, stamp) {
+    const row = ((x.origins ??= {})[p.id] ??= {});
+    row[m.id] = stamp;
+  }
+  function preserveOrigins(x, fields) {
+    for (const m of fields) {
+      for (const p of x.people)
+        if (x.values[p.id]?.[m.id] != null && !x.origins?.[p.id]?.[m.id]) {
+          rememberSource(x, p, m, { label: provenance(x, p, m) });
+        }
+    }
+  }
+  function compactInput(x) {
+    const ids = new Set(x.people.map((p) => p.id)),
+      fields = dataFields(x),
+      keys = new Set(fields.map((m) => m.id));
+    const values = {},
+      origins = {};
+    for (const [key, row] of Object.entries(x.values)) {
+      if (!ids.has(key)) continue;
+      for (const [mid, value] of Object.entries(row)) {
+        if (!keys.has(mid) || value == null) continue;
+        (values[key] ??= {})[mid] = value;
+        const stamp = x.origins?.[key]?.[mid];
+        if (stamp && fields.find((m) => m.id === mid)?.key !== 'orders') (origins[key] ??= {})[mid] = stamp;
+      }
+    }
+    x.values = values;
+    x.origins = origins;
+  }
+  function recordFiles(x, next, writes) {
+    const files = [...(db.ratingFiles || [])];
+    for (const { meta, blob } of x.pendingFiles || []) {
+      if (meta.rating !== x.id || meta.owner !== me().id) continue;
+      files.push({ ...meta, title: x.title });
+      writes.push({ key: 'original/' + meta.id, buffer: blob });
+    }
+    delete x.pendingFiles;
+    next.ratingFiles = files;
+  }
+  function addOriginal(x, imported, res) {
+    if (!imported.blob) return;
+    const file = uid(),
+      meta = {
+        id: file,
+        owner: me().id,
+        org: me().org,
+        actor: me().name,
+        rating: x.id,
+        title: x.title,
+        at: now(),
+        name: imported.filename,
+        bytes: imported.blob.size,
+        sheet: imported.sheet,
+        rows: res.updates.filter((r) => r.cells.length).length,
+        columns: imported.ms.filter((m) => res.cols.has(m.id)).map((m) => m.name),
+      };
+    (x.pendingFiles ??= []).push({ meta, blob: imported.blob });
+    return { file, label: sourceNames.excel, at: meta.at, by: me().id };
+  }
+  function fileRows(x, limit) {
+    const fields = dataFields(x);
+    return [
+      ['ID участника', 'Участник', ...fields.map(inputTitle)],
+      ...x.people
+        .slice(0, limit)
+        .map((p) => [String(p.id), p.name, ...fields.map((m) => x.values[p.id]?.[m.id] ?? null)]),
+    ];
+  }
+  const cleanFile = (s) => s.replace(/[\\/:*?"<>|]/g, '-').slice(0, 90);
+  function sourceBook(x) {
+    const book = XLSX.utils.book_new();
+    const sheet = (title, rows) => {
+      const ws = XLSX.utils.aoa_to_sheet(rows);
+      ws['!cols'] = rows[0].map((s, i) => ({ wch: Math.max(i === 1 ? 34 : 18, Math.min(50, s.length + 4)) }));
+      if (rows.length > 1) ws['!autofilter'] = { ref: ws['!ref'] };
+      XLSX.utils.book_append_sheet(book, ws, title);
+    };
+    sheet('Данные', fileRows(x));
+    const fields = dataFields(x),
+      files = new Map((db.ratingFiles || []).filter(mayReadFile).map((f) => [f.id, f.name]));
+    sheet('Происхождение', [
+      ['ID участника', 'Участник', ...fields.map(inputTitle)],
+      ...x.people.map((p) => [
+        String(p.id),
+        p.name,
+        ...fields.map((m) => {
+          if (x.values[p.id]?.[m.id] == null) return '';
+          const stamp = x.origins?.[p.id]?.[m.id];
+          return [provenance(x, p, m), files.get(stamp?.file), stamp?.at, D.people[stamp?.by]?.name]
+            .filter(Boolean)
+            .join(' · ');
+        }),
+      ]),
+    ]);
+    sheet('Методика', [
+      ['Рейтинг', x.title],
+      ['Период', period(x)],
+      ['Выгрузка', now()],
+      ['Показатель', 'Вес, %', 'Метод', 'Минимум', 'Максимум', 'Направление'],
+      ...x.ms.map((m) => [
+        metricLabel(m),
+        m.w,
+        methodNote(m) || 'Без пересчёта',
+        m.min,
+        m.max,
+        m.dir === 1 ? 'Больше' : 'Меньше',
+      ]),
+    ]);
+    XLSX.writeFile(book, cleanFile(x.title) + '-' + date() + '.xlsx', { compression: true });
+  }
+  function fileCatalog() {
+    if (!fileAdmin()) return [];
+    const originals = (db.ratingFiles || []).filter(mayReadFile).slice().reverse();
+    const current = db.items.filter(mayReadFile).map((x) => {
+      const item = liveResults(x);
+      const labels = new Set(),
+        cols = dataFields(item);
+      for (const p of item.people)
+        for (const m of cols) if (item.values[p.id]?.[m.id] != null) labels.add(provenance(item, p, m));
+      return {
+        id: 'data/' + item.id,
+        rating: item.id,
+        title: item.title,
+        at: item.at || '',
+        name: cleanFile(item.title) + '.xlsx',
+        kind: 'data',
+        rows: item.people.length,
+        info: [types[item.type], states[lifecycle(item)], ...labels].join(' · '),
+      };
+    });
+    return [...originals, ...current];
+  }
+  function fileLibrary() {
+    const items = fileCatalog();
+    return (
+      '<div class="rf">' +
+      sm(
+        'Файлы вашей организации хранятся в этом браузере. Оригиналы добавляются при сохранении рейтинга или черновика. Для старых импортов доступна выгрузка сохранённых значений.',
+      ) +
+      '<div class="rf-tools">' +
+      input('rf-search', '', 'type="search" placeholder="Найти файл или рейтинг" aria-label="Поиск файлов"') +
+      sel(
+        'rf-kind',
+        [
+          ['', 'Все файлы'],
+          ['original', 'Оригиналы'],
+          ['data', 'Текущие данные'],
+        ],
+        '',
+      ) +
+      '</div>' +
+      '<div class="rf-list">' +
+      items
+        .map((f) => {
+          const live = db.items.find((r) => r.id === f.rating),
+            isData = f.kind === 'data';
+          const detail = isData
+            ? f.info
+            : [f.sheet, Math.max(1, Math.ceil(f.bytes / 1024)) + ' КБ', f.actor].filter(Boolean).join(' · ');
+          return (
+            '<div class="rf-row" data-kind="' +
+            (f.kind || 'original') +
+            '"><div class="rf-main">' +
+            '<small class="rf-tag">' +
+            (isData ? 'Текущие данные' : 'Оригинал · ' + e(f.name.split('.').pop().toUpperCase())) +
+            '</small>' +
+            '<b>' +
+            e(f.name) +
+            '</b>' +
+            sm((live?.title || f.title) + (live ? '' : ' · Рейтинг удалён')) +
+            sm([detail, 'Строк — ' + f.rows, f.at].filter(Boolean).join(' · ')) +
+            (f.columns?.length ? sm(f.columns.join(' · ')) : '') +
+            '</div>' +
+            row(
+              btn('rf-preview', 'Просмотр', '', f.id),
+              can('export') && btn('rf-download', rdIcon('download') + 'Скачать', '', f.id),
+            ) +
+            '</div>'
+          );
+        })
+        .join('') +
+      '</div><small id="rf-empty" ' +
+      (items.length ? 'hidden' : '') +
+      '>Нет подходящих файлов</small></div>'
+    );
+  }
+  function filterFiles() {
+    const q = norm($('[data-f=rf-search]').value),
+      kind = $('[data-f=rf-kind]').value;
+    let count = 0;
+    for (const r of document.querySelectorAll('#rr .rf-row')) {
+      r.hidden = !!(kind && kind !== r.dataset.kind) || !norm(r.textContent).includes(q);
+      if (!r.hidden) count++;
+    }
+    $('#rf-empty').hidden = !!count;
+  }
+  let filePreview = '';
+  async function fileAction(action, key) {
+    if (!fileAdmin() || panel !== 'rf-files' || (action === 'rf-download' && !can('export'))) return;
+    const original = db.ratingFiles?.find((f) => f.id === key && mayReadFile(f));
+    const live = db.items.find((r) => 'data/' + r.id === key && mayReadFile(r));
+    if (!live && !original) return;
+    const actor = me().id;
+    let rows, title;
+    if (original) {
+      const blob = await new Promise((ok, no) => {
+        const req = storage
+          .transaction('records')
+          .objectStore('records')
+          .get('original/' + key);
+        req.onsuccess = () => ok(req.result);
+        req.onerror = () => no(Error('Не удалось прочитать файл.'));
+      });
+      if (!mayReadFile(original) || panel !== 'rf-files') return;
+      if (!blob) throw Error('Файл недоступен в этом браузере.');
+      if (action === 'rf-download') {
+        const url = URL.createObjectURL(blob),
+          a = document.createElement('a');
+        a.href = url;
+        a.download = original.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+        return;
+      }
+      const book = XLSX.read(await blob.arrayBuffer(), {
+        type: 'array',
+        sheetRows: 21,
+        sheets: [original.sheet],
+        ...(/\.csv$/i.test(original.name) ? { codepage: 65001, raw: true } : {}),
+      });
+      rows = XLSX.utils
+        .sheet_to_json(book.Sheets[original.sheet], { header: 1, raw: false, defval: '' })
+        .slice(0, 21);
+      title = original.name + ' · ' + original.sheet;
+    } else {
+      const data = liveResults(live);
+      if (action === 'rf-download') return sourceBook(data);
+      rows = fileRows(data, 20);
+      title = data.title + ' · Текущие данные';
+    }
+    if (!fileAdmin() || me().id !== actor || panel !== 'rf-files') return;
+    filePreview = box(
+      btn('rf-files', '← Все файлы', 'bare'),
+      '<b>' + e(title) + '</b>',
+      sm('Предпросмотр · до 20 строк'),
+      table(
+        rows[0] || [],
+        rows.slice(1).map((r) => tr(r.map((n) => e(n ?? '')))),
+      ),
+    );
+    panel = 'rf-view';
+    paint();
+  }
+
   function managementMenu() {
     return (
       '<div class="rd-manage"><button type="button" class="primary" data-r="manage" aria-expanded="false" aria-controls="rd-actions">Управление рейтингами<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
@@ -2043,11 +2409,14 @@
       btn('new', 'Создать') +
       (can('delete') ? btn('rd-delete', 'Удалить') : '') +
       (can('edit') ? btn('rd-edit', 'Редактировать') : '') +
+      (fileAdmin() ? btn('rf-files', rdIcon('list') + 'Файлы рейтингов') : '') +
       '</div></div>'
     );
   }
   function manageable(action) {
-    return rdRatings().filter((r) => own(r) && (action === 'rd-edit' || can('delete')));
+    return db.items.filter(
+      (r) => own(r) && (action === 'rd-edit' ? ![3, 5].includes(lifecycle(r)) : can('delete')),
+    );
   }
   function toggleManagement(open) {
     const button = document.querySelector('#rr [data-r=manage]');
@@ -2067,14 +2436,19 @@
       filtered = !!(chips || find),
       ratings = rdRatings(),
       complete = shown(x).length === x.people.length;
-    if (ratings.some((r) => lifecycle(r) === 1))
+    if (activeSchools().length || db.retired?.length)
       ratings.unshift({ id: overallId, title: overallTitle, status: 1 });
     if (!ratings.some((t) => t.id === x.id)) ratings.push(get());
+    const favorites = new Set(fav());
+    ratings.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
     const selectRating =
       '<label class="rd-select">' +
       sel(
         'rd-rating',
-        ratings.map((t) => [t.id, t.title + (lifecycle(t) === 1 ? '' : ' · ' + states[lifecycle(t)])]),
+        ratings.map((t) => [
+          t.id,
+          (favorites.has(t.id) ? '★ ' : '') + t.title + (lifecycle(t) === 1 ? '' : ' · ' + states[lifecycle(t)]),
+        ]),
         x.id,
       ).replace('<select ', '<select aria-label="Выбрать рейтинг школ" ') +
       '</label>';
@@ -2094,7 +2468,12 @@
       ),
       writable && !x.status && btn('edit', 'Продолжить', 'primary'),
     );
-    const controls = row('<h2>Таблица рейтинга</h2>', selectRating, schoolPeriodSelect(x));
+    const controls = row(
+      '<h2>Таблица рейтинга</h2>',
+      selectRating,
+      schoolPeriodSelect(x),
+      ratings.some((t) => favorites.has(t.id)) && btn('rd-favorites', '★ Избранное'),
+    );
     const note =
       (x._base ? 'Изменения с ' + pretty(x._base._frame.day) : 'Нет предыдущей фиксации') +
       (filtered ? ' · Места в полном рейтинге сохранены' : '') +
@@ -2160,7 +2539,14 @@
         ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
         : '') +
       (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
+      (x._overall && !x.ms.length && !x._frame
+        ? info('Сейчас нет рейтингов с положительным весом и результатами. Сохранённые месяцы доступны в таблице.')
+        : '') +
       (x.desc ? sm(x.desc) : '') +
+      (dataFields(x).some((m) => sourceSummary(x, m).includes('Демонстрационные')) ||
+      (x._overall && x.ms.some((m) => db.items.find((t) => t.id === m.id)?.ms.some((a) => a.sampleKey)))
+        ? sm('В расчёте используются демонстрационные данные.')
+        : '') +
       (leaders.length
         ? '<div class="rd-leaders">' + leaders.map((p, i) => rdLeader(x, p, i)).join('') + '</div>'
         : matched.length
@@ -2372,6 +2758,16 @@
       { day: state.end, kind: x._frame?.kind || (state.final ? 'finish' : 'current'), meta: x, row: p },
     ];
   }
+  function componentSignature(a) {
+    return JSON.stringify(a.ms.map((m) => [m.id, round(m.w)]).sort());
+  }
+  function comparablePoints(a, b) {
+    return (
+      !b ||
+      !a.meta._overall ||
+      (!a.meta._incomparable && componentSignature(a.meta) === componentSignature(b.meta))
+    );
+  }
   function rdHParts(point, before) {
     const prevIndex = new Map((before?.meta.ms || []).map((m, i) => [m.id, i]));
     return point.meta.ms.map((m, i) => {
@@ -2403,7 +2799,12 @@
       .map((point, i) => {
         const rank = point.row?.place;
         if (!rank) return '';
-        return (series[i - 1]?.row?.place ? 'L' : 'M') + X(i) + ' ' + Y(rank);
+        return (
+          (series[i - 1]?.row?.place && comparablePoints(series[i], series[i - 1]) ? 'L' : 'M') +
+          X(i) +
+          ' ' +
+          Y(rank)
+        );
       })
       .join(' ');
     const labels = series
@@ -2465,7 +2866,7 @@
     if (!series) return '<small class="rd-h-loading" role="status">Загружаем динамику…</small>';
     if (!series.length) return sm('Данные недоступны.');
     const point = series.at(-1),
-      before = series.at(-2);
+      before = comparablePoints(point, series.at(-2)) ? series.at(-2) : null;
     const delta = rdHDiff(p.score, before?.row?.score);
     const parts = rdHParts(point, before)
       .filter((a) => a.delta != null)
@@ -2482,7 +2883,8 @@
           '</div>'
         : rdHChart(series);
     let note = '';
-    if (!before) note = sm('График появится, когда будут результаты за две даты.');
+    if (!before && series.length > 1) note = sm('Состав или веса изменились. Сравнение недоступно.');
+    else if (!before) note = sm('График появится, когда будут результаты за две даты.');
     else if (delta == null) note = sm('Для сравнения нужны два результата подряд. Пропуски не считаются нулями.');
     else {
       note =
@@ -2522,7 +2924,7 @@
     if (!series.length) return sm('Данные недоступны.');
     const entries = series
       .map((point, i) => {
-        const before = series[i - 1],
+        const before = comparablePoints(point, series[i - 1]) ? series[i - 1] : null,
           r = point.row;
         const place = rdHDiff(before?.row?.place, r?.place),
           delta = rdHDiff(r?.score, before?.row?.score);
@@ -2789,8 +3191,7 @@
     );
   }
   function rdAccrual(x, p) {
-    const source = (f) =>
-      f.key === 'rating' ? 'Балл рейтинга' : f.sampleKey ? 'Демонстрационные данные' : sourceNames[sourceOf(f)];
+    const source = (f) => (f.key === 'rating' ? 'Балл рейтинга' : provenance(x, p, f));
     const items = rdPStats(x, p).map(({ m, j, name, score, credit, reserve }) => {
       const v = p.vals?.[j],
         valueText = num(v) + (m.method === 'percent' && Number.isFinite(v) ? ' %' : '');
@@ -2803,6 +3204,18 @@
           e(equation(m, raw, v).replace(/ {2,}/g, ' ')) +
           '</b></div>'
         : '';
+      const pupilField = fieldsOf(m).find((f) => gradeColumn(f.name) === 'students');
+      const rosterSize = x.type === 0 ? rdSchool(p).size : null;
+      const difference =
+        pupilField && raw && rosterSize && raw[pupilField.id] != null && raw[pupilField.id] !== rosterSize
+          ? sm(
+              'Для расчёта взято учеников — ' +
+                num(raw[pupilField.id]) +
+                '. В текущем реестре — ' +
+                num(rosterSize) +
+                '.',
+            )
+          : '';
       const entries = raw
         ? table(
             ['Исходные данные', 'Источник', 'Значение'],
@@ -2852,6 +3265,7 @@
             (m.dir == 1 ? 'Больше — лучше' : 'Меньше — лучше'),
         ) +
         entries +
+        difference +
         formula +
         result +
         unscored +
@@ -2873,6 +3287,7 @@
   }
 
   function reset() {
+    filePreview = '';
     rdInList = false;
     rdReturn = null;
     rdFilters = {};
@@ -3022,6 +3437,7 @@
     updates.onmessage = () => {
       if (edit || panel || busy) {
         changed = true;
+        if (edit) toast('Изменения в другой вкладке. Перед сохранением проверьте актуальность данных.');
         return;
       }
       db = null;
@@ -3116,7 +3532,7 @@
             : 'Ваш класс'
           : 'Участник ' + (i + 1)
         : p.name;
-  const origin = (x) => [...new Set(dataFields(x).map((m) => sourceNames[sourceOf(m)]))].join(', ');
+  const origin = (x) => [...new Set(dataFields(x).map((m) => sourceSummary(x, m)))].join(', ');
   function fill(x, day = date(), facts) {
     const stop = x.end && x.end < day ? x.end : day;
     if (usesOrders(x)) {
@@ -3203,6 +3619,30 @@
       dataFields(x).some((m) => m.key === 'manual' && x.people.some((p) => x.values[p.id]?.[m.id] != null))
     );
   }
+  function validDay(d) {
+    return (
+      /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+      Number.isFinite(Date.parse(d)) &&
+      new Date(d).toISOString().slice(0, 10) === d
+    );
+  }
+  function checkDates(x) {
+    if (!validDay(x.start) || (x.end && (!validDay(x.end) || x.end < x.start)))
+      throw Error('Проверьте даты начала и конца периода.');
+  }
+  function checkPublication(x) {
+    if ((x.publishFrom && !validDay(x.publishFrom)) || (x.publishTo && !validDay(x.publishTo)))
+      throw Error('Проверьте даты публикации.');
+    if (x.publishTo && x.publishTo < date())
+      throw Error('Срок публикации уже истёк. Выберите сегодняшнюю или более позднюю дату завершения.');
+  }
+  function uniqueTitle(x) {
+    if (
+      norm(x.title) === norm(overallTitle) ||
+      db.items.some((y) => y.id !== x.id && norm(y.title) === norm(x.title) && (y.owner === x.owner || visible(y)))
+    )
+      throw Error('Такой рейтинг уже существует. Уточните название, например добавьте период.');
+  }
   function validate(x, full = true) {
     validateCalculation(x);
     if (dataFields(x).some((m) => m.pendingImport))
@@ -3226,6 +3666,8 @@
         'Проверьте названия, веса и диапазоны. Показатели должны быть уникальными, вес положительным, минимум ниже максимума.',
       );
     if (!full) return;
+    checkDates(x);
+    checkPublication(x);
     if (!x.title.trim() || !x.people.length || !x.start || (x.end && x.end < x.start))
       throw Error('Укажите название, участников и корректные даты.');
     if (x.publishTo && x.publishTo < (x.publishFrom || x.start))
@@ -3235,11 +3677,22 @@
     for (let p of x.people)
       for (let m of inputs) {
         let v = x.values[p.id]?.[m.id];
+        if (countError(m, v)) throw Error(p.name + ' · ' + inputError(m));
         if (v != null && (!Number.isFinite(v) || (m.key !== 'orders' && !isRaw(m) && (v < m.min || v > m.max))))
           throw Error(p.name + ' · ' + m.name + ' вне диапазона ' + m.min + '…' + m.max);
       }
-    if (inputs.every((m) => m.key === 'orders')) return;
+    if (inputs.every((m) => m.key === 'orders')) {
+      if (x.start <= date() && !calc(x).some((p) => p.place && p.vals.some(Number.isFinite)))
+        throw Error(
+          'Нет результатов по поручениям. Проверьте период, состав и показатели или сохраните черновик.',
+        );
+      return;
+    }
     if (x.start > date() && usesOrders(x)) return;
+    if (!calc(x).some((p) => p.place && p.vals.some(Number.isFinite)))
+      throw Error(
+        'Для публикации нужен хотя бы один рассчитанный результат. Проверьте данные и состав участников.',
+      );
     if (x.ms.some(calculated) && !calc(x).some((p) => p.vals.some((v) => v != null)))
       throw Error('Нет результатов. Проверьте исходные данные, делители и формулу.');
     if (!x.people.some((p) => inputs.some((m) => x.values[p.id]?.[m.id] != null)) || !calc(x).some((p) => p.place))
@@ -3267,6 +3720,7 @@
     let old = db.items.find((a) => a.id === x.id);
     if (!own(x) || (old && !own(old))) throw Error('Недостаточно прав');
     if (!x.title.trim()) throw Error('Введите название рейтинга');
+    if (record) uniqueTitle(x);
     if (s === 0 && x.ms.some((m) => ![m.min, m.max, m.w].every(Number.isFinite)))
       throw Error('Заполните числовые поля показателей.');
     if (s === 0 && x.ms.some(readyAverage)) fitScales(x);
@@ -3290,7 +3744,16 @@
       x.at = now();
       x.day = date();
     }
+    compactInput(x);
     let next = { ...db, items: [x, ...db.items.filter((a) => a.id !== x.id)] };
+    recordFiles(x, next, writes);
+    if (common(x) && x.status === 1 && !coverage([...activeSchools().filter((r) => r.id !== x.id), x])) {
+      const values = { ...weightBook(date()), [x.id]: 0 };
+      next.schoolWeights = [
+        ...(db.schoolWeights || []).filter((rule) => rule.day < date()),
+        { day: date(), values },
+      ];
+    }
     await store(next, writes);
     clearDay();
     id = x.id;
@@ -3406,15 +3869,17 @@
     let rows = x.people.map((p) => {
       const row = x.values[p.id],
         raw = inputs.length ? Object.fromEntries(inputs.map((a) => [a.id, row?.[a.id] ?? null])) : undefined;
+      let total = 0;
       let vals = plans.map((fn) => fn(row)),
         part = vals.map((v, j) => {
           let m = x.ms[j];
           if (v == null) return null;
           const val = m.key === 'orders' || calculated(m) ? Math.max(m.min, Math.min(m.max, v)) : v;
-          return round((m.w * (m.dir == 1 ? val - m.min : m.max - val)) / (m.max - m.min));
+          const before = round(total);
+          total += (m.w * (m.dir == 1 ? val - m.min : m.max - val)) / (m.max - m.min);
+          return round(round(total) - before);
         }),
-        score =
-          part.includes(null) && x.miss === 'Без места' ? null : round(part.reduce((a, b) => a + (b || 0), 0));
+        score = part.includes(null) && x.miss === 'Без места' ? null : round(total);
       return { ...p, vals, part, score, raw };
     });
     return rankRows(x, rows);
@@ -3737,6 +4202,18 @@
     const w = work;
     if (a === 'choose') {
       if (!w.ids.size) throw Error('Выберите хотя бы одного участника.');
+      if (
+        edit.people.some(
+          (p) => !w.ids.has(p.id) && Object.values(edit.values[p.id] || {}).some((v) => v != null),
+        ) &&
+        !confirm('Значения исключённых участников будут убраны из текущего расчёта. Продолжить?')
+      )
+        return;
+      for (const p of edit.people)
+        if (!w.ids.has(p.id)) {
+          delete edit.values[p.id];
+          if (edit.origins) delete edit.origins[p.id];
+        }
       edit.people = w.all.filter((p) => w.ids.has(p.id));
       edit.dynamic = w.dynamic;
       if (w.dynamic) edit.selection = { filters: copy(w.filters), exclude: Array.from(w.exclude) };
@@ -4110,7 +4587,7 @@
           result.empty++;
           if (!imp.clear) continue;
         }
-        if (dataError(m, v) && (!imp.auto || !Number.isFinite(v))) {
+        if (countError(m, v) || (dataError(m, v) && (!imp.auto || !Number.isFinite(v)))) {
           fail(n, p.name + ' · ' + m.name + ' · ' + inputError(m));
           continue;
         }
@@ -4176,6 +4653,13 @@
     const compact = gradeMode && !result.errors.length && imp.map.every((k) => k >= 0);
     return box(
       ...head,
+      sm(
+        'Оригинал файла сохранится при сохранении рейтинга или черновика и будет доступен администратору профиля.',
+      ),
+      gradeMode === 'totals' &&
+        result.empty &&
+        !imp.clear &&
+        info('Пустые ячейки сохранят прошлые значения. Проверьте число учеников и оценок перед применением.'),
       compact
         ? box(
             sm('Столбцы с данными — ' + imp.map.map((k) => '«' + imp.h[k] + '»').join(', ') + '.'),
@@ -4353,8 +4837,11 @@
           const n = fdNumber(raw);
           if (dataError(m, n)) throw Error(p.name + ' · ' + m.name + ' · ' + inputError(m));
         }
+        preserveOrigins(edit, new Set([...work.dirty.values()].map((item) => item.m)));
+        const manualStamp = { label: sourceNames.manual, at: now(), by: me().id };
         for (const { p, m, raw } of work.dirty.values()) {
           (edit.values[p.id] ??= {})[m.id] = fdNumber(raw);
+          rememberSource(edit, p, m, manualStamp);
           m.max = inputMax(m);
           m.key = 'manual';
           delete m.customMax;
@@ -4411,8 +4898,16 @@
             edit.title = edit.title || 'Школы · оценки на ученика';
           } else edit.ms = imp.ms;
         }
+        preserveOrigins(
+          edit,
+          dataFields(edit).filter((m) => res.cols.has(m.id)),
+        );
+        const stamp = addOriginal(edit, imp, res);
         for (const { id, cells } of res.updates) {
-          for (const [mid, v] of cells) (edit.values[id] ??= {})[mid] = v;
+          for (const [mid, v] of cells) {
+            (edit.values[id] ??= {})[mid] = v;
+            if (stamp) ((edit.origins ??= {})[id] ??= {})[mid] = stamp;
+          }
         }
         for (const m of dataFields(edit))
           if (res.cols.has(m.id)) {
@@ -4511,6 +5006,7 @@
       if (!/\.(xlsx|xls|csv)$/i.test(f.name)) throw Error('Поддерживаются файлы XLSX, XLS и CSV.');
       const data = await f.arrayBuffer();
       if (imp !== ref || panel !== 'import') return;
+      imp.blob = f;
       imp.filename = f.name;
       imp.book = XLSX.read(data, {
         type: 'array',
@@ -4551,6 +5047,7 @@
         row(rdFirst() && btn('open', '← Школы', 'bare', rdFirst().id), '<h1>Список рейтингов</h1>'),
         row(
           admin() && btn('directory', 'Участники', '', 0),
+          fileAdmin() && btn('rf-files', 'Файлы рейтингов'),
           create()
             ? row(btn('excelnew', 'Импорт Excel'), btn('new', '＋ Создать рейтинг', 'primary'))
             : tag('Просмотр'),
@@ -5103,6 +5600,7 @@
     return source;
   }
   function editSource(x, m, i, key, value) {
+    if (key !== 'kind' && value !== 'orders') preserveOrigins(x, [m]);
     if (key === 'kind' || value === 'orders') {
       if (!supportedOrders(x.type)) return;
       const kind =
@@ -5574,6 +6072,7 @@
           ),
         ) +
         '</div>',
+      previewCoverage(x),
       results(x, true),
     );
   }
@@ -5628,7 +6127,8 @@
   function checkStep(x, n) {
     if (n === 1) {
       if (!x.title.trim()) throw Error('Введите название рейтинга.');
-      if (!x.start || (x.end && x.end < x.start)) throw Error('Проверьте даты начала и конца периода.');
+      checkDates(x);
+      uniqueTitle(x);
     }
     if (n === 2) {
       if (!x.people.length) throw Error('Добавьте хотя бы одного участника или загрузите список из таблицы.');
@@ -5668,6 +6168,7 @@
       }
     }
     if (n === 5) {
+      checkPublication(x);
       if (x.publishTo && x.publishTo < (x.publishFrom || x.start))
         throw Error('Дата завершения не может быть раньше начала показа.');
       validateSchedule(x, get());
@@ -6065,6 +6566,43 @@
       updatePeriod(x);
     }
     let dates = [...q.matchAll(/(\d\d)\.(\d\d)\.(\d{4})/g)].map((a) => [a[3], a[2], a[1]].join('-'));
+    const monthNames = [
+      'январ',
+      'феврал',
+      'март',
+      'апрел',
+      'ма(?:й|я|е)',
+      'июн',
+      'июл',
+      'август',
+      'сентябр',
+      'октябр',
+      'ноябр',
+      'декабр',
+    ];
+    const months = monthNames.flatMap((m, i) =>
+      new RegExp('(?:^|[^а-я])' + m + '[а-я]*(?=$|[^а-я])', 'i').test(q) ? [i] : [],
+    );
+    if (
+      dates.length === 1 ||
+      dates.length > 2 ||
+      dates.some((d) => !validDay(d)) ||
+      (dates.length === 2 && dates[1] < dates[0])
+    ) {
+      aiNote = 'Укажите две существующие даты по порядку, например 01.12.2026 и 31.12.2026.';
+      return;
+    }
+    if (!dates.length && months.length > 1) {
+      aiNote = 'Для нескольких месяцев укажите даты начала и конца периода.';
+      return;
+    }
+    if (!dates.length && months.length === 1) {
+      const m = months[0],
+        year = Number(q.match(/(?:19|20)\d{2}/)?.[0] || date().slice(0, 4));
+      x.start = new Date(Date.UTC(year, m, 1)).toISOString().slice(0, 10);
+      x.end = new Date(Date.UTC(year, m + 1, 0)).toISOString().slice(0, 10);
+      x.period = 'Свой период';
+    }
     if (dates.length === 2) {
       x.period = 'Свой период';
       [x.start, x.end] = dates;
@@ -6093,7 +6631,40 @@
         (cl ? ' · ' + cl[1] + ' ' + cl[2].toUpperCase() : '') +
         ' · ' +
         x.ms.map((m) => metricLabel(m).toLowerCase()).join(' и ');
-    x.values = {};
+    const kept = {};
+    let lost = 0;
+    const oldFields = dataFields(edit),
+      newFields = dataFields(x);
+    const compatible = edit.type === x.type && periodKey(edit) === periodKey(x);
+    const pool = new Set(x.people.map((p) => p.id));
+    for (const p of edit.people)
+      for (const m of oldFields) {
+        const value = edit.values[p.id]?.[m.id];
+        if (value == null || m.key === 'orders') continue;
+        const col =
+          compatible &&
+          pool.has(p.id) &&
+          newFields.find(
+            (a) =>
+              norm(inputTitle(a)) === norm(inputTitle(m)) &&
+              a.key !== 'orders' &&
+              countRule(m) === countRule(a) &&
+              !dataError(a, value),
+          );
+        if (!col) {
+          lost++;
+          continue;
+        }
+        (kept[p.id] ??= {})[col.id] = value;
+        col.source = m.source;
+        delete col.pendingImport;
+        if (m.sampleKey) col.sampleKey = m.sampleKey;
+        const oldOrigin = edit.origins?.[p.id]?.[m.id];
+        if (oldOrigin) ((x.origins ??= {})[p.id] ??= {})[col.id] = oldOrigin;
+      }
+    x.values = kept;
+    x.lostCount = lost;
+    if (lost) aiNote += ' Не перенесутся значения: ' + lost + '.';
     delete x.dataPeriod;
     x.source = origin(x);
     proposal = x;
@@ -6203,6 +6774,11 @@
       t = '',
       wide = false,
       close = btn('close', '×', 'bare');
+    if (fileAdmin() && ['rf-files', 'rf-view'].includes(panel)) {
+      wide = true;
+      t = 'Файлы рейтингов';
+      v = panel === 'rf-files' ? fileLibrary() : filePreview;
+    }
     if (panel === 'weights') {
       if (canSetWeights()) return weightsDialog(weightRows);
       t = 'Веса рейтингов';
@@ -6214,6 +6790,16 @@
         ),
         sm('Веса общего рейтинга задаёт администратор министерства.'),
       );
+    }
+    if (panel === 'rd-favorites') {
+      t = 'Избранные рейтинги';
+      v =
+        '<div class="rd-names">' +
+        rdRatings()
+          .filter((r) => fav().includes(r.id))
+          .map((r) => btn('rd-select', e(r.title), '', r.id))
+          .join('') +
+        '</div>';
     }
     if (panel === 'rd-filters') {
       t = 'Фильтры';
@@ -6241,7 +6827,21 @@
       t = panel === 'rd-edit' ? 'Редактировать рейтинг' : 'Удалить рейтинг';
       const choices = manageable(panel);
       v = choices.length
-        ? '<div class="rd-names">' + choices.map((r) => btn('rd-target', e(r.title), '', r.id)).join('') + '</div>'
+        ? '<div class="rd-names">' +
+          choices
+            .map((r) =>
+              btn(
+                'rd-target',
+                e(r.title) +
+                  (choices.some((y) => y.id !== r.id && norm(y.title) === norm(r.title))
+                    ? sm(types[r.type] + ' · ' + period(r) + ' · ' + r.id.slice(-6))
+                    : ''),
+                '',
+                r.id,
+              ),
+            )
+            .join('') +
+          '</div>'
         : sm('Нет доступных рейтингов.');
     }
     if (panel === 'delete' || panel === 'rd-confirm') {
@@ -6249,9 +6849,11 @@
       if (!x) return '';
       t = 'Удалить рейтинг?';
       v = box(
-        sm(x.title),
-        info('Результаты и история будут удалены из этого браузера.'),
-        row(btn('close', 'Отмена'), btn('destroy', 'Удалить навсегда', 'bad')),
+        sm(x.title + ' · ' + types[x.type] + ' · ' + period(x) + ' · ' + x.id.slice(-6)),
+        info(
+          'Рейтинг будет убран из списка и текущего расчёта. Прошлые фиксации общего рейтинга и сохранённые файлы останутся.',
+        ),
+        row(btn('close', 'Отмена'), btn('destroy', 'Удалить рейтинг', 'bad')),
       );
     }
     if (panel === 'refresh') {
@@ -6276,7 +6878,7 @@
               x.ms.map((m) =>
                 tr([
                   e(metricLabel(m)) +
-                    sm([...new Set(fieldsOf(m).map((f) => f.source))].join(', ')) +
+                    sm([...new Set(fieldsOf(m).map((f) => sourceSummary(x, f)))].join(', ')) +
                     (calculated(m) ? sm(methodNote(m)) : ''),
                   num(m.min) + '…' + num(m.max) + (m.dir == 1 ? ' ↑' : ' ↓'),
                   num(m.w) + '%',
@@ -6382,7 +6984,7 @@
       boot();
       return '<div id="rr" class="rr">' + e(loadError || 'Загружаем рейтинги и участников…') + '</div>';
     }
-    if (!edit && !id && !rdInList) id = rdFirst()?.id || null;
+    if (!edit && !id && !rdInList) id = rdFirst()?.id || (!student() && db.retired?.length ? overallId : null);
     let x = get();
     if (id && !x) {
       id = null;
@@ -6409,6 +7011,11 @@
     );
   }
   function paint() {
+    if (changed && !panel && !edit && !busy) {
+      db = null;
+      changed = false;
+      dateView = null;
+    }
     let root = document.getElementById('rr');
     if (root) {
       const oldBoard = root.querySelector('.rd-board');
@@ -6460,6 +7067,7 @@
         'asof',
         'asof-live',
         'asof-pick',
+        'rd-favorites',
         'rd-filters',
         'rd-tab',
         'rd-apply',
@@ -6568,6 +7176,14 @@
         paint();
         return;
       }
+      case 'rf-files':
+        if (!fileAdmin()) return;
+        filePreview = '';
+        panel = a;
+        break;
+      case 'rf-download':
+      case 'rf-preview':
+        return fileAction(a, v);
       case 'manage':
         return toggleManagement();
       case 'rd-target': {
@@ -6692,19 +7308,29 @@
         });
         id = panel = null;
         break;
-      case 'destroy':
-        if (!can('delete')) return;
+      case 'destroy': {
+        if (!can('delete') || !own(x)) return;
+        const kept = { ...x },
+          writes = [];
+        inheritDates(x, kept, writes);
+        const retired = [...(db.retired || [])];
+        if (kept.frames.length && x.org === 'ministry' && x.type === 0) {
+          const { values, history, origins, ...archive } = kept;
+          retired.push({ ...archive, status: 3 });
+        }
         await store(
           {
             ...db,
+            retired,
             items: db.items.filter((t) => t.id !== x.id),
             fav: Object.fromEntries(Object.entries(db.fav).map(([k, arr]) => [k, arr.filter((i) => i !== x.id)])),
           },
-          [],
-          x.id,
+          writes,
+          retired.some((r) => r.id === x.id) ? '' : x.id,
         );
         reset();
         break;
+      }
       case 'pause':
       case 'resume':
       case 'finish':
@@ -6764,6 +7390,12 @@
         break;
       case 'applyai':
         if (!proposal) return;
+        if (
+          proposal.lostCount &&
+          !confirm('Будет удалено значений из формы: ' + proposal.lostCount + '. Применить настройки?')
+        )
+          return;
+        delete proposal.lostCount;
         edit = proposal;
         startWizard();
         panel = null;
@@ -6976,6 +7608,7 @@
     if (!k || !el.closest('#rr') || busy) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     try {
+      if (panel === 'rf-files' && k.startsWith('rf-')) return filterFiles();
       if (panel === 'rd-filters' && k.startsWith('rd-')) {
         rdPending[k.slice(3)] = v;
         $('#rerror')?.replaceChildren();
@@ -7110,6 +7743,8 @@
           subject: d.subject,
           dynamic: false,
           selection: null,
+          origins: {},
+          pendingFiles: [],
           values: {},
           ms: d.ms,
           source: '',

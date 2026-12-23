@@ -3000,3 +3000,65 @@ body:has(.rd-board) .p-workspace {
 .rr #rd-actions [data-r='rd-delete'] {
   color: #b43d2e;
 }
+
+.rr #rd-actions [data-r='rf-files'] {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 7px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.rr .rf {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.rr .rf-tools,
+.rr .rf-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.rr .rf-tools input {
+  flex: 1 1 220px;
+}
+.rr .rf-row {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+}
+.rr .rf [hidden] {
+  display: none;
+}
+.rr .rf-main {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 260px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rr .rf .rf-tag {
+  background: #fff3cc;
+  color: #695009;
+  justify-self: start;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.rr .rf-row button {
+  font-size: 13px;
+  min-height: 36px;
+  padding: 7px 10px;
+}
+.rr .rf-row [data-r='rf-download'] {
+  background: #ffca3c;
+  border-color: #ffc32b;
+}
+.rr .rd-tools [data-r='rd-favorites'] {
+  font-size: 12px;
+  padding: 7px 9px;
+}
