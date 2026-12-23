@@ -2775,3 +2775,73 @@ body:has(.rd-board) .p-workspace {
     display: none;
   }
 }
+
+.rr .rd-tools .rd-period {
+  display: inline-flex;
+  position: relative;
+  min-width: 0;
+  align-items: center;
+}
+.rr .rd-tools .rd-period svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  color: #536961;
+}
+.rr .rd-tools .rd-period select {
+  padding-left: 36px;
+  width: 222px;
+  max-width: 100%;
+  cursor: pointer;
+}
+.rr .rd-tools .rd-select select {
+  max-width: 100%;
+  width: 100%;
+}
+@container (min-width:671px) {
+  .rr .rd-tools > .flex:first-child {
+    flex: 1 1 555px;
+    flex-wrap: nowrap;
+  }
+  .rr .rd-tools .rd-select {
+    flex: 1 1 215px;
+    max-width: 300px;
+  }
+  .rr .rd-tools .rd-period,
+  .rr .rd-tools h2 {
+    flex: none;
+  }
+}
+@container (max-width:1000px) {
+  .rr .rd-tools > .flex {
+    width: 100%;
+  }
+  .rr .rd-tools .rd-select {
+    max-width: none;
+  }
+  .rr .rd-tools .rd-search {
+    flex: 1 1 150px;
+  }
+  .rr .rd-tools .rd-search input {
+    width: 100%;
+  }
+}
+@container (max-width:670px) {
+  .rr .rd-tools h2 {
+    width: 100%;
+  }
+  .rr .rd-tools .rd-period {
+    flex: 1 1 222px;
+  }
+  .rr .rd-tools .rd-period select {
+    width: 100%;
+  }
+}
+@container (max-width:420px) {
+  .rr .rd-tools .rd-search {
+    flex-basis: 100%;
+  }
+  .rr .rd-tools button {
+    flex: 1;
+  }
+}

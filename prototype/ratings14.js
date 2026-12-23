@@ -1203,6 +1203,50 @@
     }
     return true;
   }
+  function schoolMonths(frames) {
+    // List every elapsed month of this school year, plus any earlier saved months.
+    const options = new Map(monthlyFrames(frames).map((f) => [monthKey(f.day), f.day]));
+    const today = monthKey(date());
+    for (let month = A.yearNow() + '-09'; month <= today; ) {
+      if (!options.has(month)) options.set(month, null);
+      const [y, m] = month.split('-').map(Number);
+      month = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+    }
+    if (asofDay && !options.has(monthKey(asofDay))) options.set(monthKey(asofDay), null);
+    return [...options].sort(([a], [b]) => b.localeCompare(a));
+  }
+  function schoolPeriodSelect(x) {
+    if (!x.status) return '';
+    const selected = monthKey(x._frame?.day || '');
+    const current = [3, 5].includes(lifecycle(x))
+      ? 'Итоговый рейтинг'
+      : lifecycle(x) === 2
+        ? 'До паузы'
+        : 'Сегодня, ' + pretty(date());
+    const options = schoolMonths(dateView?.frames || [])
+      .map(
+        ([month, day]) =>
+          '<option value="' +
+          e(month) +
+          '"' +
+          (selected === month ? ' selected' : '') +
+          ' title="' +
+          (day ? 'На ' + pretty(day) : 'Нет сохранённых данных') +
+          '">' +
+          e(monthText(month)) +
+          '</option>',
+      )
+      .join('');
+    return (
+      '<label class="rd-period">' +
+      calendarIcon +
+      '<select aria-label="Период рейтинга" data-f="rd-month"><option value="">' +
+      e(current) +
+      '</option><optgroup label="Месяцы">' +
+      options +
+      '</optgroup></select></label>'
+    );
+  }
   function dateControl(x) {
     if (!x.status) return '';
     const day = x._frame?.day,
@@ -1269,7 +1313,12 @@
   }
   function chooseDate(day) {
     const x = get();
-    if (!x || (day && !accessibleFrames(x).some((f) => f.day === day))) throw Error('Эта дата недоступна.');
+    if (!x) return;
+    if (day && day.length === 7 && x.type === 0) {
+      const match = schoolMonths(accessibleFrames(x)).find(([month]) => month === day);
+      if (!match) throw Error('Этот месяц недоступен.');
+      day = match[1] || day;
+    } else if (day && !accessibleFrames(x).some((f) => f.day === day)) throw Error('Эта дата недоступна.');
     asofDay = day;
     rdFilters = {};
     dateView = null;
@@ -1283,7 +1332,7 @@
     if (!frame) return '';
     const label =
       frame.kind === 'missing'
-        ? 'Нет сохранённых данных за выбранный месяц'
+        ? monthText(frame.day) + ' · Нет сохранённых данных'
         : (frame.kind === 'demo'
             ? 'Демоданные'
             : frame.kind === 'no-orders'
@@ -2026,20 +2075,16 @@
         active !== 1 && status(x),
         '<div class="rd-selected" title="' + e(x.title) + '">' + e(x.title) + sm(period(x)) + '</div>',
       ),
-      row(
-        writable &&
-          ![3, 5].includes(active) &&
-          btn('edit', rdIcon('edit') + (x.status ? 'Редактировать' : 'Продолжить'), x.status ? 'bare' : 'primary'),
-        dateControl(x),
-      ),
+      writable && !x.status && btn('edit', 'Продолжить', 'primary'),
     );
+    const controls = row('<h2>Таблица рейтинга</h2>', selectRating, schoolPeriodSelect(x));
     const note =
       (x._base ? 'Изменения с ' + pretty(x._base._frame.day) : 'Нет предыдущей фиксации') +
       (filtered ? ' · Места в полном рейтинге сохранены' : '') +
       (!complete ? ' · Только доступные школы' : '');
     const toolbar =
       '<div class="rd-tools">' +
-      row('<h2>Таблица рейтинга</h2>', selectRating) +
+      controls +
       row(
         '<div class="rd-search">' +
           rdIcon('search') +
@@ -2062,7 +2107,7 @@
         sub +
         dateBanner(x) +
         '<section class="rd-table"><div class="rd-tools">' +
-        row('<h2>Таблица рейтинга</h2>', selectRating) +
+        controls +
         '</div>' +
         '<div class="rd-blank">Выберите другой месяц или вернитесь к текущему рейтингу.</div></section></div>'
       );
@@ -2095,7 +2140,7 @@
       sub +
       (dateBanner(x) || '') +
       (x.reviewRoster && writable
-        ? info('Состав реестра изменился. Откройте редактирование и проверьте список школ.')
+        ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
         : '') +
       (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
       (x.desc ? sm(x.desc) : '') +
@@ -5683,11 +5728,7 @@
     const cols = [
       ['place', 'Место', ([p]) => p.place],
       ['name', history ? 'Участник' : types[x.type], ([, name]) => name],
-      ...x.ms.map((m, i) => [
-        'metric-' + (m.id ?? i),
-        history ? metricLabel(m) : metricLabel(m) + ' · ' + num(m.w) + '%',
-        ([p]) => p.vals?.[i],
-      ]),
+      ...x.ms.map((m, i) => ['metric-' + (m.id ?? i), metricLabel(m), ([p]) => p.vals?.[i]]),
       ['score', 'Балл', ([p]) => p.score],
     ];
     if (!history) cols.push(['change', 'Изменение', ([p]) => placeChange(x, p)]);
@@ -6881,6 +6922,10 @@
       if (panel === 'rd-filters' && k.startsWith('rd-')) {
         rdPending[k.slice(3)] = v;
         $('#rerror')?.replaceChildren();
+        return;
+      }
+      if (!panel && !edit && k === 'rd-month') {
+        chooseDate(v);
         return;
       }
       if (!panel && !edit && k === 'rd-rating') {
