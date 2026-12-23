@@ -511,3 +511,160 @@ body:has(#rr) label:has(#p-scope) {
 .rr #rerror:empty {
   display: none;
 }
+
+.rr .rr-fix-card {
+  min-width: 0;
+}
+.rr .rr-fix-card .stack {
+  gap: 12px;
+}
+.rr .rr-fix-note {
+  display: grid;
+  gap: 4px;
+}
+.rr .rr-fix-note b {
+  font-weight: 600;
+}
+.rr .rr-fix-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rr .rr-fix-add input {
+  flex: 1 1 146px;
+  min-width: 0;
+}
+.rr .rr-fix-add [role='alert'] {
+  width: 100%;
+}
+.rr .rr-fix-add [role='alert']:empty {
+  display: none;
+}
+.rr .rr-fix-add input[aria-invalid='true'] {
+  border-color: #c33e37;
+}
+.rr .rr-fix-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 146px;
+  overflow: auto;
+}
+.rr .rr-fix-dates span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #fff2ce;
+  color: #493716;
+  padding-left: 10px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.rr .rr-fix-dates button.bare {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 6px;
+  font-size: 17px;
+  border-radius: 8px;
+}
+.rr .rr-fix-dates button.bare:hover {
+  background: #ffe5a0;
+}
+
+.rr .rr-date-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.rr .rr-date-trigger {
+  font-variant-numeric: tabular-nums;
+  gap: 8px;
+}
+.rr .rr-date-trigger.chosen {
+  border-color: #e7bc52;
+}
+.rr .rr-date-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 2998;
+}
+.rr .rr-date-menu {
+  position: absolute;
+  z-index: 2999;
+  top: calc(100% + 6px);
+  left: 0;
+  display: grid;
+  grid-template-rows: auto;
+  gap: 9px;
+  padding: 14px;
+  width: min(330px, 90vw);
+  border: 1px solid #e6e8ec;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 40px #1f2c4024;
+  max-height: 65vh;
+  overflow: auto;
+}
+.rr .rr-date-menu .rr-date-x {
+  min-height: 28px;
+  padding: 1px 9px;
+  font-size: 19px;
+}
+.rr .rr-date-menu .rr-date-item {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 39px;
+  border-color: transparent;
+  padding: 7px 10px;
+  gap: 11px;
+  border-radius: 9px;
+}
+.rr .rr-date-menu .rr-date-item span {
+  margin-left: auto;
+  color: #614500;
+}
+.rr .rr-date-menu .rr-date-item b {
+  font-weight: 550;
+}
+.rr .rr-date-list {
+  max-height: min(34vh, 300px);
+  overflow: auto;
+  border-block: 1px solid #eee;
+  padding-block: 6px;
+  min-height: 43px;
+}
+.rr .rr-date-hint {
+  padding: 3px 4px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.rr .rr-frozen {
+  padding: 12px 16px;
+  border: 1px solid #f2dfb6;
+  border-radius: 12px;
+  background: #fff9e9;
+}
+.rr .rr-frozen span {
+  color: #655c46;
+  font-size: 14px;
+}
+.rr .rr-period-difference {
+  font-size: 13px;
+  color: #686b74;
+  display: inline-flex;
+  align-items: center;
+}
+.rr .rr-date-menu select {
+  width: 100%;
+}
+@media (max-width: 850px) {
+  .rr .rr-date-menu {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    max-height: 88dvh;
+  }
+  .rr .rr-date-scrim {
+    background: #1d26383d;
+  }
+}

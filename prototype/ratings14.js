@@ -9,7 +9,7 @@
     copy = structuredClone,
     uid = () => crypto.randomUUID(),
     date = () => A.today(),
-    now = () => new Date().toLocaleString('ru-RU'),
+    now = () => new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }),
     types = ['Школы', 'Классы', 'Ученики', 'Учителя', 'Директора', 'Свой список'],
     metrics = [
       'Качество знаний',
@@ -139,6 +139,7 @@
       period: 'Учебный год',
       publishFrom: '',
       publishTo: '',
+      schedule: { mode: 'daily', dates: [] },
       subject,
       status: 0,
       vis: 'Все участники',
@@ -197,7 +198,585 @@
     storage,
     booting = false,
     changed = false;
+  // Calendar days are Moscow civil dates. UTC arithmetic here only advances ISO calendar labels.
+  const dayAfter = (d) => A.plus(d, 1);
+  function nextFix(x, from = date()) {
+    const first = x.publishFrom || x.start || from;
+    const start = from < first ? first : from;
+    const rule = x.schedule || { mode: 'daily' };
+    let day = start;
+    if (rule.mode === 'weekly') {
+      const offset = (7 - new Date(start + 'T00:00:00Z').getUTCDay()) % 7;
+      day = A.plus(start, offset);
+    } else if (rule.mode === 'monthly') {
+      const [y, m] = start.split('-').map(Number);
+      day = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    } else if (rule.mode === 'custom') {
+      day = rule.dates.find((d) => d >= start) || '';
+    }
+    return x.publishTo && day > x.publishTo ? '' : day;
+  }
+  function dueDates(x, today) {
+    if (![1, 4].includes(x.status) || !x.captureFrom || x.captureFrom >= today) return [];
+    let start = x.captureFrom;
+    const last = x.frames?.at(-1)?.day;
+    if (last && last >= start) start = dayAfter(last);
+    if (x.schedule?.mode === 'custom') {
+      const first = x.publishFrom || x.start || start;
+      return x.schedule.dates.filter(
+        (d) => d >= start && d >= first && d < today && (!x.publishTo || d <= x.publishTo),
+      );
+    }
+    const dates = [];
+    for (let d = nextFix(x, start); d && d < today; d = nextFix(x, dayAfter(d))) dates.push(d);
+    return dates;
+  }
+  const framePrefix = (id) => 'asof/' + id + '/';
+  // Keep the roster and methodology once per revision. Store the frozen numerical
+  // rows separately, so opening the list doesn't read every date for every school.
+  function framePeriod(x) {
+    const { title, desc, type, start, end, period, miss, tie, subject, source, vis, ms } = x;
+    return {
+      title,
+      desc,
+      type,
+      start,
+      end,
+      period,
+      miss,
+      tie,
+      subject,
+      source,
+      vis,
+      ms: copy(ms),
+      people: x.people.map(({ id, name, sub, org, school, person, classId, className }) => ({
+        id,
+        name,
+        sub,
+        org,
+        school,
+        person,
+        classId,
+        className,
+      })),
+    };
+  }
+  function saveFrame(bucket, base, day, writes, kind = 'close') {
+    if (bucket.frames.at(-1)?.day >= day) return;
+    if (bucket.epoch == null) {
+      const epoch = framePeriod(base);
+      const old = bucket.epochs.at(-1);
+      if (!old || JSON.stringify(old) !== JSON.stringify(epoch)) bucket.epochs.push(epoch);
+      bucket.epoch = bucket.epochs.length - 1;
+    }
+    const people = bucket.epochs[bucket.epoch].people;
+    const ix = new Map(people.map((p, i) => [p.id, i]));
+    const width = 3 + base.ms.length * 2;
+    const buffer = new Float64Array(people.length * width);
+    calc(base).forEach((p, i) => {
+      const offset = i * width;
+      buffer[offset] = ix.get(p.id);
+      buffer[offset + 1] = p.place ?? NaN;
+      buffer[offset + 2] = p.score ?? NaN;
+      p.vals.forEach((v, j) => {
+        buffer[offset + 3 + j * 2] = v ?? NaN;
+        buffer[offset + 4 + j * 2] = p.part[j] ?? NaN;
+      });
+    });
+    const key = framePrefix(bucket.id) + day;
+    writes.push({ key, buffer });
+    bucket.frames.push({ day, epoch: bucket.epoch, key, kind });
+  }
+  function inheritDates(old, next, writes, today = date()) {
+    next.frames = old?.frames?.slice() || [];
+    next.epochs = old?.epochs?.slice() || [];
+    next.epoch = old?.epoch;
+    next.captureFrom = today;
+    if (!old) return;
+    let days = dueDates(old, today);
+    if (!days.length) return;
+    const auto = old.ms.some((m) => m.key !== 'manual');
+    const hasJournal = old.type < 4 && old.ms.some((m) => journalKeys.includes(m.key));
+    const example = old.source === 'Пример · демонстрационные данные';
+    const journal = hasJournal && !example ? historicalJournal(old, days) : null;
+    const frozen = { ...old, values: copy(old.values) };
+    let prevStop = null;
+    for (const day of days) {
+      const stop = auto ? (old.end && day > old.end ? old.end : day) : 'manual';
+      if (stop === prevStop) {
+        next.frames.push({ ...next.frames.at(-1), day });
+        continue;
+      }
+      if (auto) {
+        fill(frozen, day, journal?.(day));
+        frozen.source = old.source;
+      }
+      saveFrame(next, frozen, day, writes, example ? 'demo' : 'close');
+      prevStop = stop;
+    }
+  }
+  // Existing user rankings have no proven day-end state before the upgrade.
+  // Provide examples only for the unmodified synthetic sample data.
+  function initDates(data, store) {
+    let dirty = false;
+    const today = date();
+    for (const x of data.items) {
+      if (x.captureFrom) continue;
+      dirty = true;
+      x.schedule ??= { mode: 'daily', dates: [] };
+      x.captureFrom = today;
+      x.frames = [];
+      x.epochs = [];
+      if (!/^demo[0-5]$/.test(x.id) || x.status !== 1 || x.source !== 'Пример · демонстрационные данные') continue;
+      const writes = [],
+        y = { ...x, values: copy(x.values) };
+      for (let n = 3; n >= 1; n--) {
+        const d = A.plus(today, -n);
+        if (d < x.start) continue;
+        fill(y, d);
+        y.source = x.source;
+        saveFrame(x, y, d, writes, 'demo');
+      }
+      for (const { buffer, key } of writes) store.add(buffer, key);
+    }
+    return dirty;
+  }
+  function readFrame(live, frame) {
+    return new Promise((ok, no) => {
+      const request = storage.transaction('records', 'readonly').objectStore('records').get(frame.key);
+      request.onerror = () => no(Error('Не удалось прочитать сохранённый рейтинг.'));
+      request.onsuccess = () => {
+        try {
+          const buf = request.result,
+            meta = live.epochs[frame.epoch],
+            n = meta.ms.length,
+            w = 3 + 2 * n;
+          if (!buf || buf.length !== meta.people.length * w) throw Error('Состояние на эту дату недоступно.');
+          const value = (v) => (Number.isNaN(v) ? null : v);
+          const rows = meta.people.map((_, i) => {
+            const k = i * w,
+              person = meta.people[buf[k]],
+              vals = [],
+              part = [];
+            for (let j = 0; j < n; j++) {
+              vals.push(value(buf[k + 3 + 2 * j]));
+              part.push(value(buf[k + 4 + 2 * j]));
+            }
+            return { ...person, place: value(buf[k + 1]), score: value(buf[k + 2]), vals, part };
+          });
+          ok({ ...dateMeta(live, meta), _rows: rows, _frame: frame, at: 'На ' + pretty(frame.day) });
+        } catch (error) {
+          no(error);
+        }
+      };
+    });
+  }
+  function dateMeta(live, meta) {
+    // Historical access can only be as wide as both the saved rules and today's permissions.
+    return {
+      ...meta,
+      id: live.id,
+      owner: live.owner,
+      org: live.org,
+      status: live.status,
+      publishFrom: live.publishFrom || live.start,
+      publishTo: live.publishTo,
+      vis: live.vis === 'Только свой результат' ? live.vis : meta.vis,
+    };
+  }
+  function accessibleFrames(live) {
+    if (!visible(live)) return [];
+    const scope = (live.epochs || []).map((meta) => visible(dateMeta(live, meta)));
+    return (live.frames || []).filter((f) => scope[f.epoch]);
+  }
+  let asofDay = '',
+    dateView = null,
+    monthFilter = '';
+  function clearDay() {
+    asofDay = monthFilter = '';
+    dateView = null;
+  }
+  function viewAt(live) {
+    if (!live || edit) return live;
+    if (dateView?.live === live && dateView.day === asofDay && dateView.actor === me().id) return dateView.result;
+    let frames = accessibleFrames(live);
+    let pos = asofDay ? frames.findIndex((f) => f.day === asofDay) : frames.length;
+    if (pos < 0) {
+      asofDay = '';
+      pos = frames.length;
+      panel = pid = null;
+    }
+    const frame = frames[pos];
+    const final =
+      !frame &&
+      [3, 5].includes(lifecycle(live)) &&
+      frames.length > 0 &&
+      (frames.at(-1).kind === 'finish' || frames.at(-1).day === live.publishTo);
+    const prior = frames[pos - (final ? 2 : 1)];
+    const state = (dateView = { live, day: asofDay, actor: me().id, frames, result: null });
+    if (!frame && !prior) return (state.result = live);
+    const primary = frame ? readFrame(live, frame) : Promise.resolve({ ...live });
+    Promise.all([primary, prior ? readFrame(live, prior) : null])
+      .then(([x, prev]) => {
+        if (dateView !== state || state.actor !== me()?.id) return;
+        if (prev && x.type === prev.type) {
+          // Never expose a previously hidden row through a delta or an explanation.
+          x._base = { ...prev, byId: new Map(shown(prev).map((p) => [p.id, p])) };
+        }
+        state.result = x;
+        paint();
+      })
+      .catch((err) => {
+        if (dateView !== state) return;
+        state.problem = err.message;
+        paint();
+      });
+    return null;
+  }
+
+  // Lessons from P.lessons are ordered by date. A cursor per school consumes
+  // each lesson once and never edits the shared calendar or the live rating.
+  function historicalJournal(x, days) {
+    const year = calendarYear(x);
+    const today = date();
+    const owner = D.people[x.owner] || me();
+    const scope = reg.scope(owner);
+    if (!days.length || x.type > 3) return () => new Map();
+    if (
+      !x.start ||
+      !Number.isInteger(year) ||
+      year < 2020 ||
+      year > 2040 ||
+      (x.end && (x.end < x.start || x.end > year + 1 + '-08-31'))
+    ) {
+      throw Error('Для журнала выберите даты одного учебного года.');
+    }
+    const last = days[days.length - 1];
+    if (last >= today) throw Error('Для фиксации нужен завершённый день.');
+    const totals = new Map(),
+      streams = [];
+    for (const org of native) {
+      if (!scope.includes(org)) continue;
+      const selected = x.people.filter((p) => p.org === org && !p.synthetic);
+      if (!selected.length) continue;
+      for (const p of selected) {
+        totals.set(p.id, { marks: 0, good: 0, passed: 0, known: 0, present: 0 });
+      }
+      if (last >= x.start) {
+        streams.push({ org, lessons: P.lessons(org, year), data: A.read(org, year), cursor: 0 });
+      }
+    }
+    function addGrade(t, grade) {
+      if (!Number.isFinite(grade)) return;
+      t.marks++;
+      if (grade >= 4) t.good++;
+      if (grade >= 3) t.passed++;
+    }
+    const rate = (n, d) => (d ? Math.round((n / d) * 100) : null);
+    let previous = '',
+      result;
+    return function journalAt(day) {
+      if (day > last || day >= today) throw Error('Дата вне диапазона фиксации.');
+      const end = x.end && day > x.end ? x.end : day;
+      if (end < previous) throw Error('Обрабатывайте даты фиксации по возрастанию.');
+      if (end === previous) return result;
+      let modified = !result;
+      for (const stream of streams) {
+        const { org, lessons, data } = stream;
+        while (stream.cursor < lessons.length && lessons[stream.cursor].date <= end) {
+          const lesson = lessons[stream.cursor++];
+          if (lesson.date < x.start || (x.subject && lesson.subjectId !== x.subject)) continue;
+          const key = x.type === 0 ? org : x.type === 1 ? lesson.classId : lesson.teacherId;
+          if (x.type !== 2 && !totals.has(key)) continue;
+          const report = A.report(lesson, data);
+          if (!report.conducted) continue;
+          for (const row of report.rows) {
+            const t = totals.get(x.type === 2 ? row.id : key);
+            if (!t) continue;
+            modified = true;
+            // Keep the denominators identical to AilamSchoolRecords.metrics.
+            if (row.attendance !== 'unknown' && row.attendance !== 'exempt') {
+              t.known++;
+              if (row.attendance === 'present' || row.attendance === 'late') t.present++;
+            }
+            if (row.results) {
+              for (const value of Object.values(row.results)) addGrade(t, value.grade);
+            } else {
+              addGrade(t, row.grade);
+              if (row.controlDone) addGrade(t, row.controlGrade);
+            }
+          }
+        }
+      }
+      previous = end;
+      if (modified) {
+        result = new Map();
+        for (const [id, t] of totals) {
+          result.set(id, {
+            quality: rate(t.good, t.marks),
+            pass: rate(t.passed, t.marks),
+            attendance: rate(t.present, t.known),
+          });
+        }
+      }
+      return result;
+    };
+  }
+
+  const fixModes = [
+    ['daily', 'В конце каждого дня'],
+    ['weekly', 'В конце недели (воскресенье)'],
+    ['monthly', 'В последний день месяца'],
+    ['custom', 'Произвольные даты'],
+  ];
+  function fixStart(x) {
+    const first = x.publishFrom || x.start || '';
+    return first > date() ? first : date();
+  }
+  function fixIssue(x, day) {
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+      !Number.isFinite(Date.parse(day)) ||
+      new Date(day).toISOString().slice(0, 10) !== day
+    )
+      return 'Укажите дату фиксации.';
+    if (day < fixStart(x)) return 'Выберите дату не раньше ' + pretty(fixStart(x)) + '.';
+    if (x.publishTo && day > x.publishTo) return 'Выберите дату не позже ' + pretty(x.publishTo) + '.';
+    return '';
+  }
+  function validateSchedule(x, old) {
+    const mode = x.schedule?.mode || 'daily';
+    if (!fixModes.some(([key]) => key === mode)) throw Error('Выберите расписание фиксации.');
+    const dates = mode === 'custom' ? [...(x.schedule?.dates || [])].sort() : [];
+    if (mode === 'custom' && !dates.length) throw Error('Добавьте хотя бы одну дату фиксации.');
+    if (new Set(dates).size !== dates.length) throw Error('Удалите повторяющиеся даты фиксации.');
+    const kept = new Set(old?.status && old.schedule?.mode === 'custom' ? old.schedule.dates : []);
+    for (const day of dates) {
+      if (day < date() && kept.has(day)) continue;
+      const issue = fixIssue(x, day);
+      if (issue) throw Error('Фиксация на ' + pretty(day) + '. ' + issue);
+    }
+    x.schedule = { mode, dates };
+  }
+  function scheduleUI(x) {
+    const schedule = x.schedule || { mode: 'daily', dates: [] };
+    const custom = schedule.mode === 'custom';
+    const dates = schedule.dates || [];
+    const next = custom && !dates.length ? '' : nextFix({ ...x, schedule });
+    const add =
+      custom &&
+      '<div class="rr-fix-add">' +
+        input(
+          'fix-date',
+          '',
+          'type="date" aria-label="Дата фиксации" min="' +
+            e(fixStart(x)) +
+            '"' +
+            (x.publishTo ? ' max="' + e(x.publishTo) + '"' : ''),
+        ) +
+        btn('fix-add', '＋ Добавить') +
+        '<small class="bad" role="alert"></small></div>';
+    const list =
+      custom &&
+      dates.length > 0 &&
+      '<div class="rr-fix-dates">' +
+        dates
+          .map((day) => {
+            const shown = e(pretty(day));
+            return (
+              '<span>' +
+              shown +
+              '<button type="button" class="bare" data-r="fix-remove" data-v="' +
+              e(day) +
+              '" aria-label="Убрать дату ' +
+              shown +
+              '" title="Убрать дату">×</button></span>'
+            );
+          })
+          .join('') +
+        '</div>';
+    return (
+      '<div class="rr-fix-card">' +
+      card(
+        title(5, 'Фиксация результатов'),
+        field('Когда сохранять рейтинг', sel('fix-mode', fixModes, schedule.mode)),
+        add,
+        list,
+        '<div class="rr-fix-note" aria-live="polite">' +
+          (next
+            ? '<b>Ближайшая фиксация — ' + e(pretty(next)) + '</b>'
+            : sm(
+                custom && !dates.length
+                  ? 'Добавьте одну или несколько дат.'
+                  : 'В периоде показа нет предстоящих дат фиксации.',
+              )) +
+          sm(
+            'Рейтинг фиксируется в конце дня по Москве. Пропущенные даты появятся, когда автор снова откроет модуль в этом браузере.',
+          ) +
+          '</div>',
+      ) +
+      '</div>'
+    );
+  }
+  function refreshScheduleUI() {
+    const block = $('.rr-fix-card');
+    if (block && edit) block.outerHTML = scheduleUI(edit);
+  }
+  function scheduleInput(k, v, el) {
+    if (k === 'fix-mode') {
+      edit.schedule = { mode: v, dates: edit.schedule?.dates || [] };
+      refreshScheduleUI();
+      $('[data-f=fix-mode]')?.focus({ preventScroll: true });
+    } else if (k === 'fix-date') {
+      el.removeAttribute('aria-invalid');
+      $('.rr-fix-add [role=alert]').textContent = '';
+    }
+  }
+  function scheduleAct(a, v) {
+    if (edit.schedule?.mode !== 'custom') return;
+    const dates = edit.schedule.dates;
+    let addedDay;
+    if (a === 'fix-add') {
+      const el = $('[data-f=fix-date]');
+      const day = el.value;
+      const issue = fixIssue(edit, day) || (dates.includes(day) ? 'Эта дата уже добавлена.' : '');
+      if (issue) {
+        $('.rr-fix-add [role=alert]').textContent = issue;
+        el.setAttribute('aria-invalid', 'true');
+        el.focus();
+        return;
+      }
+      addedDay = day;
+      dates.push(day);
+      dates.sort();
+    } else if (a === 'fix-remove') {
+      edit.schedule.dates = dates.filter((day) => day !== v);
+    } else return;
+    refreshScheduleUI();
+    const el = $('[data-f=fix-date]');
+    el?.focus({ preventScroll: true });
+    if (a === 'fix-add') $('.rr-fix-dates [data-v="' + addedDay + '"]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  const calendarIcon =
+    '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2M8 17h2"/></svg>';
+  const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const dayName = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', timeZone: 'UTC' });
+  function dateControl(x) {
+    const live = get(),
+      day = x._frame?.day;
+    if (!live?.status) return '';
+    const frames = dateView?.frames || [];
+    const expanded = panel === 'asof',
+      name = day
+        ? 'На ' + pretty(day)
+        : [3, 5].includes(lifecycle(live))
+          ? 'Итоговый рейтинг'
+          : lifecycle(live) === 2
+            ? 'До паузы'
+            : 'Сегодня, ' + pretty(date());
+    const trigger =
+      '<button type="button" class="rr-date-trigger ' +
+      (day || expanded ? 'chosen' : '') +
+      '" data-r="asof" aria-label="По состоянию на дату. ' +
+      name +
+      '" aria-expanded="' +
+      expanded +
+      '" aria-haspopup="dialog">' +
+      calendarIcon +
+      e(name) +
+      '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button>';
+    let popup = '';
+    if (expanded) {
+      const mode = live.schedule?.mode || 'daily',
+        next = [1, 4].includes(lifecycle(live)) ? nextFix(live) : '';
+      const months = [...new Set(frames.map((f) => f.day.slice(0, 7)))].reverse();
+      const items = frames.filter((f) => !monthFilter || f.day.startsWith(monthFilter)).reverse();
+      const summary = next
+        ? 'Следующая фиксация — ' + pretty(next) + ' в конце дня по Москве.'
+        : lifecycle(live) === 2
+          ? 'На время паузы фиксация остановлена.'
+          : [3, 5].includes(lifecycle(live))
+            ? 'Рейтинг завершён.'
+            : 'Новых дат фиксации нет.';
+      popup =
+        '<div class="rr-date-scrim" data-r="close"></div><div class="rr-date-menu" role="dialog" aria-label="Выбор даты рейтинга">' +
+        pair('<b>По состоянию на дату</b>', btn('close', '×', 'bare rr-date-x')) +
+        btn(
+          'asof-live',
+          calendarIcon +
+            ([3, 5].includes(lifecycle(live)) ? 'Итоговый рейтинг' : 'Текущий рейтинг') +
+            (!day ? '<span>✓</span>' : ''),
+          'rr-date-item' + (!day ? ' chosen' : ''),
+        ) +
+        (months.length > 1 && frames.length > 12
+          ? sel(
+              'asof-month',
+              [['', 'Все месяцы'], ...months.map((m) => [m, monthName.format(new Date(m + '-01T00:00:00Z'))])],
+              monthFilter,
+            )
+          : '') +
+        (frames.length
+          ? '<div class="rr-date-list">' +
+            items
+              .map((f) =>
+                btn(
+                  'asof-pick',
+                  '<b>' +
+                    pretty(f.day) +
+                    '</b>' +
+                    sm(f.kind === 'finish' ? 'Завершение' : dayName.format(new Date(f.day + 'T00:00:00Z'))) +
+                    (f.day === day ? '<span>✓</span>' : ''),
+                  'rr-date-item' + (f.day === day ? ' chosen' : ''),
+                  f.day,
+                ),
+              )
+              .join('') +
+            '</div>'
+          : sm('Сохранённых дат пока нет.')) +
+        '<div class="rr-date-hint">' +
+        (own(live) ? '<b>' + e(fixModes.find((m) => m[0] === mode)?.[1]) + '</b>' : '') +
+        sm(summary) +
+        '</div></div>';
+    }
+    return '<div class="rr-date-wrap">' + trigger + popup + '</div>';
+  }
+  function comparisonLabel(x) {
+    if (x._base) return 'Изменение места с ' + pretty(x._base._frame.day);
+    return 'Нет предыдущей фиксации для сравнения';
+  }
+  function chooseDate(day) {
+    const x = get();
+    if (!x || (day && !accessibleFrames(x).some((f) => f.day === day))) throw Error('Эта дата недоступна.');
+    asofDay = day;
+    dateView = null;
+    panel = pid = null;
+    monthFilter = '';
+    page = 0;
+    find = '';
+    paint();
+  }
+  function dateBanner(x) {
+    const frame = x._frame;
+    if (!frame) return '';
+    const desc =
+      frame.kind === 'finish'
+        ? 'На момент завершения'
+        : frame.kind === 'demo'
+          ? 'Демоданные на конец дня'
+          : 'На конец дня по Москве';
+    return (
+      '<div class="rr-frozen">' +
+      pair(
+        '<span>' + desc + ' · Только просмотр</span>',
+        btn('asof-live', [3, 5].includes(lifecycle(x)) ? 'К итоговому рейтингу' : 'К текущему рейтингу'),
+      ) +
+      '</div>'
+    );
+  }
+
   function reset() {
+    clearDay();
     legacy = false;
     find = '';
     page = 0;
@@ -291,7 +870,7 @@
       req.onsuccess = () => {
         try {
           db = req.result || migrate();
-          if (!req.result) st.put(db, 'db');
+          if (initDates(db, st) || !req.result) st.put(db, 'db');
         } catch (err) {
           console.error(err);
           tx.abort();
@@ -319,7 +898,7 @@
       db = null;
       if (document.querySelector('#rr')) paint();
     };
-  function store(next) {
+  function store(next, writes = [], remove = '') {
     return new Promise((ok, no) => {
       let tx = storage.transaction('records', 'readwrite'),
         st = tx.objectStore('records'),
@@ -332,7 +911,16 @@
           return;
         }
         next.rev = db.rev + 1;
-        st.put(next, 'db');
+        try {
+          for (const { key, buffer } of writes) st.add(buffer, key);
+          if (remove) {
+            const prefix = framePrefix(remove);
+            st.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+          }
+          st.put(next, 'db');
+        } catch {
+          tx.abort();
+        }
       };
       tx.oncomplete = () => {
         db = next;
@@ -563,18 +1151,28 @@
     if (s === 0 && x.ms.some((m) => ![m.min, m.max, m.w].every(Number.isFinite)))
       throw Error('Заполните числовые поля показателей.');
     if (record && s !== 0) {
+      validateSchedule(x, old);
       checkScope(x);
       validate(x);
     }
     if (old && old.status && record) track(x, old);
+    const writes = [];
+    inheritDates(old, x, writes);
+    if (record || s === 1) delete x.epoch;
     x.status = s;
     x.status = lifecycle(x);
+    if (s === 3 && old && [1, 2].includes(old.status) && lifecycle(old) !== 3) {
+      saveFrame(x, x, date(), writes, 'finish');
+      x.at = now();
+      x.day = date();
+    }
     if (record || s === 1) {
       x.at = now();
       x.day = date();
     }
     let next = { ...db, items: [x, ...db.items.filter((a) => a.id !== x.id)] };
-    await store(next);
+    await store(next, writes);
+    clearDay();
     id = x.id;
     edit = panel = null;
     find = '';
@@ -582,8 +1180,10 @@
     toast('Рейтинг сохранён');
   }
   let lastViewDay = date();
+  let refreshTimer;
   function scheduleRefresh() {
-    setTimeout(autoUpdate, 100);
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(autoUpdate, 100);
   }
   async function autoUpdate() {
     if (!db || busy || edit || panel || !document.querySelector('#rr') || changed) return;
@@ -596,6 +1196,7 @@
       (x) =>
         own(x) &&
         (lifecycle(x) !== x.status ||
+          dueDates(x, today).length > 0 ||
           (x.status === 1 &&
             !x.reviewRoster &&
             ((x.day !== today && x.ms.some((m) => m.key !== 'manual') && (!x.end || x.day < x.end)) ||
@@ -605,34 +1206,51 @@
     if (!pending.length) return;
     busy = true;
     try {
+      const writes = [];
       let next = { ...db, items: [...db.items] },
         dirty = false;
       for (let old of pending) {
-        let x = copy(old);
+        let x = { ...old, values: copy(old.values) };
+        inheritDates(old, x, writes, today);
         x.status = lifecycle(x);
-        if (x.status === 1) {
+        next.items[next.items.indexOf(old)] = x;
+        dirty = true;
+        if (x.status === 3 && x.publishTo && [1, 4].includes(old.status)) {
+          // A missed closing date must not leave the live final result on an earlier day.
+          const demo = old.source === 'Пример · демонстрационные данные';
+          if (x.ms.some((m) => m.key !== 'manual')) {
+            const fromJournal = !demo && x.type < 4 && x.ms.some((m) => journalKeys.includes(m.key));
+            const journal = fromJournal ? historicalJournal(x, [x.publishTo])(x.publishTo) : null;
+            fill(x, x.publishTo, journal);
+            x.source = old.source;
+          }
+          x.day = x.publishTo;
+          x.at = 'На конец дня ' + pretty(x.publishTo);
+          track(x, old);
+        } else if (x.status === 1 && !x.reviewRoster) {
           if (!isAuthor(x)) continue;
           if (x.dynamic) {
             let roster = resolveRoster(x);
             if (roster.map((p) => p.id).join('|') !== x.people.map((p) => p.id).join('|')) {
-              if (isAuthor(x) && !old.reviewRoster) {
-                x.reviewRoster = true;
-                next.items[next.items.indexOf(old)] = x;
-                dirty = true;
-              }
+              x.reviewRoster = true;
               continue;
             }
             x.people = roster;
           }
-          refresh(x);
-          track(x, old);
-          x.at = now();
+          if (x.ms.some((m) => m.key !== 'manual') || x.dynamic) {
+            if (x.source === 'Пример · демонстрационные данные') {
+              const example = x.source;
+              fill(x, today);
+              x.source = example;
+            } else refresh(x);
+            track(x, old);
+            x.at = now();
+            delete x.epoch;
+          }
         }
-        next.items[next.items.indexOf(old)] = x;
-        dirty = true;
       }
       if (dirty) {
-        await store(next);
+        await store(next, writes);
         paint();
       }
     } catch (err) {
@@ -641,12 +1259,25 @@
       busy = false;
     }
   }
+  // A browser may suspend timers overnight. Also check on focus, re-entry and before edits are saved.
+  function watchMidnight() {
+    const remaining = Date.parse(dayAfter(date()) + 'T00:00:00+03:00') - Date.now();
+    setTimeout(
+      () => {
+        scheduleRefresh();
+        watchMidnight();
+      },
+      Math.max(1000, Math.min(86400000, remaining + 150)),
+    );
+  }
+  watchMidnight();
   setInterval(autoUpdate, 60000);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) scheduleRefresh();
   });
 
   function calc(x) {
+    if (x._rows) return x._rows;
     let rows = x.people.map((p) => {
       let vals = x.ms.map((m) => x.values[p.id]?.[m.id] ?? null),
         part = vals.map((v, j) => {
@@ -671,11 +1302,13 @@
     return rows;
   }
   function prev(x, p) {
-    return x.history[0]?.rows.find((r) => r.id === p.id);
+    return x._base?.byId.get(p.id);
   }
   function delta(x, p) {
     let q = prev(x, p);
-    if (!p.place || !q?.place || p.place === q.place) return '—';
+    if (!p.place || !x._base) return '—';
+    if (!q?.place) return sm('Впервые');
+    if (p.place === q.place) return '0';
     return p.place < q.place
       ? '<b class="good">↑ ' + (q.place - p.place) + '</b>'
       : '<b class="bad">↓ ' + (p.place - q.place) + '</b>';
@@ -1082,7 +1715,14 @@
       ...(template ? x.ms.map((m) => x.values[p.id]?.[m.id] ?? null) : p.vals),
       ...(template ? [] : [p.score ?? null, p.place ?? null]),
     ]);
-    fdWrite([headers, ...rows], template ? 'Ailam-template.xlsx' : 'Ailam-results.xlsx');
+    fdWrite(
+      [headers, ...rows],
+      template
+        ? 'Ailam-template.xlsx'
+        : x._frame
+          ? 'Ailam-results-' + x._frame.day + '.xlsx'
+          : 'Ailam-results.xlsx',
+    );
   }
   function fdCheck(x) {
     if (
@@ -1489,7 +2129,7 @@
         excel(edit, true);
         return false;
       case 'export':
-        excel(get(), false);
+        excel(viewAt(get()), false);
         return false;
     }
   }
@@ -1671,9 +2311,9 @@
     ds = '';
   function directory() {
     const scope = new Set(reg.scope(me()));
-    const counts = types.slice(0, 5).map((_, i) =>
-      reg.list(i).filter((p) => scope.has(p.org) && (!du || p.uoId === du)).length,
-    );
+    const counts = types
+      .slice(0, 5)
+      .map((_, i) => reg.list(i).filter((p) => scope.has(p.org) && (!du || p.uoId === du)).length);
     let pool = people(dt),
       schools = people(0).filter((p) => !du || p.uoId === du),
       arr = dirRows();
@@ -1854,6 +2494,7 @@
               'По умолчанию показ начинается с периода данных и длится до ручного завершения. Даты показа действуют для всех ролей. Автопересчёт выполняется, пока у автора открыт модуль.',
             ),
           ),
+          scheduleUI(x),
         ),
       ),
       '<div class="foot pair">' +
@@ -1867,6 +2508,7 @@
     );
   }
   function results(x, preview = false) {
+    const writable = own(x) && !x._frame;
     let list = preview ? calc(x) : shown(x),
       ranked = list.filter((p) => p.place),
       first = ranked[0],
@@ -1908,18 +2550,19 @@
     return box(
       !preview &&
         pair(
-          row(btn('home', '← Реестр', 'bare'), status(x)),
-          row(star(x), !student() && can('export') && btn('export', '↓ Excel'), own(x) && btn('actions', '•••')),
+          row(btn('home', '← Реестр', 'bare'), x._frame ? '' : status(x), dateControl(x)),
+          row(star(x), !student() && can('export') && btn('export', '↓ Excel'), writable && btn('actions', '•••')),
         ),
       !preview &&
         pair(
-          '<div><h1>' + e(x.title) + '</h1>' + sm(period(x) + ' · ' + x.at) + '</div>',
-          own(x) &&
+          '<div><h1>' + e(x.title) + '</h1>' + sm(period(x) + (x._frame ? '' : ' · ' + x.at)) + '</div>',
+          writable &&
             row(
               lifecycle(x) === 1 && btn('refresh', 'Обновить данные'),
               ![3, 5].includes(lifecycle(x)) && btn('edit', x.status ? 'Редактировать' : 'Продолжить', 'primary'),
             ),
         ),
+      !preview && dateBanner(x),
       !preview &&
         x.status === 4 &&
         lifecycle(x) === 1 &&
@@ -1927,7 +2570,7 @@
         info('Публикация открыта. Новые данные появятся после пересчёта у автора.'),
       !preview &&
         x.reviewRoster &&
-        own(x) &&
+        writable &&
         info('Состав реестра изменился. Откройте редактирование и подтвердите новый состав при пересчёте.'),
       !preview && x.desc && sm(x.desc),
       lifecycle(x) === 4 && info('Публикация с ' + pretty(x.publishFrom || x.start)),
@@ -1942,10 +2585,13 @@
           '</div>',
       !preview &&
         pair(
-          input('find', find, 'type="search" placeholder="Найти участника"'),
+          row(
+            input('find', find, 'type="search" placeholder="Найти участника"'),
+            x.status && '<span class="rr-period-difference">' + e(comparisonLabel(x)) + '</span>',
+          ),
           row(
             btn('method', 'ⓘ Методика', 'bare'),
-            own(x) && btn('history', 'История · ' + x.history.length, 'bare'),
+            writable && btn('history', 'История · ' + x.history.length, 'bare'),
           ),
         ),
       table(
@@ -1977,7 +2623,7 @@
               ' · место рассчитано по всему составу',
           )
         : pagination(rows.length, page, 'page'),
-      sm('Изменение места относительно предыдущего расчёта · ' + (x.source || origin(x))),
+      sm(x.source || origin(x)),
     );
   }
   function historyUI(x) {
@@ -1993,7 +2639,7 @@
           hs,
         ),
       ),
-      sm('Видны последние 20 сохранённых расчётов.'),
+      sm('Здесь показаны последние 20 пересчётов. Состояние на конец дня можно выбрать кнопкой даты в рейтинге.'),
       sm('Предмет · ' + (reg.subjects.find((s) => s.id === h.subject)?.name || 'Все предметы')),
       sm(
         h.ms
@@ -2192,20 +2838,20 @@
           '.',
       );
       if (
-        x.history[0].period === period(x) &&
-        x.history[0].subject === x.subject &&
-        x.history[0].miss === x.miss &&
-        JSON.stringify(x.history[0].ms) === JSON.stringify(x.ms)
+        period(x._base) === period(x) &&
+        x._base.subject === x.subject &&
+        x._base.miss === x.miss &&
+        JSON.stringify(x._base.ms) === JSON.stringify(x.ms)
       )
         x.ms.forEach((m, j) => {
           let d = round((p.part[j] || 0) - (q.part[j] || 0));
           if (d)
             parts.push(
-              e(m.name) + ' ' + (d > 0 ? 'добавил' : 'снизил результат на') + ' ' + num(Math.abs(d)) + ' балла.',
+              'Изменение вклада показателя «' + e(m.name) + '» составило ' + (d > 0 ? '+' : '') + num(d) + '.',
             );
         });
       else parts.push('Период или правила менялись. Сравнение вкладов требует одинаковой методики.');
-    } else parts.push('Первый расчёт. Динамика появится после обновления.');
+    } else parts.push('Нет предыдущего зафиксированного результата для сравнения.');
     if (q?.place && p.place !== q.place) parts.unshift('Место изменилось с ' + q.place + ' на ' + p.place + '.');
     if (above) parts.push('До участника на месте ' + above.place + ' — ' + num(above.score - p.score) + ' балла.');
     if (/вес|вклад|формул/.test(norm(question)))
@@ -2318,6 +2964,8 @@
       let ai = panel === 'explain';
       t = ai ? '✦ Ailam AI' : label(p, list.indexOf(p));
       v = box(
+        x._frame && sm('Рейтинг на ' + pretty(x._frame.day)),
+        sm(comparisonLabel(x)),
         ai && sm('Локальный разбор по данным рейтинга'),
         ai && '<div class="bubble">' + e(question) + '</div>',
         grid(stat('Место', p.place || '—', 'Из ' + x.people.length), stat('Балл', num(p.score), 'Из 100')),
@@ -2336,7 +2984,13 @@
               btn('person', '← К расчёту', '', pid),
             )
           : box(
-              sm('Предыдущий балл · ' + num(prev(x, p)?.score)),
+              x._base &&
+                sm(
+                  'Предыдущее место · ' +
+                    (prev(x, p)?.place || '—') +
+                    '    Предыдущий балл · ' +
+                    num(prev(x, p)?.score),
+                ),
               btn('explain', '✦ Разобрать результат с ИИ', 'primary'),
             ),
       );
@@ -2360,11 +3014,26 @@
       return '<div id="rr" class="rr">' + e(loadError || 'Загружаем рейтинги и участников…') + '</div>';
     }
     let x = get();
-    if (id && !x) id = null;
+    if (id && !x) {
+      id = null;
+      clearDay();
+      panel = pid = null;
+    }
+    if (x && !edit) {
+      x = viewAt(x);
+      if (!x)
+        return (
+          '<div id="rr" class="rr">' +
+          (dateView?.problem
+            ? box(info(e(dateView.problem)), btn('home', '← Реестр'))
+            : sm('Открываем результаты…')) +
+          '</div>'
+        );
+    }
     return (
       '<div id="rr" class="rr">' +
       (edit ? editor(edit) : x ? results(x) : home()) +
-      (panel ? drawer(x) : '') +
+      (panel && panel !== 'asof' ? drawer(x) : '') +
       '</div>'
     );
   }
@@ -2400,6 +3069,26 @@
   async function act(a, v) {
     if (!db || busy) return;
     let x = get();
+    if (
+      asofDay &&
+      ![
+        'home',
+        'page',
+        'fav',
+        'asof',
+        'asof-live',
+        'asof-pick',
+        'method',
+        'person',
+        'explain',
+        'close',
+        'ask',
+        'advice',
+        'export',
+      ].includes(a)
+    )
+      return;
+    if (edit && a.startsWith('fix-')) return scheduleAct(a, v);
     if (
       [
         'actions',
@@ -2441,7 +3130,17 @@
       case 'clear':
         reset();
         break;
+      case 'asof':
+        monthFilter = '';
+        panel = panel === 'asof' ? null : 'asof';
+        break;
+      case 'asof-pick':
+        return chooseDate(v);
+      case 'asof-live':
+        return chooseDate('');
       case 'home':
+        scheduleRefresh();
+        clearDay();
         id = panel = pid = null;
         page = 0;
         find = '';
@@ -2458,6 +3157,8 @@
         break;
       }
       case 'open':
+        scheduleRefresh();
+        clearDay();
         id = v;
         find = '';
         page = 0;
@@ -2500,9 +3201,13 @@
         if (a === 'excelnew') startFile(!teacher());
         break;
       case 'cancel':
-        if (confirm('Выйти без сохранения изменений?')) edit = panel = null;
+        if (confirm('Выйти без сохранения изменений?')) {
+          edit = panel = null;
+          scheduleRefresh();
+        }
         break;
       case 'close':
+        scheduleRefresh();
         panel = work = imp = null;
         break;
       case 'edit':
@@ -2512,6 +3217,12 @@
       case 'copy':
         if (!create()) return;
         edit = copy(x);
+        delete edit.frames;
+        delete edit.epochs;
+        delete edit.captureFrom;
+        delete edit.epoch;
+        if (edit.schedule?.mode === 'custom')
+          edit.schedule.dates = edit.schedule.dates.filter((day) => day >= date());
         Object.assign(edit, {
           id: uid(),
           title: x.title + ' · копия',
@@ -2524,11 +3235,15 @@
         break;
       case 'destroy':
         if (!can('delete')) return;
-        await store({
-          ...db,
-          items: db.items.filter((t) => t.id !== id),
-          fav: Object.fromEntries(Object.entries(db.fav).map(([k, arr]) => [k, arr.filter((i) => i !== id)])),
-        });
+        await store(
+          {
+            ...db,
+            items: db.items.filter((t) => t.id !== id),
+            fav: Object.fromEntries(Object.entries(db.fav).map(([k, arr]) => [k, arr.filter((i) => i !== id)])),
+          },
+          [],
+          id,
+        );
         reset();
         break;
       case 'pause':
@@ -2612,6 +3327,7 @@
         let y = copy(edit);
         if (a !== 'journal' && !y.title.trim()) throw Error('Введите название рейтинга.');
         if (!manualConsent(y)) return;
+        if (a !== 'journal') validateSchedule(y, x);
         let pool = resolveRoster(y);
         if (y.dynamic) {
           const before = new Set(y.people.map((p) => p.id)),
@@ -2687,6 +3403,11 @@
   });
   document.addEventListener('keydown', (ev) => {
     if (!document.querySelector('#rr')) return;
+    if (ev.key === 'Enter' && ev.target.dataset.f === 'fix-date') {
+      ev.preventDefault();
+      act('fix-add').catch(error);
+      return;
+    }
     if (ev.key === 'Escape' && panel) act('close').catch(error);
     if (ev.key === 'Enter' && ev.target.matches('#rr tr[data-r]')) ev.target.click();
     if (ev.key === 'Enter' && ev.target.dataset.f === 'ask') act('ask').catch(error);
@@ -2706,6 +3427,10 @@
     if (!k || !el.closest('#rr') || busy) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     try {
+      if (panel === 'asof' && k === 'asof-month') {
+        monthFilter = v;
+        return paint();
+      }
       if (panel === 'people') return pickerInput(k, v, el);
       if (panel === 'import' || panel === 'values') return dataInput(k, v, el);
       if (panel === 'directory') {
@@ -2746,6 +3471,7 @@
         filter[k] = v;
         return repaintInput(k, el);
       }
+      if (k.startsWith('fix-')) return scheduleInput(k, v, el);
       let match = k.match(/^m(\d+)(\w+)$/);
       if (match) {
         let m = edit.ms[match[1]],
@@ -2787,6 +3513,7 @@
         return paint();
       }
       edit[k] = v;
+      if (['start', 'publishFrom', 'publishTo'].includes(k)) refreshScheduleUI();
       if (k === 'period') {
         updatePeriod(edit);
         paint();
@@ -2815,8 +3542,8 @@
     if (activeUser !== me().id) {
       reset();
       activeUser = me().id;
-      scheduleRefresh();
     }
+    scheduleRefresh();
     if (legacy)
       return '<div class="rr"><button type="button" id="rback">← Реестр рейтингов</button></div>' + old();
     return render();
