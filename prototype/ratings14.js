@@ -1585,23 +1585,17 @@
         (filter.status < 0 ? lifecycle(x) !== 5 : lifecycle(x) == filter.status) &&
         norm(x.title).includes(norm(filter.q)),
     );
-    let scope = reg.scope(me());
-    let counts = types.slice(0, 5).map((t, i) => reg.list(i).filter((p) => scope.includes(p.org)).length);
     return box(
       pair(
         '<h1>Рейтинги</h1>',
         row(
+          admin() && btn('directory', 'Участники', '', 0),
           !isParent() && btn('summary', 'Сводка журнала'),
           create()
             ? row(btn('excelnew', 'Импорт Excel'), btn('new', '＋ Создать рейтинг', 'primary'))
             : tag('Просмотр'),
         ),
       ),
-      admin() &&
-        pair(
-          row('<b>Участники</b>', ...counts.map((n, i) => btn('directory', types[i] + ' · ' + num(n), 'bare', i))),
-          btn('directory', 'Открыть реестры →', 'bare', 0),
-        ),
       isParent() && info('Рейтинги ребёнка · ' + e(child()?.name) + ' · ' + e(child()?.sub)),
       '<div class="tabs">' +
         ['Все', ...types]
@@ -1676,6 +1670,10 @@
     du = '',
     ds = '';
   function directory() {
+    const scope = new Set(reg.scope(me()));
+    const counts = types.slice(0, 5).map((_, i) =>
+      reg.list(i).filter((p) => scope.has(p.org) && (!du || p.uoId === du)).length,
+    );
     let pool = people(dt),
       schools = people(0).filter((p) => !du || p.uoId === du),
       arr = dirRows();
@@ -1684,7 +1682,7 @@
       '<div class="tabs">' +
         types
           .slice(0, 5)
-          .map((s, j) => btn('directory', s, j === dt ? 'chosen' : '', j))
+          .map((s, j) => btn('directory', s + ' · ' + num(counts[j]), j === dt ? 'chosen' : '', j))
           .join('') +
         '</div>',
       row(
