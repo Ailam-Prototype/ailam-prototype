@@ -889,6 +889,7 @@
     return dirty;
   }
   function readFrame(live, frame) {
+    if (live._overall) return readOverallFrame(frame);
     return new Promise((ok, no) => {
       const request = storage.transaction('records', 'readonly').objectStore('records').get(frame.key);
       request.onerror = () => no(Error('Не удалось прочитать сохранённый рейтинг.'));
@@ -936,26 +937,36 @@
     };
   }
   function accessibleFrames(live) {
+    if (live._overall) return live.frames;
     if (!visible(live)) return [];
     const scope = (live.epochs || []).map((meta) => visible(dateMeta(live, meta)));
     return (live.frames || []).filter((f) => scope[f.epoch]);
   }
   let asofDay = '',
-    dateView = null,
-    monthFilter = '';
+    dateView = null;
   function clearDay() {
     sorts = {};
-    asofDay = monthFilter = '';
+    asofDay = '';
     dateView = null;
   }
   function viewAt(live) {
     if (!live || edit) return live;
     if (dateView?.live === live && dateView.day === asofDay && dateView.actor === me().id) return dateView.result;
     let frames = accessibleFrames(live);
+    if (asofDay) frames = monthlyFrames(frames);
     let pos = asofDay ? frames.findIndex((f) => f.day === asofDay) : frames.length;
     if (pos < 0) {
-      asofDay = '';
-      pos = frames.length;
+      const month = monthKey(asofDay);
+      pos = frames.findIndex((f) => monthKey(f.day) === month);
+      if (pos < 0 && live.type === 0 && live.status) {
+        const result = { ...live, _frame: { day: asofDay, kind: 'missing' }, _rows: [], _base: null };
+        dateView = { live, day: asofDay, actor: me().id, frames, result };
+        return result;
+      }
+      if (pos < 0) {
+        asofDay = '';
+        pos = frames.length;
+      } else asofDay = frames[pos].day;
       panel = pid = null;
     }
     const frame = frames[pos];
@@ -1124,25 +1135,92 @@
   const calendarIcon =
     '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2M8 17h2"/></svg>';
   const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const dayName = new Intl.DateTimeFormat('ru-RU', { weekday: 'long', timeZone: 'UTC' });
+  function monthlyFrames(frames) {
+    const last = new Map();
+    for (const f of frames) last.set(f.day.slice(0, 7), f);
+    return [...last.values()];
+  }
+  const monthKey = (day) => day.slice(0, 7);
+  function monthText(day) {
+    const name = monthName.format(new Date(day.slice(0, 7) + '-01T00:00:00Z')).replace(/\s*г\.$/, '');
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+  // Fill gaps only in the original sample period, before its first captured date.
+  // Never synthesize user-entered spreadsheets, dates or results for user-created ratings.
+  function exampleMonths(data, store) {
+    if (data.exampleMonths) return false;
+    data.exampleMonths = true;
+    const today = date();
+    for (const x of data.items) {
+      if (x.type !== 0 || x.owner !== 'rankadmin' || x.status !== 1 || x.dataPeriod || !x.start) continue;
+      const orders =
+        x.id === schoolOrdersId &&
+        x.ms.length === 2 &&
+        x.ms[0].kind === 'done' &&
+        x.ms[1].kind === 'share' &&
+        x.ms.every((m) => m.key === 'orders') &&
+        x.ms[0].w === 60 &&
+        x.ms[1].w === 40;
+      const demo =
+        ['demo0', 'demo5'].includes(x.id) &&
+        x.source === 'Пример · демонстрационные данные' &&
+        x.ms.every((m) => m.sampleKey);
+      if (!orders && !demo) continue;
+      const stop = [today, x.captureFrom, x.frames[0]?.day].filter(Boolean).sort()[0];
+      const dates = [];
+      for (let d = x.start; d < stop && dates.length < 24; ) {
+        const y = +d.slice(0, 4),
+          m = +d.slice(5, 7);
+        const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+        if (end >= stop || (x.end && end > x.end)) break;
+        dates.push(end);
+        d = dayAfter(end);
+      }
+      const yesterday = A.plus(today, -1);
+      if (
+        orders &&
+        yesterday >= x.start &&
+        yesterday < stop &&
+        yesterday !== dates.at(-1) &&
+        (!x.end || yesterday <= x.end)
+      )
+        dates.push(yesterday);
+      if (!dates.length) continue;
+      const bucket = { id: x.id, epochs: x.epochs.slice(), frames: [] },
+        writes = [];
+      const facts = orders ? buildOrderFacts() : null;
+      for (const day of dates) {
+        const sample = { ...x, ms: copy(x.ms), values: {} };
+        if (orders) fill(sample, day, facts);
+        else fillSample(sample, day);
+        const hasOrders = orders && sample.people.some((p) => sample.values[p.id]?.[sample.ms[0].id] != null);
+        delete bucket.epoch;
+        saveFrame(bucket, sample, day, writes, orders ? (hasOrders ? 'orders' : 'no-orders') : 'demo');
+      }
+      x.frames = bucket.frames.concat(x.frames);
+      x.epochs = bucket.epochs;
+      for (const { key, buffer } of writes) store.add(buffer, key);
+    }
+    return true;
+  }
   function dateControl(x) {
-    const live = get(),
-      day = x._frame?.day;
-    if (!live?.status) return '';
-    const frames = dateView?.frames || [];
-    const expanded = panel === 'asof',
-      name = day
-        ? 'На ' + pretty(day)
-        : [3, 5].includes(lifecycle(live))
-          ? 'Итоговый рейтинг'
-          : lifecycle(live) === 2
-            ? 'До паузы'
-            : 'Сегодня, ' + pretty(date());
+    if (!x.status) return '';
+    const day = x._frame?.day,
+      expanded = panel === 'asof',
+      months = monthlyFrames(dateView?.frames || []).reverse();
+    const todayLabel = 'Сегодня, ' + pretty(date());
+    const name = day
+      ? monthText(day)
+      : [3, 5].includes(lifecycle(x))
+        ? 'Итоговый рейтинг'
+        : lifecycle(x) === 2
+          ? 'До паузы'
+          : todayLabel;
     const trigger =
       '<button type="button" class="rr-date-trigger ' +
       (day || expanded ? 'chosen' : '') +
-      '" data-r="asof" aria-label="По состоянию на дату. ' +
-      name +
+      '" data-r="asof" aria-label="Период рейтинга. ' +
+      e(name) +
       '" aria-expanded="' +
       expanded +
       '" aria-haspopup="dialog">' +
@@ -1151,59 +1229,40 @@
       '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button>';
     let popup = '';
     if (expanded) {
-      const mode = live.schedule?.mode || 'daily',
-        next = [1, 4].includes(lifecycle(live)) ? nextFix(live) : '';
-      const months = [...new Set(frames.map((f) => f.day.slice(0, 7)))].reverse();
-      const items = frames.filter((f) => !monthFilter || f.day.startsWith(monthFilter)).reverse();
-      const summary = next
-        ? 'Следующая фиксация — ' + pretty(next) + ' в конце дня по Москве.'
-        : lifecycle(live) === 2
-          ? 'На время паузы фиксация остановлена.'
-          : [3, 5].includes(lifecycle(live))
-            ? 'Рейтинг завершён.'
-            : 'Новых дат фиксации нет.';
+      const current = [3, 5].includes(lifecycle(x))
+        ? 'Итоговый рейтинг'
+        : lifecycle(x) === 2
+          ? 'До паузы'
+          : todayLabel;
       popup =
-        '<div class="rr-date-scrim" data-r="close"></div><div class="rr-date-menu" role="dialog" aria-label="Выбор даты рейтинга">' +
-        pair('<b>По состоянию на дату</b>', btn('close', '×', 'bare rr-date-x')) +
+        '<div class="rr-date-scrim" data-r="close"></div><div class="rr-date-menu" role="dialog" aria-label="Период рейтинга">' +
+        pair('<b>Период рейтинга</b>', btn('close', '×', 'bare rr-date-x')) +
         btn(
           'asof-live',
-          calendarIcon +
-            ([3, 5].includes(lifecycle(live)) ? 'Итоговый рейтинг' : 'Текущий рейтинг') +
-            (!day ? '<span>✓</span>' : ''),
+          calendarIcon + current + (!day ? '<span>✓</span>' : ''),
           'rr-date-item' + (!day ? ' chosen' : ''),
         ) +
-        (months.length > 1 && frames.length > 12
-          ? sel(
-              'asof-month',
-              [['', 'Все месяцы'], ...months.map((m) => [m, monthName.format(new Date(m + '-01T00:00:00Z'))])],
-              monthFilter,
-            )
-          : '') +
-        (frames.length
+        (months.length
           ? '<div class="rr-date-list">' +
-            items
-              .map((f) =>
-                btn(
+            months
+              .map((f) => {
+                const selected = day === f.day;
+                return btn(
                   'asof-pick',
-                  '<b>' +
-                    pretty(f.day) +
-                    '</b>' +
-                    sm(f.kind === 'finish' ? 'Завершение' : dayName.format(new Date(f.day + 'T00:00:00Z'))) +
-                    (f.day === day ? '<span>✓</span>' : ''),
-                  'rr-date-item' + (f.day === day ? ' chosen' : ''),
+                  '<b>' + e(monthText(f.day)) + '</b>' + sm(pretty(f.day)) + (selected ? '<span>✓</span>' : ''),
+                  'rr-date-item' + (selected ? ' chosen' : ''),
                   f.day,
-                ),
-              )
+                );
+              })
               .join('') +
-            '</div>'
-          : sm('Сохранённых дат пока нет.')) +
-        '<div class="rr-date-hint">' +
-        (own(live) ? '<b>' + e(fixModes.find((m) => m[0] === mode)?.[1]) + '</b>' : '') +
-        sm(summary) +
-        '</div></div>';
+            '</div>' +
+            sm('Для каждого месяца показана последняя доступная дата.')
+          : sm('Месяцы появятся после первой фиксации рейтинга.')) +
+        '</div>';
     }
     return '<div class="rr-date-wrap">' + trigger + popup + '</div>';
   }
+
   function comparisonLabel(x) {
     if (x._base) return 'Изменение места с ' + pretty(x._base._frame.day);
     return 'Нет предыдущей фиксации для сравнения';
@@ -1215,7 +1274,6 @@
     rdFilters = {};
     dateView = null;
     panel = pid = null;
-    monthFilter = '';
     page = 0;
     find = '';
     paint();
@@ -1223,20 +1281,326 @@
   function dateBanner(x) {
     const frame = x._frame;
     if (!frame) return '';
-    const desc =
-      frame.kind === 'finish'
-        ? 'На момент завершения'
-        : frame.kind === 'demo'
-          ? 'Демоданные на конец дня'
-          : 'На конец дня по Москве';
+    const label =
+      frame.kind === 'missing'
+        ? 'Нет сохранённых данных за выбранный месяц'
+        : (frame.kind === 'demo'
+            ? 'Демоданные'
+            : frame.kind === 'no-orders'
+              ? 'Поручений за этот период пока не было'
+              : frame.kind === 'orders'
+                ? 'По истории поручений'
+                : frame.kind === 'overall'
+                  ? 'По сохранённым рейтингам'
+                  : frame.kind === 'finish'
+                    ? 'На момент завершения'
+                    : 'Последняя фиксация') +
+          ' · ' +
+          pretty(frame.day);
     return (
       '<div class="rr-frozen">' +
       pair(
-        '<span>' + desc + ' · Только просмотр</span>',
-        btn('asof-live', [3, 5].includes(lifecycle(x)) ? 'К итоговому рейтингу' : 'К текущему рейтингу'),
+        '<span>' + e(label) + ' · Только просмотр</span>',
+        btn('asof-live', [3, 5].includes(lifecycle(x)) ? 'К итоговому рейтингу' : 'Сегодня'),
       ) +
       '</div>'
     );
+  }
+
+  // Computed views never enter the list of source ratings.
+  const overallId = 'overall';
+  const overallTitle = 'Общий рейтинг';
+  const activeSchools = () => rdRatings().filter((r) => lifecycle(r) === 1);
+  const canSetWeights = () => me().id === 'rankadmin' && can('edit');
+  const canSeeWeights = () => leader() && !schools.includes(me().org);
+  const weightBook = (day) => (db.schoolWeights || []).findLast((entry) => entry.day <= day)?.values || {};
+  function weightedSchools(ratings, day) {
+    const saved = weightBook(day);
+    return ratings.map((r) => ({ id: r.id, title: r.title, weight: saved[r.id] ?? 1 }));
+  }
+  let weightRows = null;
+  async function commitWeights() {
+    if (!canSetWeights() || panel !== 'weights' || !weightRows || asofDay) return;
+    const numbers = weightsRead();
+    const available = activeSchools().map((r) => r.id);
+    if (
+      numbers.length !== weightRows.length ||
+      available.length !== numbers.length ||
+      weightRows.some((r) => !available.includes(r.id))
+    )
+      throw Error('Список рейтингов изменился. Откройте настройки заново.');
+    const day = date(),
+      values = { ...weightBook(day) };
+    weightRows.forEach((r, j) => {
+      values[r.id] = numbers[j];
+    });
+    const history = (db.schoolWeights || []).filter((rule) => rule.day < day);
+    history.push({ day, values });
+    busy = true;
+    try {
+      await store({ ...db, schoolWeights: history });
+      weightRows = null;
+      panel = pid = null;
+      page = 0;
+      dateView = null;
+      paint();
+      toast('Веса сохранены. Общий рейтинг пересчитан.');
+    } finally {
+      busy = false;
+    }
+  }
+  function overallColumns(sources, day) {
+    const included = weightedSchools(sources, day).filter((x) => x.weight > 0);
+    const total = included.reduce((sum, r) => sum + r.weight, 0);
+    return included.map((r) => ({
+      id: r.id,
+      name: r.title,
+      key: 'rating',
+      source: 'Балл рейтинга',
+      dir: 1,
+      min: 0,
+      max: 100,
+      w: (100 * r.weight) / total,
+      factor: r.weight,
+    }));
+  }
+  function overallResult(sources, day, frame) {
+    const ms = overallColumns(sources, day);
+    const included = new Set(ms.map((m) => m.id));
+    const input = sources.filter((r) => included.has(r.id));
+    const participants = new Map(),
+      allowed = new Set(),
+      restricted = new Set();
+    const indexes = input.map((r) => {
+      const all = calc(r),
+        view = shown({ ...r, _rows: all });
+      const visibleIds = new Set(view.map((p) => p.id));
+      for (const row of r.people) {
+        participants.set(row.id, row);
+        if (visibleIds.has(row.id)) allowed.add(row.id);
+        else restricted.add(row.id);
+      }
+      return new Map(all.map((p) => [p.id, p.score]));
+    });
+    for (const key of restricted) allowed.delete(key);
+    const roster = [...participants.values()];
+    const sum = ms.reduce((n, m) => n + m.factor, 0);
+    const rows = roster.map((p) => {
+      const vals = indexes.map((index) => index.get(p.id) ?? null);
+      // Round the accumulated contribution, not each component of the final score.
+      let points = 0;
+      const part = vals.map((v, j) => {
+        if (v == null) return null;
+        const before = round(points / sum);
+        points += v * ms[j].factor;
+        return round(round(points / sum) - before);
+      });
+      return { ...p, vals, part, score: vals.includes(null) ? null : round(points / sum) };
+    });
+    const dates = input.map((x) => x._frame?.day || day);
+    const x = {
+      id: overallId,
+      title: overallTitle,
+      type: 0,
+      status: 1,
+      owner: null,
+      org: 'ministry',
+      period: 'Общий рейтинг',
+      start: day,
+      end: day,
+      day,
+      at: pretty(day),
+      source: 'Баллы рейтингов школ',
+      vis: 'Все участники',
+      miss: 'Без места',
+      tie: 'Одинаковое место',
+      ms,
+      people: roster,
+      _overall: true,
+      _frame: frame,
+      _allowed: allowed,
+      _dates: dates,
+    };
+    x._rows = rankRows(x, rows);
+    return x;
+  }
+
+  // One virtual frame per month. Each component keeps its own archived rules, values and cut-off.
+  function overallHistory(live) {
+    const months = new Map();
+    for (const source of db.items) {
+      if (source.type !== 0 || !source.status || !visible(source)) continue;
+      for (const frame of monthlyFrames(accessibleFrames(source))) {
+        const meta = source.epochs[frame.epoch];
+        if (meta.type !== 0 || frame.kind === 'no-orders') continue;
+        const month = frame.day.slice(0, 7);
+        if (!months.has(month)) months.set(month, []);
+        months.get(month).push({ source, frame, meta: dateMeta(source, meta) });
+      }
+    }
+    live.frames = [];
+    live.epochs = [];
+    for (const month of [...months.keys()].sort()) {
+      const links = months.get(month);
+      const cut = links
+        .map((l) => l.frame.day)
+        .sort()
+        .at(-1);
+      const ms = overallColumns(
+        links.map((l) => l.meta),
+        cut,
+      );
+      if (!ms.length) continue;
+      const ids = new Set(ms.map((m) => m.id)),
+        parts = links.filter((l) => ids.has(l.source.id));
+      const day = cut;
+      const epoch = live.epochs.length;
+      live.epochs.push({ type: 0, ms, period: overallTitle, start: day, end: day, _overall: true });
+      const kind = parts.some((l) => l.frame.kind === 'demo') ? 'demo' : 'overall';
+      live.frames.push({ day, epoch, key: 'overall/' + month, kind, parts });
+    }
+    return live;
+  }
+  async function readOverallFrame(frame) {
+    const inputs = await Promise.all(frame.parts.map((link) => readFrame(link.source, link.frame)));
+    if (inputs.some((r) => !visible(r))) throw Error('Состав доступных рейтингов изменился.');
+    return overallResult(inputs, frame.day, frame);
+  }
+  let overallCache;
+  function overallLive() {
+    if (student()) return;
+    const actor = me().id,
+      day = date(),
+      rev = orderRevision();
+    if (
+      overallCache?.db === db &&
+      overallCache.actor === actor &&
+      overallCache.day === day &&
+      overallCache.rev === rev
+    )
+      return overallCache.live;
+    const sources = activeSchools();
+    if (!sources.length) return;
+    const live = overallHistory(
+      overallResult(
+        sources.map((r) => liveResults(r)),
+        day,
+      ),
+    );
+    overallCache = { db, actor, day, rev, live };
+    return live;
+  }
+  function overallInfo(x) {
+    return box(
+      info(
+        'Общий балл школы — сумма баллов по рейтингам с учётом их долей. Чем больше вес, тем больше доля. При равных весах берётся среднее.',
+      ),
+      x._frame &&
+        sm(
+          'За выбранный месяц учитывается последняя доступная фиксация каждого рейтинга. Рейтинги без данных за месяц не входят в расчёт.',
+        ),
+      table(
+        ['Рейтинг', 'Вес', 'Доля', 'Данные на'],
+        x.ms.map((m, i) => tr([e(m.name), num(m.factor), weightPercent(m.w), pretty(x._dates[i])])),
+      ),
+      sm(
+        'Рейтинги с нулевым весом не участвуют. Если по одному из включённых рейтингов нет результата, школа остаётся без места.',
+      ),
+      sm('При одинаковом балле школы делят место. Для расчёта используются неокруглённые доли.'),
+    );
+  }
+  function overallNote(x, p) {
+    if (!x._overall || p.score != null) return '';
+    const missing = x.ms.filter((m, j) => p.vals[j] == null).map((m) => '«' + m.name + '»');
+    return info(
+      'Школа пока без места. Нет результата по ' +
+        (missing.length === 1 ? 'рейтингу ' : 'рейтингам ') +
+        e(missing.join(', ')) +
+        '.',
+    );
+  }
+
+  function weightsState(values) {
+    const valid = values.every((v) => Number.isFinite(v) && v >= 0 && v <= 100);
+    const total = valid ? values.reduce((a, b) => a + b, 0) : 0;
+    const shares = values.map((v) => (total ? (100 * v) / total : 0));
+    const message = !valid
+      ? 'Введите для каждого рейтинга число от 0 до 100.'
+      : !total
+        ? 'Укажите вес больше нуля хотя бы у одного рейтинга.'
+        : '';
+    return { shares, message };
+  }
+  function weightPercent(share) {
+    if (share > 0 && share < 0.005) return '&lt;0,01%';
+    return num(share) + '%';
+  }
+  function weightsDialog(rows) {
+    const { shares, message } = weightsState(rows.map((r) => r.weight));
+    const content = rows
+      .map(
+        (r, i) =>
+          `<div class="rw-row">
+        <label for="rw-${i}">${e(r.title)}</label>
+        ${input('weight-value', r.weight, 'id="rw-' + i + '" type="number" inputmode="decimal" min="0" max="100" step="any" required aria-describedby="rw-hint"')}
+        <div class="rw-share" style="--rw-size:${shares[i]}%">
+          <i aria-hidden="true"></i><output for="rw-${i}">${message ? '—' : weightPercent(shares[i])}</output>
+        </div>
+      </div>`,
+      )
+      .join('');
+    return `<div class="shade rd-overlay"><section class="drawer rd-modal rw-dialog" role="dialog" aria-modal="true" aria-labelledby="rw-title" aria-describedby="rw-hint">
+      <div class="rd-modal-header">${pair(
+        '<h2 id="rw-title">Веса рейтингов</h2>',
+        '<button type="button" class="bare" data-r="close" aria-label="Закрыть">×</button>',
+      )}</div>
+      <div class="rd-content">
+        <p id="rw-hint">Чем больше вес, тем сильнее рейтинг влияет на общий балл школы. Чтобы исключить рейтинг из расчёта, укажите 0.</p>
+        <div class="rw-list">
+          <div class="rw-row rw-head"><span>Рейтинг</span><span>Вес</span><span>Доля в балле</span></div>
+          ${content}
+          <div class="rw-row rw-total"><strong>Итого</strong><strong>${message ? '—' : '100%'}</strong></div>
+        </div>
+      </div>
+      <div class="rw-foot">
+        <div id="rerror" role="alert"></div>
+        <div class="rw-note" role="status">${e(message)}</div>
+        ${pair(
+          btn('weights-equal', 'Поровну', 'bare'),
+          row(btn('close', 'Отмена'), btn('weights-save', 'Сохранить', 'primary')),
+        )}
+      </div>
+    </section></div>`;
+  }
+  function weightFields() {
+    return Array.from(document.querySelectorAll('#rr .rw-dialog [data-f="weight-value"]'));
+  }
+  function weightsRead() {
+    const values = weightFields().map((el) => el.valueAsNumber);
+    const { message } = weightsState(values);
+    if (message) throw Error(message);
+    return values;
+  }
+  function weightsRecalc() {
+    const root = $('.rw-dialog');
+    if (!root) return;
+    const fields = weightFields();
+    const { shares, message } = weightsState(fields.map((el) => el.valueAsNumber));
+    root.querySelector('#rerror').replaceChildren();
+    root.querySelector('.rw-note').textContent = message;
+    root.querySelector('.rw-total strong:last-child').textContent = message ? '—' : '100%';
+    fields.forEach((field, i) => {
+      field.setAttribute('aria-invalid', String(!field.validity.valid));
+      const share = field.nextElementSibling;
+      share.style.setProperty('--rw-size', shares[i] + '%');
+      share.querySelector('output').innerHTML = message ? '—' : weightPercent(shares[i]);
+    });
+  }
+  function weightsEqual() {
+    weightFields().forEach((el) => {
+      el.value = '1';
+    });
+    weightsRecalc();
   }
 
   // Rankings dashboard. The source of positions and permissions is always the selected ranking.
@@ -1367,7 +1731,8 @@
     const choices = db.items.filter((x) => x.type === 0 && visible(x) && lifecycle(x) !== 5);
     // Keep the default and the first dropdown option in sync without reordering saved ratings.
     const activeOrders = (x) => lifecycle(x) === 1 && usesOrders(x);
-    const preferred = choices.find((x) => x.id === schoolOrdersId && activeOrders(x)) || choices.find(activeOrders);
+    const preferred =
+      choices.find((x) => x.id === schoolOrdersId && activeOrders(x)) || choices.find(activeOrders);
     if (preferred && choices[0] !== preferred) return [preferred, ...choices.filter((x) => x !== preferred)];
     return choices;
   }
@@ -1376,10 +1741,12 @@
     return choices.find((x) => lifecycle(x) === 1) || choices.find((x) => x.status !== 0) || choices[0];
   }
   function rdOpen(key) {
-    const target = db.items.find((t) => t.id === key && visible(t));
+    const target = key === overallId ? overallLive() : db.items.find((t) => t.id === key && visible(t));
     if (!target) return;
+    const selectedDay = asofDay;
     scheduleRefresh();
     clearDay();
+    if (selectedDay && target.type === 0 && target.status) asofDay = selectedDay;
     rdInList = false;
     rdReturn = null;
     rdFilters = {};
@@ -1634,6 +2001,8 @@
       filtered = !!(chips || find),
       ratings = rdRatings(),
       complete = shown(x).length === x.people.length;
+    if (ratings.some((r) => lifecycle(r) === 1))
+      ratings.unshift({ id: overallId, title: overallTitle, status: 1 });
     if (!ratings.some((t) => t.id === x.id)) ratings.push(get());
     const selectRating =
       '<label class="rd-select">' +
@@ -1645,7 +2014,11 @@
       '</label>';
     const heading = pair(
       '<div><h1>Рейтинги</h1>' + sm(D.orgs[me().org]?.name || D.orgs[me().org]?.short || 'Школы') + '</div>',
-      !x._frame && create() && row(btn('new', '＋ Создать рейтинг', 'primary')),
+      !x._frame &&
+        row(
+          canSeeWeights() && activeSchools().length && btn('weights', rdIcon('settings') + 'Веса'),
+          create() && btn('new', '＋ Создать рейтинг', 'primary'),
+        ),
     );
     const sub = pair(
       row(
@@ -1680,6 +2053,20 @@
         can('export') && btn('export', rdIcon('download') + 'Excel'),
       ) +
       '</div>';
+    if (x._frame?.kind === 'missing') {
+      return (
+        '<div class="rd-board" data-view="' +
+        e(x.id) +
+        '">' +
+        heading +
+        sub +
+        dateBanner(x) +
+        '<section class="rd-table"><div class="rd-tools">' +
+        row('<h2>Таблица рейтинга</h2>', selectRating) +
+        '</div>' +
+        '<div class="rd-blank">Выберите другой месяц или вернитесь к текущему рейтингу.</div></section></div>'
+      );
+    }
     const board =
       '<section class="rd-table">' +
       toolbar +
@@ -1694,7 +2081,11 @@
           '</div>') +
       '<div class="rd-foot">' +
       (list.length > 40 ? pagination(list.length, page, 'page') : sm('Показано школ — ' + num(list.length))) +
-      row(btn('method', 'Методика', 'bare'), writable && btn('history', 'История расчётов', 'bare'), star(x)) +
+      row(
+        btn('method', 'Методика', 'bare'),
+        writable && btn('history', 'История расчётов', 'bare'),
+        !x._overall && star(x),
+      ) +
       '</div></section>';
     return (
       '<div class="rd-board" data-view="' +
@@ -1712,9 +2103,13 @@
         ? '<div class="rd-leaders">' + leaders.map((p, i) => rdLeader(x, p, i)).join('') + '</div>'
         : matched.length
           ? info(
-              usesOrders(x)
-                ? 'Пока нет результатов. Проверьте период и исполнителей поручений.'
-                : 'Пока нет данных для распределения мест.',
+              x._overall
+                ? 'Нет школ с результатами по всем включённым рейтингам.'
+                : x._frame?.kind === 'no-orders'
+                  ? 'На эту дату нет данных об исполнении поручений.'
+                  : usesOrders(x)
+                    ? 'Пока нет результатов. Проверьте период и исполнителей поручений.'
+                    : 'Пока нет данных для распределения мест.',
             )
           : '') +
       '<div class="rd-strip">' +
@@ -1817,6 +2212,7 @@
         )
         .join('') +
       '</div>' +
+      (rdTab !== 'history' ? overallNote(x, p) : '') +
       (rdTab === 'history' ? rdHistory(x, p) : rdTab === 'accrual' ? rdAccrual(x, p) : overview()) +
       '</div></section></div>'
     );
@@ -2321,7 +2717,8 @@
     );
   }
   function rdAccrual(x, p) {
-    const source = (f) => (f.sampleKey ? 'Демонстрационные данные' : sourceNames[sourceOf(f)]);
+    const source = (f) =>
+      f.key === 'rating' ? 'Балл рейтинга' : f.sampleKey ? 'Демонстрационные данные' : sourceNames[sourceOf(f)];
     const items = rdPStats(x, p).map(({ m, j, name, score, credit, reserve }) => {
       const v = p.vals?.[j],
         valueText = num(v) + (m.method === 'percent' && Number.isFinite(v) ? ' %' : '');
@@ -2366,7 +2763,13 @@
         num(credit) +
         '</summary>' +
         '<div class="rd-p-inner">' +
-        sm(sources + ' · вес ' + num(m.w) + '% · резерв ' + num(reserve)) +
+        sm(
+          sources +
+            (x._overall ? ' на ' + pretty(x._dates[j]) + ' · доля ' : ' · вес ') +
+            num(m.w) +
+            '% · резерв ' +
+            num(reserve),
+        ) +
         rdPBar(score) +
         sm(
           'Шкала от ' +
@@ -2523,7 +2926,8 @@
         try {
           db = req.result || migrate();
           const upgraded = migrateSources(db);
-          if (initDates(db, st) || upgraded || !req.result) st.put(db, 'db');
+          const initialized = initDates(db, st);
+          if (exampleMonths(db, st) || initialized || upgraded || !req.result) st.put(db, 'db');
         } catch (err) {
           console.error(err);
           tx.abort();
@@ -2611,18 +3015,25 @@
     if (!visible(x)) return [];
     let rows = calc(x),
       scope = reg.scope(me());
+    if (x._overall) return rows.filter((p) => x._allowed.has(p.id));
     if (isAuthor(x)) return rows;
     if (isParent() || x.vis === 'Только свой результат' || (!leader() && !student() && x.type !== 0))
       return rows.filter(current);
     if (student()) return rows;
     return rows.filter((p) => scope.includes(p.org));
   }
-  const get = () => db.items.find((x) => x.id === id && visible(x)),
+  const get = () => (id === overallId ? overallLive() : db.items.find((x) => x.id === id && visible(x))),
     fav = () => db.fav[me().id] || [],
     star = (x) => btn('fav', fav().includes(x.id) ? '★' : '☆', 'bare star', x.id),
     status = (x) => tag(states[lifecycle(x)], lifecycle(x) === 1 ? 'good' : ''),
     pretty = (d) => d?.split('-').reverse().join('.') || '—',
-    period = (x) => x.period + ' · ' + pretty(x.start) + (x.end ? ' – ' + pretty(x.end) : '');
+    period = (x) =>
+      x._overall
+        ? 'Сумма с учётом весов · ' +
+          num(x.ms.length) +
+          ' ' +
+          plural(x.ms.length, ['рейтинг', 'рейтинга', 'рейтингов'])
+        : x.period + ' · ' + pretty(x.start) + (x.end ? ' – ' + pretty(x.end) : '');
   const label = (p, i) =>
     isParent()
       ? p.name
@@ -2934,6 +3345,9 @@
           part.includes(null) && x.miss === 'Без места' ? null : round(part.reduce((a, b) => a + (b || 0), 0));
       return { ...p, vals, part, score, raw };
     });
+    return rankRows(x, rows);
+  }
+  function rankRows(x, rows) {
     rows.sort(
       (a, b) =>
         (b.score ?? -1) - (a.score ?? -1) ||
@@ -5271,7 +5685,7 @@
       ['name', history ? 'Участник' : types[x.type], ([, name]) => name],
       ...x.ms.map((m, i) => [
         'metric-' + (m.id ?? i),
-        history ? metricLabel(m) : metricLabel(m) + ' · ' + m.w + '%',
+        history ? metricLabel(m) : metricLabel(m) + ' · ' + num(m.w) + '%',
         ([p]) => p.vals?.[i],
       ]),
       ['score', 'Балл', ([p]) => p.score],
@@ -5721,6 +6135,18 @@
       t = '',
       wide = false,
       close = btn('close', '×', 'bare');
+    if (panel === 'weights') {
+      if (canSetWeights()) return weightsDialog(weightRows);
+      t = 'Веса рейтингов';
+      const weights = weightsState(weightRows.map((r) => r.weight));
+      v = box(
+        table(
+          ['Рейтинг', 'Вес', 'Доля'],
+          weightRows.map((r, j) => tr([e(r.title), num(r.weight), weightPercent(weights.shares[j])])),
+        ),
+        sm('Веса общего рейтинга задаёт администратор министерства.'),
+      );
+    }
     if (panel === 'rd-filters') {
       t = 'Фильтры';
       v = rdFilterPanel(x);
@@ -5762,35 +6188,37 @@
     }
     if (panel === 'method') {
       t = 'Методика';
-      v = box(
-        info(
-          'Балл равен сумме вкладов. Для растущего показателя вклад равен весу × (значение − минимум) / (максимум − минимум). Для обратного направление меняется.',
-        ),
-        table(
-          ['Показатель', 'Диапазон', 'Вес'],
-          x.ms.map((m) =>
-            tr([
-              e(metricLabel(m)) +
-                sm([...new Set(fieldsOf(m).map((f) => f.source))].join(', ')) +
-                (calculated(m) ? sm(methodNote(m)) : ''),
-              num(m.min) + '…' + num(m.max) + (m.dir == 1 ? ' ↑' : ' ↓'),
-              m.w + '%',
-            ]),
-          ),
-        ),
-        x.ms.some(automaticScale) &&
-          sm('Для автоматической шкалы границы определяются по всему рейтингу на выбранную дату.'),
-        usesOrders(x) && orderHelp(x),
-        ...dataFields(x)
-          .filter((m) => m.key === 'orders' && m.kind)
-          .map((m) => sm(m.name + ' · ' + orderMeasures[m.kind][1])),
-        usesOrders(x) &&
-          sm('Вне диапазона шкалы используется ближайшая граница. В таблице показаны исходные значения.'),
-        sm('Пропуски · ' + x.miss),
-        sm('Равенство · ' + x.tie),
-        sm('Видимость · ' + x.vis),
-        sm(x.source),
-      );
+      v = x._overall
+        ? overallInfo(x)
+        : box(
+            info(
+              'Балл равен сумме вкладов. Для растущего показателя вклад равен весу × (значение − минимум) / (максимум − минимум). Для обратного направление меняется.',
+            ),
+            table(
+              ['Показатель', 'Диапазон', 'Вес'],
+              x.ms.map((m) =>
+                tr([
+                  e(metricLabel(m)) +
+                    sm([...new Set(fieldsOf(m).map((f) => f.source))].join(', ')) +
+                    (calculated(m) ? sm(methodNote(m)) : ''),
+                  num(m.min) + '…' + num(m.max) + (m.dir == 1 ? ' ↑' : ' ↓'),
+                  num(m.w) + '%',
+                ]),
+              ),
+            ),
+            x.ms.some(automaticScale) &&
+              sm('Для автоматической шкалы границы определяются по всему рейтингу на выбранную дату.'),
+            usesOrders(x) && orderHelp(x),
+            ...dataFields(x)
+              .filter((m) => m.key === 'orders' && m.kind)
+              .map((m) => sm(m.name + ' · ' + orderMeasures[m.kind][1])),
+            usesOrders(x) &&
+              sm('Вне диапазона шкалы используется ближайшая граница. В таблице показаны исходные значения.'),
+            sm('Пропуски · ' + x.miss),
+            sm('Равенство · ' + x.tie),
+            sm('Видимость · ' + x.vis),
+            sm(x.source),
+          );
     }
     if (panel === 'history') {
       wide = true;
@@ -5836,7 +6264,7 @@
             tr([
               e(metricLabel(m)),
               num(p.vals[j]) + (m.method === 'percent' && p.vals[j] != null ? ' %' : ''),
-              m.w + '%',
+              num(m.w) + '%',
               num(p.part[j]),
             ]),
           ),
@@ -6010,8 +6438,18 @@
         filter = { q: '', type: -1, status: -1 };
         rdInList = true;
         break;
+      case 'weights':
+        if (!canSeeWeights() || edit || !x) return;
+        weightRows = weightedSchools(activeSchools(), date());
+        if (!weightRows.length) return;
+        panel = 'weights';
+        break;
+      case 'weights-save':
+        return commitWeights();
+      case 'weights-equal':
+        if (panel === 'weights' && canSetWeights()) weightsEqual();
+        return;
       case 'asof':
-        monthFilter = '';
         panel = panel === 'asof' ? null : 'asof';
         break;
       case 'asof-pick':
@@ -6411,6 +6849,11 @@
       act('fix-add').catch(error);
       return;
     }
+    if (panel === 'weights' && ev.key === 'Enter' && ev.target.dataset.f === 'weight-value') {
+      ev.preventDefault();
+      act('weights-save').catch(error);
+      return;
+    }
     if (panel === 'rd-filters' && ev.key === 'Enter' && ev.target.matches('input')) {
       ev.preventDefault();
       act('rd-apply').catch(error);
@@ -6449,10 +6892,7 @@
         paint();
         return;
       }
-      if (panel === 'asof' && k === 'asof-month') {
-        monthFilter = v;
-        return paint();
-      }
+      if (panel === 'weights' && k === 'weight-value') return weightsRecalc();
       if (panel === 'people') return pickerInput(k, v, el);
       if (panel === 'import' || panel === 'values') return dataInput(k, v, el);
       if (panel === 'directory') {

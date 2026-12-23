@@ -2568,3 +2568,210 @@ body:has(.rd-board) .p-workspace {
     padding: 13px 14px;
   }
 }
+
+.rr .drawer.rd-modal.rw-dialog {
+  width: min(660px, 100%);
+}
+.rr .rw-dialog #rw-hint {
+  font-size: 14px;
+  line-height: 1.55;
+  letter-spacing: 0;
+  color: #485c55;
+}
+.rr .rw-list {
+  border: 1px solid var(--edge);
+  overflow: hidden;
+  border-radius: 14px;
+}
+.rr .rw-row {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 88px 146px;
+  gap: 20px;
+  padding: 11px 16px;
+}
+.rr .rw-row + .rw-row {
+  border-top: 1px solid var(--edge);
+}
+.rr .rw-row label {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.rr .rw-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  text-align: center;
+  border-color: #d3ddd8;
+}
+.rr .rw-row input:focus {
+  outline: 2px solid #dca632;
+  outline-offset: 1px;
+}
+.rr .rw-row input[aria-invalid='true'] {
+  border-color: #bd482b;
+}
+.rr .rw-head {
+  color: #576c64;
+  font-size: 13px;
+  background: #f5f7f5;
+}
+.rr .rw-head span:nth-child(2) {
+  text-align: center;
+}
+.rr .rw-head span:last-child {
+  text-align: right;
+}
+.rr .rw-share {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+}
+.rr .rw-share output {
+  min-width: 64px;
+  font-weight: 600;
+  color: #1c5947;
+  text-align: right;
+}
+.rr .rw-share i {
+  flex: 1;
+  background: #e6eeea;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.rr .rw-share i::before {
+  content: '';
+  display: block;
+  width: var(--rw-size);
+  height: 6px;
+  background: #378668;
+  border-radius: inherit;
+}
+.rr .rw-total {
+  background: #eff6f2;
+  color: #1b4e3e;
+  grid-template-columns: 1fr auto;
+  padding-block: 14px;
+}
+.rr .rw-foot {
+  position: sticky;
+  bottom: 0;
+  background: #fff;
+  border-top: 1px solid var(--edge);
+  padding: 14px 24px;
+}
+.rr .rw-foot .rw-note:not(:empty) {
+  color: #9b371d;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.rr .rw-foot #rerror:not(:empty) + .rw-note {
+  display: none;
+}
+.rr .rw-foot button.primary {
+  background: #ffc736;
+  border-color: #ffc32b;
+  color: #292006;
+}
+.rr .rw-foot button.primary:hover {
+  background: #ffd35f;
+}
+@media (max-width: 600px) {
+  .rr .rw-row:not(.rw-total) {
+    grid-template-columns: minmax(0, 1fr) 64px 80px;
+    gap: 9px;
+  }
+  .rr .rw-row {
+    padding: 10px;
+  }
+  .rr .rw-head {
+    font-size: 12px;
+  }
+  .rr .rw-share i {
+    display: none;
+  }
+  .rr .rw-foot {
+    padding: 12px;
+  }
+  .rr .rw-foot button {
+    padding-inline: 9px;
+  }
+}
+
+.rr .rd-board .rr-date-menu {
+  left: auto;
+  right: 0;
+  gap: 8px;
+}
+.rr .rd-board .rr-date-list .rr-date-item {
+  gap: 7px;
+  display: grid;
+  grid-template-columns: 1fr auto 16px;
+  text-align: left;
+}
+.rr .rd-board .rr-date-list .rr-date-item small {
+  font-size: 12px;
+}
+.rr .rd-board .rr-date-item.chosen {
+  background: #fff1c7;
+  border-color: transparent;
+}
+.rr .rd-board .rr-frozen button {
+  font-weight: 600;
+  min-height: 34px;
+}
+@media (max-width: 850px) {
+  .rr .rd-board .rr-date-menu {
+    left: 50%;
+    right: auto;
+  }
+}
+
+.rr .rd-board[data-view='overall'] .rd-table th button[data-v^='metric-'] {
+  white-space: normal;
+  text-align: left;
+  min-width: 133px;
+  max-width: 245px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  padding-block: 9px;
+}
+.rr .rd-board[data-view='overall'] .rd-table th:nth-child(n + 5) {
+  white-space: normal;
+}
+.rr .rd-board[data-view='overall'] .rd-table th:nth-child(2) {
+  width: 21%;
+}
+.rr .rd-board[data-view='overall'] .rd-table td:last-child {
+  width: 24px;
+  padding-right: 10px;
+  padding-left: 4px;
+}
+@container (max-width:1050px) {
+  .rr .rd-board[data-view='overall'] .rd-table th {
+    padding-inline: 6px;
+  }
+  .rr .rd-board[data-view='overall'] .rd-table td {
+    padding-inline: 10px;
+  }
+  .rr .rd-board[data-view='overall'] .rd-table th button[data-v^='metric-'] {
+    min-width: 120px;
+  }
+}
+
+@container (max-width:900px) {
+  .rr .rd-board[data-view='overall'] .rd-table .rd-school {
+    min-width: 132px;
+  }
+  .rr .rd-board[data-view='overall'] .rd-table th button[data-v^='metric-'] {
+    min-width: 115px;
+  }
+  .rr .rd-board[data-view='overall'] .rd-table .rd-badge {
+    display: none;
+  }
+}
