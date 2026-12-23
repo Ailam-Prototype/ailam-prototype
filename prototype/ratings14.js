@@ -1361,9 +1361,15 @@
       uo: o.uo || '',
     };
   }
+  const schoolOrdersId = 'demo4';
   function rdRatings() {
     if (student()) return [];
-    return db.items.filter((x) => x.type === 0 && visible(x) && lifecycle(x) !== 5);
+    const choices = db.items.filter((x) => x.type === 0 && visible(x) && lifecycle(x) !== 5);
+    // Keep the default and the first dropdown option in sync without reordering saved ratings.
+    const activeOrders = (x) => lifecycle(x) === 1 && usesOrders(x);
+    const preferred = choices.find((x) => x.id === schoolOrdersId && activeOrders(x)) || choices.find(activeOrders);
+    if (preferred && choices[0] !== preferred) return [preferred, ...choices.filter((x) => x !== preferred)];
+    return choices;
   }
   function rdFirst() {
     const choices = rdRatings();
@@ -2406,31 +2412,41 @@
   function directoryStamp() {
     return native.map((o) => window.AilamPassport?.revision(o) || 0).join('|');
   }
+  function schoolOrdersPreset() {
+    const owner = D.people.rankadmin;
+    const x = {
+      ...fresh(0),
+      id: schoolOrdersId,
+      title: 'Исполнение поручений школами',
+      owner: owner.id,
+      org: owner.org,
+      subject: '',
+      people: people(0, owner),
+      ms: [orderMetric('done', 60), orderMetric('share', 40)],
+      status: 1,
+      at: now(),
+    };
+    refresh(x);
+    return x;
+  }
   function seed() {
     const owner = D.people.rankadmin;
     let items = [
-      [0, 'Образовательные результаты школ', [0, 1]],
-      [1, 'Посещаемость классов', [1]],
-      [2, 'Успеваемость · 7 А', [2]],
-      [3, 'Работа с заданиями', [3]],
-      [0, 'Исполнение поручений школами', []],
-      [0, 'Качество знаний', [0]],
-    ].map(([t, name, idx], i) => {
+      ['demo0', 0, 'Образовательные результаты школ', [0, 1]],
+      ['demo1', 1, 'Посещаемость классов', [1]],
+      ['demo2', 2, 'Успеваемость · 7 А', [2]],
+      ['demo3', 3, 'Работа с заданиями', [3]],
+      ['demo5', 0, 'Качество знаний', [0]],
+    ].map(([id, t, name, idx]) => {
       let x = fresh(t);
       x.subject = '';
       x.people = people(t, owner).filter((p) => t !== 2 || p.classId === '1-class-0');
       x.owner = owner.id;
       x.org = 'ministry';
-      x.id = 'demo' + i;
+      x.id = id;
       x.title = name;
       x.status = 1;
       x.at = 'Предыдущий расчёт';
-      if (!idx.length) {
-        x.ms = [orderMetric('done', 60), orderMetric('share', 40)];
-        refresh(x);
-        x.at = now();
-        return x;
-      }
       const examples = [
         ['quality', 'Качество знаний'],
         ['attendance', 'Посещаемость'],
@@ -2451,7 +2467,7 @@
       x.day = date();
       return x;
     });
-    return { items, fav: {}, rev: 0 };
+    return { items: [schoolOrdersPreset(), ...items], fav: {}, rev: 0 };
   }
   function migrate() {
     let data = seed(),
@@ -2681,6 +2697,9 @@
         x.revOrders = orderRevision();
       }
     }
+    // Older databases may predate the built-in school rating. Run only on the source upgrade.
+    if (!data.items.some((x) => x.id === schoolOrdersId || (x.type === 0 && usesOrders(x))))
+      data.items.unshift(schoolOrdersPreset());
     data.orderSources = 1;
     return true;
   }
@@ -6583,8 +6602,8 @@
   window.AilamRankings.render = function () {
     if (!me() || !can('view') || !['ministry', 'education', 'education-city', '1', '2', '3'].includes(me().org))
       return old();
-    if (!document.querySelector('#rr')) dateView = null;
-    if (activeUser !== me().id) {
+    // The prototype's module selector also opens this view without a sidebar click.
+    if (activeUser !== me().id || (!edit && !document.querySelector('#rr'))) {
       reset();
       activeUser = me().id;
     }
