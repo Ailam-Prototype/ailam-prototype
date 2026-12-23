@@ -63,8 +63,7 @@
       '</tbody></table></div>',
     tr = (cells, a = '', v = '', c = '') =>
       `<tr class="${c} ${a ? 'linkrow' : ''}" ${a ? 'tabindex="0" data-r="' + a + '" data-v="' + e(v) + '"' : ''}>${cells.map((x) => '<td>' + x + '</td>').join('')}</tr>`,
-    stat = (a, v, b = '') => card(sm(a) + '<div class="num">' + e(v) + '</div>' + sm(b)),
-    title = (n, t) => '<h2><span class="ic">' + n + '</span>' + t + '</h2>';
+    stat = (a, v, b = '') => card(sm(a) + '<div class="num">' + e(v) + '</div>' + sm(b));
   const reg = window.Registry14,
     native = ['1', '2', '3'],
     isParent = () => me()?.id === 'parent';
@@ -982,7 +981,7 @@
     return (
       '<div class="rr-fix-card">' +
       card(
-        title(5, 'Фиксация результатов'),
+        '<h3>Фиксация результатов</h3>',
         field('Когда сохранять рейтинг', sel('fix-mode', fixModes, schedule.mode)),
         add,
         list,
@@ -2216,7 +2215,7 @@
       if (j === -1 && role) j = h.findIndex((a, k) => !skip.includes(k) && gradeColumn(a) === role);
       return j;
     });
-    imp.gradePair = imp.auto && ms.length === 2 ? gradePair(ms) : null;
+    imp.gradePair = imp.auto && [0, 5].includes(edit.type) && ms.length === 2 ? gradePair(ms) : null;
     imp.gradeMode = !!imp.gradePair;
     if (imp.auto) {
       const schoolPool = people(0);
@@ -2227,7 +2226,7 @@
             idcol >= 0 && norm(r[idcol]) ? norm(p.id) === norm(r[idcol]) : norm(p.name) === norm(r[key]),
           ),
         );
-      edit.type = imp.gradeSchools ? 0 : 5;
+      if (!imp.keepType) edit.type = imp.gradeSchools ? 0 : 5;
       for (const m of ms) if (imp.gradePair) m.aux = true;
     }
     Object.assign(imp, { h, rows, idcol, key, orgcol, classcol, ms, map, replacements: new Map(), clear: false });
@@ -2365,7 +2364,7 @@
         box(
           tick('grade-import', 'Рассчитать оценки на ученика', imp.gradeMode),
           sm(
-            (imp.gradeSchools ? 'Школы из реестра. ' : 'Свой список. ') +
+            (edit.type === 0 ? 'Школы из реестра. ' : 'Свой список. ') +
               (imp.gradeMode
                 ? 'Количество оценок ÷ количество учеников. Вес результата — 100%.'
                 : 'Каждый столбец станет отдельным показателем.'),
@@ -2949,29 +2948,16 @@
       shared && sm('Одно поле используется в нескольких расчётах.'),
     );
   }
-  function calculationFields(x, m, i) {
+  function calculationFields(x, m, i, direction) {
     const selected = m.method || 'absolute';
-    const mode = field('Способ расчёта', sel('m' + i + 'method', calculationModes, selected));
+    const mode = field('Метод расчёта', sel('m' + i + 'method', calculationModes, selected));
     if (!calculated(m)) return mode;
     const prefix = 'm' + i;
     return (
       '<div class="rc-block">' +
       box(
-        mode,
+        grid(mode, direction),
         ...argumentsOf(m).map((a, j) => argFields(x, m, i, a, j)),
-        selected === 'per' &&
-          field(
-            'Рассчитать',
-            sel(
-              prefix + 'unit',
-              [
-                [1, 'На одного'],
-                [100, 'На 100'],
-                [1000, 'На 1 000'],
-              ],
-              m.unit || 1,
-            ),
-          ),
         selected === 'formula' &&
           box(
             row(
@@ -2988,26 +2974,46 @@
             ),
             sm('Используйте буквы полей, числа, скобки и знаки +, −, ×, ÷.'),
           ),
-        field(
-          'Название в рейтинге',
-          input(
-            prefix + 'output',
-            m.output || '',
-            'maxlength="90" placeholder="' + e(metricLabel({ ...m, output: '' })) + '"',
-          ),
-        ),
+        '<div class="wz-choices">' +
+          [
+            selected === 'per'
+              ? field(
+                  'Рассчитать',
+                  sel(
+                    prefix + 'unit',
+                    [
+                      [1, 'На одного'],
+                      [100, 'На 100'],
+                      [1000, 'На 1 000'],
+                    ],
+                    m.unit || 1,
+                  ),
+                )
+              : null,
+            field(
+              'Название в рейтинге',
+              input(
+                prefix + 'output',
+                m.output || '',
+                'maxlength="90" placeholder="' + e(metricLabel({ ...m, output: '' })) + '"',
+              ),
+            ),
+            field(
+              'Шкала баллов',
+              sel(
+                prefix + 'fixed',
+                [
+                  [0, 'Автоматически'],
+                  [1, 'Задать границы'],
+                ],
+                m.fixed ? 1 : 0,
+              ),
+            ),
+          ]
+            .filter(Boolean)
+            .join('') +
+          '</div>',
         '<div class="rc-example" id="rc-example-' + i + '" aria-live="polite">' + exampleLine(x, m) + '</div>',
-        field(
-          'Шкала баллов',
-          sel(
-            prefix + 'fixed',
-            [
-              [0, 'Автоматически'],
-              [1, 'Задать границы'],
-            ],
-            m.fixed ? 1 : 0,
-          ),
-        ),
         !m.fixed && sm('Шкала охватывает ноль и результаты участников. Для долей она включает 100%.'),
       ) +
       '</div>'
@@ -3060,8 +3066,17 @@
     x.source = origin(x);
   }
   function calculationAction(a, v) {
-    if (a === 'grades') gradePreset(edit);
-    else {
+    if (a === 'grades') {
+      const useExcel = edit.ms.length === 1 && edit.ms[0].pendingImport;
+      gradePreset(edit);
+      if (useExcel && edit.ms.length === 1 && calculated(edit.ms[0])) {
+        for (const m of dataFields(edit)) {
+          m.pendingImport = true;
+          m.source = sourceNames.excel;
+        }
+        edit.source = origin(edit);
+      }
+    } else {
       const m = edit.ms[+v];
       if (a === 'arg-add' && m.args.length < 25) m.args.push(auxiliary(edit, m, m.args.length));
       if (a === 'arg-remove' && m.args.length) m.args.pop();
@@ -3104,15 +3119,6 @@
         ),
       );
     return source;
-  }
-  function metricHint(m) {
-    if (m.key === 'orders') return sm(orderMeasures[m.kind][1]);
-    return sourceOf(m) === 'excel'
-      ? row(
-          btn('import', 'Загрузить таблицу', 'bare'),
-          sm(m.pendingImport ? 'Выберите столбец для этого показателя.' : 'Данные из таблицы.'),
-        )
-      : row(btn('values', 'Ввести значения', 'bare'), sm('Значения указываются для каждого участника.'));
   }
   function editSource(x, m, i, key, value) {
     if (key === 'kind' || value === 'orders') {
@@ -3222,155 +3228,481 @@
       ...reg.subjects.filter((s) => !ids || ids.has(s.id)).map((s) => [s.id, s.name]),
     ];
   }
-  function editor(x) {
-    let sum = round(x.ms.reduce((s, m) => s + Number(m.w), 0));
+  // A single editable model is shared by the six screens. Only the last one can publish.
+  const wizardSteps = [
+    ['Основное', 'Основная информация', 'Укажите, кого и за какой период вы хотите сравнить.'],
+    ['Участники', 'Участники и данные', 'Выберите участников и источник значений для рейтинга.'],
+    [
+      'Показатели',
+      'Показатели',
+      'Если показателей несколько, укажите, как каждый из них влияет на итоговый балл.',
+    ],
+    ['Расчёт', 'Способ расчёта', 'Выберите метод расчёта и проверьте исходные данные.'],
+    ['Правила', 'Правила и публикация', 'Укажите, как распределять места и когда сохранять результаты.'],
+    ['Проверка', 'Проверка рейтинга', 'Проверьте места и баллы. Чтобы что-то изменить, выберите шаг вверху.'],
+  ];
+  const wExpanded = new Map();
+  let wStep = 1,
+    wReached = 1;
+  function startWizard(step = 1, ready = false) {
+    wExpanded.clear();
+    wStep = step;
+    wReached = ready ? 6 : step;
+    delete sorts.preview;
+  }
+  function wizardNav() {
+    return (
+      '<nav class="wz-nav" aria-label="Шаги настройки рейтинга">' +
+      wizardSteps
+        .map(([short, title], i) => {
+          const n = i + 1,
+            active = wStep === n,
+            done = n < wStep;
+          return (
+            '<button type="button" class="wz-step ' +
+            (done ? 'done' : '') +
+            '" data-r="w-step" data-v="' +
+            n +
+            '" aria-label="Шаг ' +
+            n +
+            '. ' +
+            title +
+            '"' +
+            (active ? ' aria-current="step"' : '') +
+            (n > wReached ? ' disabled' : '') +
+            '><span aria-hidden="true">' +
+            (done ? '✓' : n) +
+            '</span><b>' +
+            short +
+            '</b></button>'
+          );
+        })
+        .join('') +
+      '</nav>'
+    );
+  }
+  function wizardBasics(x) {
+    const choices = (teacher() ? [1, 2] : [0, 1, 2, 3, 4, 5]).map((t) => [t, types[t]]);
     return box(
-      pair(
-        row(btn('cancel', '←', 'bare'), '<h1>' + (id ? 'Изменение рейтинга' : 'Создание рейтинга') + '</h1>'),
-        btn('ai', '✦ Помощь с настройкой', 'chosen'),
+      field(
+        'Название рейтинга',
+        input('title', x.title, 'placeholder="Например, выполнение поручений школами" maxlength="120" required'),
       ),
+      field('Описание · необязательно', input('desc', x.desc, 'placeholder="Что показывает этот рейтинг"')),
       grid(
-        box(
-          card(
-            title(1, 'Основная информация'),
-            field(
-              'Название',
-              input('title', x.title, 'placeholder="Например, исполнение поручений" maxlength="120"'),
-            ),
-            field('Описание', input('desc', x.desc, 'placeholder="Что сравниваем"')),
-            grid(
-              field(
-                'Объект',
-                sel(
-                  'type',
-                  (teacher() ? [1, 2] : [0, 1, 2, 3, 4, 5]).map((t) => [t, types[t]]),
-                  x.type,
-                ),
-              ),
-              field('Период данных', sel('period', periodOptions, x.period)),
-            ),
-            grid(
-              field('Начало периода', input('start', x.start, 'type="date"')),
-              field('Конец периода', input('end', x.end, 'type="date"')),
-            ),
-            teacher() && field('Предмет', sel('subject', subjects(x), x.subject)),
-          ),
-          card(
-            title(2, 'Участники и данные'),
-            pair(
-              '<b>' + types[x.type] + ' · ' + num(x.people.length) + '</b>',
-              btn('people', 'Выбрать участников'),
-            ),
-            sm(
-              x.type === 5
-                ? 'Свой список видит только автор.'
-                : (x.dynamic ? 'Динамический' : 'Фиксированный') +
-                    ' состав · ' +
-                    x.people
-                      .slice(0, 3)
-                      .map((p) => p.name)
-                      .join(', ') +
-                    (x.people.length > 3 ? ' и ещё ' + num(x.people.length - 3) : ''),
-            ),
-            row(
-              btn('values', 'Ввести данные'),
-              btn('import', 'Импорт Excel'),
-              can('export') && btn('template', '↓ Шаблон'),
-            ),
-            usesOrders(x) && btn('journal', 'Обновить из поручений'),
-            usesOrders(x) && orderHelp(x),
-            sm('Источник данных · ' + origin(x)),
-            x.carriedValues && sm('Предыдущие значения сохранены для ручного редактирования.'),
-            staleManual(x) &&
-              info('Период изменился. Для ручных данных потребуется подтвердить перенос значений.'),
-          ),
-        ),
-        box(
-          card(
-            pair(title(3, 'Показатели'), btn('add', '＋ Добавить')),
-            (x.type === 0 || x.type === 5) &&
-              !x.ms.some((m) => calculated(m) && gradeColumn(m.name) === 'grades') &&
-              '<div class="rc-grade-intro">' +
-                btn('grades', 'Оценки на ученика', 'rc-grade') +
-                sm('Шаблон для сравнения школ разной численности') +
-                '</div>',
-            !supportedOrders(x.type) &&
-              sm('Для этого состава доступны ручной ввод и импорт. Поручения назначаются школам и сотрудникам.'),
-            usesOrders(x) &&
-              sm(
-                'Поля «От» и «До» задают шкалу баллов. Значения за её пределами учитываются по ближайшей границе.',
-              ),
-            x.ms
-              .map(
-                (m, i) =>
-                  '<div class="rrmetric">' +
-                  box(
-                    sourceFields(x, m, i),
-                    '<div class="metricrow">' +
-                      field(
-                        calculated(m) ? 'A · Исходный показатель' : 'Название',
-                        input('m' + i + 'name', m.name, 'maxlength="70"'),
-                      ) +
-                      field('Вес, %', input('m' + i + 'w', m.w, 'type="number" min="0" max="100" step="0.01"')) +
-                      btn('remove', '×', '', i) +
-                      '</div>',
-                    calculationFields(x, m, i),
-                    row(
-                      sel(
-                        'm' + i + 'dir',
-                        [
-                          [1, 'Больше — лучше'],
-                          [-1, 'Меньше — лучше'],
-                        ],
-                        m.dir,
-                      ),
-                      (!calculated(m) || m.fixed) &&
-                        field('От', input('m' + i + 'min', m.min, 'type="number" class="score"')),
-                      (!calculated(m) || m.fixed) &&
-                        field('До', input('m' + i + 'max', m.max, 'type="number" class="score"')),
-                    ),
-                    metricHint(m),
-                  ) +
-                  '</div>',
-              )
-              .join(''),
-            pair(
-              btn('equal', 'Распределить поровну', 'bare'),
-              '<b id="rsum" class="' + (sum === 100 ? 'good' : 'bad') + '">Итого ' + num(sum) + '%</b>',
-            ),
-          ),
-          card(
-            title(4, 'Правила и публикация'),
-            grid(
-              field('Нет значения', sel('miss', ['Без места', 'Ноль за показатель'], x.miss)),
-              field('Равные баллы', sel('tie', ['Одинаковое место', 'Первый показатель', 'По алфавиту'], x.tie)),
-            ),
-            x.type !== 5 &&
-              field(
-                'Видимость для других пользователей',
-                sel('vis', ['Все участники', 'Только свой результат'], x.vis),
-              ),
-            grid(
-              field('Показать с', input('publishFrom', x.publishFrom, 'type="date"')),
-              field('Завершить после', input('publishTo', x.publishTo, 'type="date"')),
-            ),
-            sm(
-              'По умолчанию показ начинается с периода данных и длится до ручного завершения. Даты показа действуют для всех ролей. Автопересчёт выполняется, пока у автора открыт модуль.',
-            ),
-          ),
-          scheduleUI(x),
-        ),
+        field('Кого сравниваем', sel('type', choices, x.type)),
+        teacher()
+          ? field('Предмет', sel('subject', subjects(x), x.subject))
+          : field('Период данных', sel('period', periodOptions, x.period)),
       ),
-      '<div class="foot pair">' +
-        btn('cancel', 'Отмена') +
+      teacher() && field('Период данных', sel('period', periodOptions, x.period)),
+      grid(
+        field('Начало периода', input('start', x.start, 'type="date" required')),
+        field('Конец периода', input('end', x.end, 'type="date"')),
+      ),
+    );
+  }
+  function wizardRoster(x) {
+    const size = x.people.length;
+    const people = size
+      ? x.people
+          .slice(0, 3)
+          .map((p) => p.name)
+          .join(', ') + (size > 3 ? ' и ещё ' + num(size - 3) : '')
+      : 'Добавьте участников вручную или загрузите список из таблицы.';
+    const current = sourceOf(x.ms[0]);
+    const choices = [
+      [
+        'orders',
+        'Автоматический расчёт по поручениям',
+        '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1" fill="white"/><path d="m8.5 13 2.5 2.5 4.5-5"/>',
+      ],
+      [
+        'manual',
+        'Введите значения для каждого участника',
+        '<path d="m15 5 4 4M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z"/>',
+      ],
+      [
+        'excel',
+        'Загрузите файл с участниками и показателями',
+        '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M10 9v11"/>',
+      ],
+    ].filter(([key]) => key !== 'orders' || supportedOrders(x.type));
+    const single = x.ms.length === 1 && !calculated(x.ms[0]);
+    const files = dataFields(x).some((m) => sourceOf(m) === 'excel');
+    return box(
+      '<div class="wz-roster">' +
+        pair(
+          '<div><b>' + types[x.type] + ' · ' + num(size) + '</b>' + sm(people) + '</div>',
+          btn('people', size ? 'Выбрать участников' : 'Добавить участников'),
+        ) +
+        '</div>',
+      x.type === 5
+        ? sm('Свой список доступен только автору рейтинга.')
+        : x.dynamic && sm('Состав будет обновляться автоматически по выбранным фильтрам.'),
+      single ? '<h3>Источник данных</h3>' : '<h3>Источники данных</h3>',
+      single
+        ? '<div class="wz-options" role="group" aria-label="Источник данных">' +
+            choices
+              .map(
+                ([key, hint, icon]) =>
+                  '<button type="button" data-r="w-source" data-v="' +
+                  key +
+                  '" aria-pressed="' +
+                  (current === key) +
+                  '">' +
+                  '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                  icon +
+                  '</svg>' +
+                  '<strong>' +
+                  sourceNames[key] +
+                  '</strong>' +
+                  sm(hint) +
+                  '</button>',
+              )
+              .join('') +
+            '</div>'
+        : box(
+            '<b>' + e(origin(x)) + '</b>',
+            sm(
+              'Источники каждого показателя можно изменить на следующем шаге. Дополнительные поля формулы настраиваются на шаге «Расчёт».',
+            ),
+          ),
+      (files || x.type === 5) &&
         row(
-          !id || x.status === 0 ? btn('draft', 'Сохранить черновик') : '',
-          btn('preview', 'Предпросмотр'),
-          btn('save', id && x.status ? 'Сохранить и пересчитать' : 'Опубликовать', 'primary'),
+          btn('w-import', 'Загрузить таблицу'),
+          can('export') && btn('template', '↓ Шаблон', 'bare'),
+          files && !dataFields(x).some((m) => m.pendingImport) && sm('Данные из таблицы загружены'),
+        ),
+      single &&
+        current === 'manual' &&
+        sm('После выбора показателей вы сможете ввести значения на шаге «Расчёт».'),
+      single &&
+        current === 'orders' &&
+        sm('Дальше выберите, что сравнивать, например количество исполненных поручений или время исполнения.'),
+      x.carriedValues && sm('Предыдущие значения сохранены для ручного редактирования.'),
+      staleManual(x) && info('Период изменился. Для ручных данных потребуется подтвердить перенос значений.'),
+    );
+  }
+  const weightSum = (x) => round(x.ms.reduce((sum, m) => sum + m.w, 0));
+  function wizardMetrics(x) {
+    const sum = weightSum(x),
+      many = x.ms.length > 1;
+    const preset =
+      (x.type === 0 || x.type === 5) && !x.ms.some((m) => calculated(m) && gradeColumn(m.name) === 'grades');
+    return box(
+      ...x.ms.map(
+        (m, i) =>
+          '<div class="wz-metric">' +
+          box(
+            many && pair('<b>Показатель ' + (i + 1) + '</b>', btn('remove', 'Удалить', 'bare', i)),
+            sourceFields(x, m, i),
+            '<div class="wz-name">' +
+              field(
+                calculated(m) ? 'A · Исходный показатель' : 'Название в рейтинге',
+                input('m' + i + 'name', m.name, 'maxlength="70"'),
+              ) +
+              (many || m.w !== 100
+                ? field('Вес, %', input('m' + i + 'w', m.w, 'type="number" min="0.01" max="100" step="0.01"'))
+                : '') +
+              '</div>',
+            m.key === 'orders' && sm(orderMeasures[m.kind][1]),
+            calculated(m) && sm('Результат — ' + metricLabel(m) + '. Формулу можно изменить на следующем шаге.'),
+          ) +
+          '</div>',
+      ),
+      (many || x.ms[0].w !== 100) &&
+        pair(
+          btn('equal', 'Распределить поровну', 'bare'),
+          '<b id="rsum" class="' + (sum === 100 ? 'good' : 'bad') + '">Итого ' + num(sum) + '%</b>',
+        ),
+      pair(
+        btn('add', '＋ Добавить показатель'),
+        preset && row(sm('Готовый шаблон'), btn('grades', 'Оценки на ученика', 'rc-grade')),
+      ),
+    );
+  }
+  function wizardCalculation(x) {
+    const fields = dataFields(x),
+      local = fields.filter((m) => m.key !== 'orders');
+    const filled = local.length
+      ? x.people.filter((p) => local.every((m) => x.values[p.id]?.[m.id] != null)).length
+      : 0;
+    const many = x.ms.length > 1;
+    const blocks = x.ms.map((m, i) => {
+      const direction = field(
+        'Лучший результат',
+        sel(
+          'm' + i + 'dir',
+          [
+            [1, 'Больше — лучше'],
+            [-1, 'Меньше — лучше'],
+          ],
+          m.dir,
+        ),
+      );
+      const scale =
+        (!calculated(m) || m.fixed) &&
+        grid(
+          field('Минимум', input('m' + i + 'min', m.min, 'type="number" step="any"')),
+          field('Максимум', input('m' + i + 'max', m.max, 'type="number" step="any"')),
+        );
+      const settings = box(
+        calculated(m) ? calculationFields(x, m, i, direction) : grid(calculationFields(x, m, i), direction),
+        scale,
+        scale && sm('Границы шкалы соответствуют 0 и 100 баллам. Для «Меньше — лучше» шкала обратная.'),
+      );
+      const name = (calculated(m) ? 'A · ' : '') + e(m.name);
+      if (!many) return box('<b>' + name + '</b>', settings);
+      const mode = calculationModes.find(([k]) => k === (m.method || 'absolute'))?.[1];
+      const expanded = wExpanded.get(m.id) ?? i === 0;
+      return (
+        '<details class="wz-calc" data-metric="' +
+        e(m.id) +
+        '" ' +
+        (expanded ? 'open' : '') +
+        '><summary><b>' +
+        name +
+        '</b>' +
+        sm(mode + ' · ' + num(m.w) + '%') +
+        '</summary>' +
+        settings +
+        '</details>'
+      );
+    });
+    const dataButtons = row(
+      btn('values', 'Ввести данные'),
+      btn('import', 'Импорт Excel'),
+      can('export') && btn('template', '↓ Шаблон', 'bare'),
+    );
+    const autoInfo =
+      usesOrders(x) &&
+      '<details class="wz-order-help"><summary>Как учитываются поручения</summary>' + orderHelp(x) + '</details>';
+    return box(
+      ...blocks,
+      '<div class="wz-data">' +
+        box(
+          pair(
+            '<h3>Данные участников</h3>',
+            local.length
+              ? sm('Заполнено полностью — ' + num(filled) + ' из ' + num(x.people.length))
+              : sm('Из модуля «Поручения»'),
+          ),
+          local.some((m) => m.pendingImport) && sm('Загрузите таблицу и выберите столбцы для импорта.'),
+          usesOrders(x) &&
+            pair(
+              sm('Поручения пересчитаются автоматически перед проверкой.'),
+              btn('journal', 'Обновить из поручений'),
+            ),
+          local.length
+            ? dataButtons
+            : '<details class="wz-other"><summary>Ввести другие значения</summary>' + dataButtons + '</details>',
+          autoInfo,
         ) +
         '</div>',
     );
   }
+  document.addEventListener(
+    'toggle',
+    (event) => {
+      const row = event.target;
+      if (row.matches?.('#rr .wz-calc')) wExpanded.set(row.dataset.metric, row.open);
+    },
+    true,
+  );
+
+  function wizardRules(x) {
+    return box(
+      grid(
+        field('Если нет значения', sel('miss', ['Без места', 'Ноль за показатель'], x.miss)),
+        field('При равных баллах', sel('tie', ['Одинаковое место', 'Первый показатель', 'По алфавиту'], x.tie)),
+      ),
+      x.type !== 5
+        ? field('Видимость результатов', sel('vis', ['Все участники', 'Только свой результат'], x.vis))
+        : sm('Рейтинг со своим списком доступен только автору.'),
+      grid(
+        field('Показать с', input('publishFrom', x.publishFrom, 'type="date"')),
+        field('Завершить после', input('publishTo', x.publishTo, 'type="date"')),
+      ),
+      sm('Оставьте даты пустыми, чтобы показывать рейтинг с начала периода до ручного завершения.'),
+      scheduleUI(x),
+    );
+  }
+  function wizardReview(x) {
+    const schedule = x.schedule || { mode: 'daily' };
+    const mode =
+      schedule.mode === 'custom'
+        ? schedule.dates.map(pretty).join(', ')
+        : fixModes.find(([k]) => k === schedule.mode)?.[1];
+    return box(
+      '<div class="wz-summary">' +
+        box(
+          pair('<h3>' + e(x.title) + '</h3>', btn('w-step', 'Изменить', 'bare', 1)),
+          x.desc && sm(x.desc),
+          grid(
+            '<div><b>' +
+              types[x.type] +
+              ' · ' +
+              num(x.people.length) +
+              '</b>' +
+              sm(period(x)) +
+              sm('При равенстве — ' + x.tie.toLowerCase()) +
+              sm('Пропуски — ' + x.miss.toLowerCase()) +
+              '</div>',
+            '<div><b>' +
+              e(x.type === 5 ? 'Только автор' : x.vis) +
+              '</b>' +
+              sm(
+                'Показ с ' +
+                  pretty(x.publishFrom || x.start) +
+                  (x.publishTo ? ' по ' + pretty(x.publishTo) : ' до ручного завершения'),
+              ) +
+              sm('Фиксация · ' + mode) +
+              '</div>',
+          ),
+        ) +
+        '</div>',
+      results(x, true),
+    );
+  }
+  function editor(x) {
+    const screens = [wizardBasics, wizardRoster, wizardMetrics, wizardCalculation, wizardRules, wizardReview];
+    const [, heading, hint] = wizardSteps[wStep - 1];
+    return (
+      '<div class="wz" data-step="' +
+      wStep +
+      '">' +
+      pair(
+        row(
+          '<button type="button" class="bare wz-exit" data-r="cancel" aria-label="Выйти из настройки">←</button>',
+          '<h1>' + (id ? 'Изменение рейтинга' : 'Создание рейтинга') + '</h1>',
+        ),
+        btn('ai', '✦ ИИ-помощник', 'chosen'),
+      ) +
+      '<div class="wz-card">' +
+      wizardNav() +
+      '<section class="wz-body" aria-labelledby="wz-heading"><header><h2 tabindex="-1" id="wz-heading">' +
+      heading +
+      '</h2>' +
+      sm(hint) +
+      '</header>' +
+      '<div id="wz-error" role="alert"></div>' +
+      screens[wStep - 1](x) +
+      '</section>' +
+      '<div class="wz-footer">' +
+      (wStep === 1 ? btn('cancel', 'Отмена', 'bare') : btn('w-back', '← Назад', 'bare')) +
+      (!id || x.status === 0 ? btn('draft', 'Сохранить черновик') : '') +
+      (wStep === 6
+        ? btn('save', id && x.status ? 'Сохранить и пересчитать' : 'Опубликовать', 'primary')
+        : btn('w-next', wStep === 5 ? 'Проверить рейтинг →' : 'Далее →', 'primary')) +
+      '</div></div></div>'
+    );
+  }
+
+  function revealStep(n) {
+    wStep = n;
+    wReached = Math.max(n, wReached);
+    paint();
+    window.scrollTo(0, 0);
+    $('#wz-heading')?.focus({ preventScroll: true });
+  }
+  function checkStep(x, n) {
+    if (n === 1) {
+      if (!x.title.trim()) throw Error('Введите название рейтинга.');
+      if (!x.start || (x.end && x.end < x.start)) throw Error('Проверьте даты начала и конца периода.');
+    }
+    if (n === 2) {
+      if (!x.people.length) throw Error('Добавьте хотя бы одного участника или загрузите список из таблицы.');
+      checkScope(x);
+    }
+    if (n === 3) {
+      if (x.ms.some((m) => !m.name.trim())) throw Error('Укажите название для каждого показателя.');
+      if (new Set(x.ms.map((m) => norm(m.name))).size !== x.ms.length)
+        throw Error('Дайте показателям разные названия.');
+      if (x.ms.some((m) => !Number.isFinite(m.w) || m.w <= 0) || weightSum(x) !== 100)
+        throw Error('Задайте каждому показателю положительный вес. Сумма весов должна быть равна 100%.');
+    }
+    if (n === 4) {
+      if (x.ms.some((m) => ![m.min, m.max].every(Number.isFinite) || m.min >= m.max))
+        throw Error('Укажите границы шкалы. Максимум должен быть больше минимума.');
+      validate(x, false);
+      const inputs = dataFields(x);
+      if (!usesOrders(x) && !x.people.some((p) => inputs.some((m) => x.values[p.id]?.[m.id] != null)))
+        throw Error('Внесите данные участников вручную или загрузите таблицу Excel.');
+      for (const m of inputs.filter((m) => m.key !== 'orders' && !isRaw(m))) {
+        const p = x.people.find((p) => dataError(m, x.values[p.id]?.[m.id] ?? null));
+        if (p)
+          throw Error(
+            p.name + ' · ' + m.name + ' вне диапазона ' + m.min + '…' + m.max + '. Проверьте шкалу и данные.',
+          );
+      }
+    }
+    if (n === 5) {
+      if (x.publishTo && x.publishTo < (x.publishFrom || x.start))
+        throw Error('Дата завершения не может быть раньше начала показа.');
+      validateSchedule(x, get());
+    }
+  }
+  async function goWizard(target) {
+    if (
+      !edit ||
+      !Number.isInteger(target) ||
+      target < 1 ||
+      target > 6 ||
+      target === wStep ||
+      target > Math.max(wStep + 1, wReached)
+    )
+      return;
+    if (target > wStep) {
+      for (let i = 1; i < target; i++) {
+        try {
+          checkStep(edit, i);
+        } catch (err) {
+          if (i === 4) for (const m of edit.ms) wExpanded.set(m.id, true);
+          if (wStep !== i || i === 4) revealStep(i);
+          throw err;
+        }
+      }
+      if (target === 6) return act('preview');
+    }
+    revealStep(target);
+  }
+  function changeSource(x, i, key, v) {
+    const m = x.ms[i];
+    if (key === 'key' && sourceOf(m) === v) return;
+    if (
+      key === 'key' &&
+      v === 'orders' &&
+      x.people.some((p) => x.values[p.id]?.[m.id] != null) &&
+      !confirm('Использовать данные из поручений вместо введённых значений этого показателя?')
+    )
+      return;
+    editSource(x, m, i, key, v);
+    const next = x.ms[i];
+    if (next !== m && m.method)
+      for (const prop of ['method', 'args', 'expr', 'unit', 'output', 'fixed', 'previousScale'])
+        next[prop] = m[prop];
+    x.source = origin(x);
+  }
+  function uploadRoster(x) {
+    if (!manualConsent(x)) return;
+    const m = x.ms[0];
+    const detect =
+      !x.status &&
+      x.ms.length === 1 &&
+      !calculated(m) &&
+      m.key !== 'orders' &&
+      m.name === 'Показатель 1' &&
+      !x.people.some((p) => x.values[p.id]?.[m.id] != null);
+    startFile(detect);
+    imp.keepType = true;
+    paint();
+  }
+  function autoWeights(x) {
+    const weights = x.ms.map((m) => m.w);
+    return weightSum(x) === 100 && Math.max(...weights) - Math.min(...weights) < 0.01 * x.ms.length;
+  }
+
   // Only order the displayed rows. Rank, tie-breaking, visible aliases and
   // comparisons with the previous date all come from the original ranking.
   const nameOrder = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
@@ -3959,11 +4291,6 @@
             ),
       );
     }
-    if (panel === 'preview') {
-      wide = true;
-      t = 'Предпросмотр';
-      v = results(edit, true);
-    }
     return (
       '<div class="shade"><div class="drawer ' +
       (wide ? 'wide' : '') +
@@ -4009,7 +4336,7 @@
     }
   }
   function error(err) {
-    let out = $('#rerror');
+    let out = $('#rerror') || $('#wz-error');
     if (!out) {
       out = document.createElement('div');
       out.id = 'rerror';
@@ -4151,6 +4478,7 @@
           let pool = dirRows();
           if (!pool.length) throw Error('Выберите участников.');
           edit = fresh(dt);
+          startWizard();
           edit.people = pool;
           panel = null;
         }
@@ -4159,6 +4487,7 @@
       case 'excelnew':
         if (!create()) return;
         edit = fresh(a === 'new' || teacher() ? undefined : 5);
+        startWizard();
         if (a === 'excelnew') startFile(!teacher());
         break;
       case 'cancel':
@@ -4173,11 +4502,14 @@
         break;
       case 'edit':
         edit = copy(x);
+        startWizard(x.status ? 1 : Math.min(5, Math.max(1, Number(x.wizardStep) || 1)), !!x.status);
         panel = null;
         break;
       case 'copy':
         if (!create()) return;
         edit = copy(x);
+        startWizard(1, true);
+        delete edit.wizardStep;
         delete edit.frames;
         delete edit.epochs;
         delete edit.captureFrom;
@@ -4231,6 +4563,7 @@
       case 'file':
       case 'sync':
         edit = copy(x);
+        startWizard(4, true);
         panel = null;
         paint();
         return act(a === 'manual' ? 'values' : a === 'file' ? 'import' : 'journal');
@@ -4265,15 +4598,47 @@
       case 'applyai':
         if (!proposal) return;
         edit = proposal;
+        startWizard();
         panel = null;
         break;
+      case 'w-step':
+        if (+v <= wReached) return goWizard(+v);
+        return;
+      case 'w-next':
+        return goWizard(wStep + 1);
+      case 'w-back':
+        return goWizard(wStep - 1);
+      case 'w-source':
+        if (wStep === 2 && edit.ms.length === 1 && !calculated(edit.ms[0]) && Object.hasOwn(sourceNames, v)) {
+          changeSource(edit, 0, 'key', v);
+          paint();
+        }
+        return;
+      case 'w-import':
+        return uploadRoster(edit);
       case 'add': {
+        const auto = autoWeights(edit),
+          excel = edit.ms.every((m) => sourceOf(m) === 'excel');
         addMetric(edit);
-        break;
+        if (excel) {
+          const last = edit.ms.at(-1);
+          last.source = sourceNames.excel;
+          last.pendingImport = true;
+          edit.source = origin(edit);
+        }
+        if (auto) equal(edit);
+        paint();
+        $('[data-f=m' + (edit.ms.length - 1) + 'key]')?.focus();
+        return;
       }
       case 'remove':
         if (edit.ms.length === 1) throw Error('Нужен хотя бы один показатель.');
-        edit.ms.splice(+v, 1);
+        {
+          const auto = autoWeights(edit);
+          edit.ms.splice(+v, 1);
+          if (auto || edit.ms.length === 1) equal(edit);
+          edit.source = origin(edit);
+        }
         break;
       case 'equal':
         equal(edit);
@@ -4318,7 +4683,7 @@
         validate(y, false);
         if (!y.start || (y.end && y.end < y.start)) throw Error('Проверьте период расчёта.');
         busy = true;
-        let el = $('[data-r=' + a + ']'),
+        let el = a === 'preview' ? $('[data-r=w-next]') : $('[data-r=' + a + ']'),
           old = el?.textContent;
         if (el) {
           el.disabled = true;
@@ -4328,14 +4693,24 @@
           await deferred();
           if (!edit || edit.id !== y.id || !own(y)) return;
           refresh(y);
-          if (a !== 'journal') validate(y);
+          if (a !== 'journal') {
+            try {
+              validate(y);
+            } catch (err) {
+              if (a === 'preview') revealStep(4);
+              throw err;
+            }
+          }
           if (a === 'save') {
+            delete y.wizardStep;
             delete y.carriedValues;
             await save(y, y.status || 1);
           } else {
             edit = y;
-            if (a === 'preview') panel = a;
-            else toast('Значения обновлены. Проверьте предпросмотр.');
+            if (a === 'preview') {
+              panel = null;
+              wStep = wReached = 6;
+            } else toast('Значения обновлены. Результаты появятся на шаге «Проверка».');
           }
         } finally {
           busy = false;
@@ -4347,13 +4722,20 @@
         break;
       }
       case 'draft':
-        await save(copy(edit), 0);
+        if (!edit.title.trim()) {
+          if (wStep !== 1) revealStep(1);
+          throw Error('Введите название для черновика.');
+        }
+        await save({ ...copy(edit), wizardStep: Math.min(wStep, 5) }, 0);
         break;
       default:
         panel = a;
     }
     paint();
-    if (!panel && !['equal', 'add', 'remove', 'fav'].includes(a)) window.scrollTo(0, 0);
+    if (edit && !panel && ['preview', 'new', 'edit', 'fromdir', 'copy', 'applyai'].includes(a)) {
+      window.scrollTo(0, 0);
+      $('#wz-heading')?.focus({ preventScroll: true });
+    } else if (!panel && !['equal', 'add', 'remove', 'fav', 'journal'].includes(a)) window.scrollTo(0, 0);
   }
   document.addEventListener('click', (ev) => {
     let el = ev.target.closest('#rr [data-r]');
@@ -4366,6 +4748,16 @@
   });
   document.addEventListener('keydown', (ev) => {
     if (!document.querySelector('#rr')) return;
+    if (
+      ev.key === 'Enter' &&
+      edit &&
+      !panel &&
+      ev.target.matches('#rr .wz input[data-f=title],#rr .wz input[data-f=desc]')
+    ) {
+      ev.preventDefault();
+      act('w-next').catch(error);
+      return;
+    }
     if (ev.key === 'Enter' && ev.target.dataset.f === 'fix-date') {
       ev.preventDefault();
       act('fix-add').catch(error);
@@ -4434,6 +4826,8 @@
         filter[k] = v;
         return repaintInput(k, el);
       }
+      const notice = $('#wz-error');
+      if (notice?.firstChild) notice.replaceChildren();
       if (k.startsWith('fix-')) return scheduleInput(k, v, el);
       const arg = /^arg(\d+)_(\d+)_(name|source|kind)$/.exec(k);
       if (arg) {
@@ -4447,12 +4841,7 @@
         let m = edit.ms[match[1]],
           key = match[2];
         if (key === 'key' || key === 'kind') {
-          editSource(edit, m, +match[1], key, v);
-          const next = edit.ms[+match[1]];
-          if (next !== m && m.method)
-            for (const prop of ['method', 'args', 'expr', 'unit', 'output', 'fixed', 'previousScale'])
-              next[prop] = m[prop];
-          edit.source = origin(edit);
+          changeSource(edit, +match[1], key, v);
           return paint();
         }
         if (key === 'method') {
@@ -4477,12 +4866,23 @@
         m[key] = key === 'name' ? v : v === '' ? NaN : +v;
         let s = round(edit.ms.reduce((sum, z) => sum + z.w, 0)),
           out = $('#rsum');
+        if (!out) return;
         out.textContent = 'Итого ' + num(s) + '%';
         out.className = s === 100 ? 'good' : 'bad';
         return;
       }
       if (k === 'type') {
-        if (!confirm('Сменить объект и заново выбрать участников и показатели?')) return paint();
+        if (
+          (id ||
+            wReached > 1 ||
+            edit.selection ||
+            edit.ms.length > 1 ||
+            Object.keys(edit.values).length ||
+            calculated(edit.ms[0])) &&
+          !confirm('При смене типа нужно заново выбрать участников и показатели. Продолжить?')
+        )
+          return paint();
+        wReached = 1;
         let d = fresh(+v);
         Object.assign(edit, {
           type: +v,
