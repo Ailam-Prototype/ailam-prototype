@@ -11,14 +11,6 @@
     date = () => A.today(),
     now = () => new Date().toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' }),
     types = ['Школы', 'Классы', 'Ученики', 'Учителя', 'Директора', 'Свой список'],
-    metrics = [
-      'Качество знаний',
-      'Посещаемость',
-      'Успеваемость',
-      'Выполнение заданий',
-      'Исполнение поручений',
-      'Баллы комиссии',
-    ],
     states = ['Черновик', 'Действует', 'Приостановлен', 'Завершён', 'Запланирован', 'Архив'],
     schools = ['1', '2', '3'],
     admins = ['rankadmin', 'rankuo', 'rankschool'],
@@ -74,8 +66,6 @@
     stat = (a, v, b = '') => card(sm(a) + '<div class="num">' + e(v) + '</div>' + sm(b)),
     title = (n, t) => '<h2><span class="ic">' + n + '</span>' + t + '</h2>';
   const reg = window.Registry14,
-    keys = ['quality', 'attendance', 'pass', 'tasks', 'orders', 'manual'],
-    journalKeys = keys.slice(0, 3),
     native = ['1', '2', '3'],
     isParent = () => me()?.id === 'parent';
   const originalStudent = D.people['student-school'];
@@ -96,26 +86,226 @@
     if (id !== 'parent') return rawEnter.call(UI, id, ...args);
     window.AilamEntry.startV1(id, { view: 'rankings' });
   };
-  const sourceName = (k) =>
-    journalKeys.includes(k)
-      ? 'Электронный журнал'
-      : k === 'tasks'
-        ? 'LMS · демо'
-        : k === 'orders'
-          ? 'Поручения · демо'
-          : 'Ручной ввод';
-  const definitions = [
-    'Доля оценок 4 и 5 среди выставленных',
-    'Доля посещённых занятий среди отмеченных',
-    'Доля оценок от 3 до 5 среди выставленных',
-    'Доля выполненных заданий',
-    'Доля поручений, выполненных в срок',
-    'Значения из Excel или ручной ввод',
-  ];
-  function metric(k, w = 100, manual = false) {
-    let key = manual ? 'manual' : keys[k];
-    return { id: uid(), key, name: metrics[k], min: 0, max: 100, w, dir: 1, source: sourceName(key) };
+  // Manual entry and Excel share editable numeric cells. Keep their distinct provenance.
+  const sourceNames = { orders: 'Айлам / Поручения', manual: 'Ручной ввод', excel: 'Импорт из таблицы' };
+  const orderMeasures = {
+    done: ['Исполнено поручений', 'Количество принятых результатов.', 1, 10],
+    hours: [
+      'Среднее время исполнения, ч',
+      'Среднее число часов от назначения до сдачи принятого результата. Если сдача не зафиксирована, учитывается время приёмки.',
+      -1,
+      168,
+    ],
+    share: ['Доля исполненных, %', 'Принятые результаты в процентах от всех назначенных поручений.', 1, 100],
+    ontime: [
+      'Исполнено в срок, %',
+      'Доля сданных вовремя среди принятых поручений с известными сроком и временем исполнения.',
+      1,
+      100,
+    ],
+    late: [
+      'Просрочено поручений',
+      'Срок истёк, результат не принят и не ожидает проверки либо принят после опоздания. Учитывается дата сдачи.',
+      -1,
+      10,
+    ],
+    returned: ['Возвраты на доработку', 'Количество возвратов, включая повторные по одному поручению.', -1, 10],
+    assigned: ['Назначено поручений', 'Все поручения, назначенные участнику за период.', 1, 10],
+    review: ['На проверке', 'Количество результатов, переданных на проверку и ожидающих решения.', 1, 10],
+    progress: ['В работе', 'Поручения со статусом «В работе».', 1, 10],
+    failed: ['Не исполнено', 'Количество поручений с итоговым статусом «Не исполнено».', -1, 10],
+  };
+  const supportedOrders = (t) => [0, 3, 4].includes(t);
+  const usesOrders = (x) => x.ms.some((m) => m.key === 'orders');
+  const sourceOf = (m) =>
+    m.key === 'orders'
+      ? 'orders'
+      : m.pendingImport || ['Excel', sourceNames.excel].includes(m.source)
+        ? 'excel'
+        : 'manual';
+  function orderMetric(kind = 'done', w = 100) {
+    const [name, , dir, max] = orderMeasures[kind];
+    return { id: uid(), key: 'orders', kind, name, min: 0, max, w, dir, source: sourceNames.orders };
   }
+  function manualMetric(name = 'Показатель 1', w = 100, excel = false) {
+    return {
+      id: uid(),
+      key: 'manual',
+      name,
+      min: 0,
+      max: 100,
+      w,
+      dir: 1,
+      source: excel ? sourceNames.excel : sourceNames.manual,
+      ...(excel ? { pendingImport: true } : {}),
+    };
+  }
+  const assignmentRows = () =>
+    typeof state !== 'undefined' && Array.isArray(state.assignments) ? state.assignments : [];
+  // Workflow logs use local Russian timestamps, while seeded rows use Moscow ISO strings.
+  function orderStamp(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return null;
+    const ru = raw.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:,?\s+(\d\d?):(\d\d)(?::(\d\d))?)?/);
+    const ms = ru
+      ? new Date(+ru[3], +ru[2] - 1, +ru[1], +(ru[4] || 0), +(ru[5] || 0), +(ru[6] || 0)).getTime()
+      : Date.parse(
+          /(?:Z|[+-]\d\d:?\d\d)$/i.test(raw)
+            ? raw
+            : raw.replace(' ', 'T') + (raw.length === 10 ? 'T00:00' : '') + '+03:00',
+        );
+    if (!Number.isFinite(ms)) return null;
+    return { ms, day: new Date(ms + 10800000).toISOString().slice(0, 10), timed: raw.includes(':') };
+  }
+  function orderEvents(r) {
+    return (r.history || [])
+      .map((h) => ({ text: h.text || '', at: orderStamp(h.at) }))
+      .filter((e) => e.at)
+      .sort((a, b) => b.at.ms - a.at.ms);
+  }
+  function orderStatus(text) {
+    const status = text.match(
+      /^Статус:\s*(На проверке|В работе|Исполнено|Не исполнено|Принято|Новое|На доработке)/i,
+    );
+    if (status) return status[1];
+    if (/^(Выполнение принято|Результат учреждения принят)/i.test(text)) return 'Исполнено';
+    if (/^Результат .*на проверку/i.test(text)) return 'На проверке';
+    if (/^(Возврат:|Возвращено на доработку|Возобновлено исполнение)/i.test(text)) return 'На доработке';
+    if (/^(Завершён этап|Сдан результат по этапу|Этап «)/i.test(text)) return 'В работе';
+    return '';
+  }
+  // Track only fields which can affect a calculation. No assignment text or attachments are copied to ratings.
+  function orderRevision() {
+    const part = (r) => [
+      r.executorId,
+      r.orgId,
+      r.status,
+      r.due,
+      r.baseDate,
+      r.returns,
+      r.createdAt,
+      r.completedAt,
+      r.history?.map((h) => [h.at, orderStatus(h.text || '')]),
+    ];
+    return JSON.stringify(
+      assignmentRows().map((t) => [
+        t.id,
+        part(t),
+        t.stageMode,
+        t.stageMode ? t.stages?.map((s) => s.members?.map((m) => [m.executorId, m.completedAt])) : null,
+        t.executions?.map(part),
+      ]),
+    );
+  }
+  function buildOrderFacts() {
+    return assignmentRows().map((t) => {
+      const events = orderEvents(t);
+      const issued =
+        events.find((e) => /^(Поручение (создано|поставлено)|Поставлено поручение)/i.test(e.text))?.at ||
+        orderStamp(t.createdAt) ||
+        orderStamp(t.baseDate);
+      return {
+        t,
+        issued,
+        events,
+        branches: (t.executions || []).map((row) => ({ row, events: orderEvents(row) })),
+      };
+    });
+  }
+  function orderOutcome(t, r, events, issued, stop, stage = null) {
+    const history = events.filter((e) => e.at.day <= stop);
+    const statusLog = history.map((e) => ({ at: e.at, status: orderStatus(e.text) })).filter((e) => e.status);
+    const later = events.some((e) => e.at.day > stop && orderStatus(e.text));
+    const status = later ? statusLog[0]?.status || 'Новое' : r.status;
+    const accepted = ['Исполнено', 'Принято'].includes(status);
+    const received = statusLog.find((e) => ['Исполнено', 'Принято'].includes(e.status))?.at;
+    const submitted = statusLog.find((e) => ['На проверке', 'На доработке', 'Не исполнено'].includes(e.status));
+    const report = submitted?.status === 'На проверке' ? submitted.at : null;
+    const completed = stage?.end || report || received || orderStamp(r.completedAt);
+    const start = stage?.start || issued;
+    const finish = accepted && completed?.day <= stop ? completed : null;
+    const hours = finish?.timed && start?.timed && finish.ms >= start.ms ? (finish.ms - start.ms) / 3600000 : null;
+    const pastDeadline = events.some((e) => e.at.day > stop && /^Срок изменён:/.test(e.text));
+    const due = pastDeadline
+      ? history.find((e) => /^Срок изменён:/.test(e.text))?.text.match(/\d{4}-\d{2}-\d{2}/)?.[0] || t.due
+      : r.due || t.due;
+    const returns = statusLog.filter((e) => e.status === 'На доработке').length;
+    const late =
+      !!due &&
+      (accepted
+        ? !!finish && finish.day > due
+        : status === 'На проверке'
+          ? !!report && report.day > due
+          : due < stop);
+    return {
+      status,
+      accepted,
+      hours,
+      late,
+      ontime: finish && due ? finish.day <= due : null,
+      returns: later ? returns : Math.max(returns, Number(r.returns) || 0),
+    };
+  }
+  function orderTotals(x, stop, facts) {
+    const school = x.type === 0;
+    const target = (id) => (school ? D.people[id]?.org : id);
+    const groups = new Map();
+    for (const { t, issued, events, branches } of facts) {
+      if (!issued || issued.day > stop) continue;
+      // One assignment per participant. An institution's return overrides the common status.
+      const byPerson = new Map();
+      const add = (id, row, history, stage = null) => {
+        if (id && (!stage || stage.start.day <= stop)) byPerson.set(String(id), { row, history, stage });
+      };
+      if (t.stageMode && t.stages?.length) {
+        let start = issued;
+        for (const s of t.stages) {
+          const members = s.members || [];
+          if (!members.length || !start || start.day > stop) break;
+          let last = null,
+            complete = true;
+          for (const m of members) {
+            const end = orderStamp(m.completedAt);
+            if (!end || end.day > stop) complete = false;
+            else if (!last || end.ms > last.ms) last = end;
+            const key = target(m.executorId);
+            add(key, t, events, school ? null : { start: byPerson.get(key)?.stage?.start || start, end });
+          }
+          if (!complete) break;
+          start = last;
+        }
+      } else add(target(t.executorId) || (school ? t.organizationId : null), t, events);
+      for (const branch of branches)
+        add(school ? branch.row.orgId : branch.row.executorId, branch.row, branch.events);
+      for (const [id, { row, history, stage }] of byPerson) {
+        const assigned = stage?.start || issued;
+        if (assigned.day < x.start) continue;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(orderOutcome(t, row, history, issued, stop, stage));
+      }
+    }
+    const result = new Map();
+    for (const [id, rows] of groups) {
+      const count = (fn) => rows.filter(fn).length;
+      const done = count((r) => r.accepted),
+        times = rows.filter((r) => r.hours != null),
+        dated = count((r) => r.ontime != null);
+      result.set(id, {
+        assigned: rows.length,
+        done,
+        share: round((done * 100) / rows.length),
+        hours: times.length ? round(times.reduce((sum, r) => sum + r.hours, 0) / times.length) : null,
+        ontime: dated ? round((100 * count((r) => r.ontime)) / dated) : null,
+        late: count((r) => r.late),
+        returned: rows.reduce((sum, r) => sum + r.returns, 0),
+        review: count((r) => r.status === 'На проверке'),
+        progress: count((r) => r.status === 'В работе'),
+        failed: count((r) => r.status === 'Не исполнено'),
+      });
+    }
+    return result;
+  }
+
   function people(t, actor = me()) {
     if (t === 5 || !actor) return [];
     let scope = new Set(reg.scope(actor));
@@ -145,7 +335,7 @@
       vis: 'Все участники',
       miss: 'Без места',
       tie: 'Одинаковое место',
-      ms: [metric(t === 5 ? 5 : t === 4 ? 4 : 0)],
+      ms: [supportedOrders(t) ? orderMetric() : manualMetric()],
       values: {},
       history: [],
     };
@@ -177,8 +367,7 @@
   function track(x, old) {
     x.history = [snapshot(old), ...old.history].slice(0, 20);
   }
-  let legacy = false,
-    activeUser = '',
+  let activeUser = '',
     db,
     filter,
     edit,
@@ -297,9 +486,8 @@
     let days = dueDates(old, today);
     if (!days.length) return;
     const auto = old.ms.some((m) => m.key !== 'manual');
-    const hasJournal = old.type < 4 && old.ms.some((m) => journalKeys.includes(m.key));
+    const facts = auto ? buildOrderFacts() : null;
     const example = old.source === 'Пример · демонстрационные данные';
-    const journal = hasJournal && !example ? historicalJournal(old, days) : null;
     const frozen = { ...old, values: copy(old.values) };
     let prevStop = null;
     for (const day of days) {
@@ -309,7 +497,7 @@
         continue;
       }
       if (auto) {
-        fill(frozen, day, journal?.(day));
+        fill(frozen, day, facts);
         frozen.source = old.source;
       }
       saveFrame(next, frozen, day, writes, example ? 'demo' : 'close');
@@ -334,7 +522,7 @@
       for (let n = 3; n >= 1; n--) {
         const d = A.plus(today, -n);
         if (d < x.start) continue;
-        fill(y, d);
+        fillSample(y, d);
         y.source = x.source;
         saveFrame(x, y, d, writes, 'demo');
       }
@@ -416,8 +604,8 @@
       (frames.at(-1).kind === 'finish' || frames.at(-1).day === live.publishTo);
     const prior = frames[pos - (final ? 2 : 1)];
     const state = (dateView = { live, day: asofDay, actor: me().id, frames, result: null });
-    if (!frame && !prior) return (state.result = live);
-    const primary = frame ? readFrame(live, frame) : Promise.resolve({ ...live });
+    if (!frame && !prior) return (state.result = liveResults(live));
+    const primary = frame ? readFrame(live, frame) : Promise.resolve({ ...liveResults(live) });
     Promise.all([primary, prior ? readFrame(live, prior) : null])
       .then(([x, prev]) => {
         if (dateView !== state || state.actor !== me()?.id) return;
@@ -434,95 +622,6 @@
         paint();
       });
     return null;
-  }
-
-  // Lessons from P.lessons are ordered by date. A cursor per school consumes
-  // each lesson once and never edits the shared calendar or the live rating.
-  function historicalJournal(x, days) {
-    const year = calendarYear(x);
-    const today = date();
-    const owner = D.people[x.owner] || me();
-    const scope = reg.scope(owner);
-    if (!days.length || x.type > 3) return () => new Map();
-    if (
-      !x.start ||
-      !Number.isInteger(year) ||
-      year < 2020 ||
-      year > 2040 ||
-      (x.end && (x.end < x.start || x.end > year + 1 + '-08-31'))
-    ) {
-      throw Error('Для журнала выберите даты одного учебного года.');
-    }
-    const last = days[days.length - 1];
-    if (last >= today) throw Error('Для фиксации нужен завершённый день.');
-    const totals = new Map(),
-      streams = [];
-    for (const org of native) {
-      if (!scope.includes(org)) continue;
-      const selected = x.people.filter((p) => p.org === org && !p.synthetic);
-      if (!selected.length) continue;
-      for (const p of selected) {
-        totals.set(p.id, { marks: 0, good: 0, passed: 0, known: 0, present: 0 });
-      }
-      if (last >= x.start) {
-        streams.push({ org, lessons: P.lessons(org, year), data: A.read(org, year), cursor: 0 });
-      }
-    }
-    function addGrade(t, grade) {
-      if (!Number.isFinite(grade)) return;
-      t.marks++;
-      if (grade >= 4) t.good++;
-      if (grade >= 3) t.passed++;
-    }
-    const rate = (n, d) => (d ? Math.round((n / d) * 100) : null);
-    let previous = '',
-      result;
-    return function journalAt(day) {
-      if (day > last || day >= today) throw Error('Дата вне диапазона фиксации.');
-      const end = x.end && day > x.end ? x.end : day;
-      if (end < previous) throw Error('Обрабатывайте даты фиксации по возрастанию.');
-      if (end === previous) return result;
-      let modified = !result;
-      for (const stream of streams) {
-        const { org, lessons, data } = stream;
-        while (stream.cursor < lessons.length && lessons[stream.cursor].date <= end) {
-          const lesson = lessons[stream.cursor++];
-          if (lesson.date < x.start || (x.subject && lesson.subjectId !== x.subject)) continue;
-          const key = x.type === 0 ? org : x.type === 1 ? lesson.classId : lesson.teacherId;
-          if (x.type !== 2 && !totals.has(key)) continue;
-          const report = A.report(lesson, data);
-          if (!report.conducted) continue;
-          for (const row of report.rows) {
-            const t = totals.get(x.type === 2 ? row.id : key);
-            if (!t) continue;
-            modified = true;
-            // Keep the denominators identical to AilamSchoolRecords.metrics.
-            if (row.attendance !== 'unknown' && row.attendance !== 'exempt') {
-              t.known++;
-              if (row.attendance === 'present' || row.attendance === 'late') t.present++;
-            }
-            if (row.results) {
-              for (const value of Object.values(row.results)) addGrade(t, value.grade);
-            } else {
-              addGrade(t, row.grade);
-              if (row.controlDone) addGrade(t, row.controlGrade);
-            }
-          }
-        }
-      }
-      previous = end;
-      if (modified) {
-        result = new Map();
-        for (const [id, t] of totals) {
-          result.set(id, {
-            quality: rate(t.good, t.marks),
-            pass: rate(t.passed, t.marks),
-            attendance: rate(t.present, t.known),
-          });
-        }
-      }
-      return result;
-    };
   }
 
   const fixModes = [
@@ -779,7 +878,6 @@
 
   function reset() {
     clearDay();
-    legacy = false;
     find = '';
     page = 0;
     id = edit = panel = pid = imp = work = null;
@@ -796,7 +894,7 @@
       [1, 'Посещаемость классов', [1]],
       [2, 'Успеваемость · 7 А', [2]],
       [3, 'Работа с заданиями', [3]],
-      [4, 'Исполнение поручений', [4]],
+      [0, 'Исполнение поручений школами', []],
       [0, 'Качество знаний', [0]],
     ].map(([t, name, idx], i) => {
       let x = fresh(t);
@@ -808,12 +906,27 @@
       x.title = name;
       x.status = 1;
       x.at = 'Предыдущий расчёт';
-      x.ms = idx.map((k, j) => metric(k, idx.length > 1 ? [60, 40][j] : 100));
+      if (!idx.length) {
+        x.ms = [orderMetric('done', 60), orderMetric('share', 40)];
+        refresh(x);
+        x.at = now();
+        return x;
+      }
+      const examples = [
+        ['quality', 'Качество знаний'],
+        ['attendance', 'Посещаемость'],
+        ['pass', 'Успеваемость'],
+        ['tasks', 'Выполнение заданий'],
+      ];
+      x.ms = idx.map((k, j) => ({
+        ...manualMetric(examples[k][1], idx.length > 1 ? [60, 40][j] : 100),
+        sampleKey: examples[k][0],
+      }));
       let stop = A.plus(date(), -1);
-      fill(x, stop);
+      fillSample(x, stop);
       x.source = 'Пример · демонстрационные данные';
       x.history = [snapshot(x)];
-      fill(x, date());
+      fillSample(x, date());
       x.source = 'Пример · демонстрационные данные';
       x.at = now();
       x.day = date();
@@ -848,9 +961,11 @@
     data.items = data.items.filter((x) => !/^demo[0-5]$/.test(x.id) || old.items.some((y) => y.id === x.id));
     return data;
   }
-  function boot() {
+  async function boot() {
     if (booting || db || loadError) return;
     booting = true;
+    if ((await window.RatingOrdersReady) === false)
+      orderWarning = 'Не удалось открыть хранилище поручений. Изменения доступны только в текущем сеансе.';
     const fail = () => {
       booting = false;
       loadError = 'Нет доступа к локальному хранилищу. Разрешите хранение данных сайта и обновите страницу.';
@@ -872,7 +987,8 @@
       req.onsuccess = () => {
         try {
           db = req.result || migrate();
-          if (initDates(db, st) || !req.result) st.put(db, 'db');
+          const upgraded = migrateSources(db);
+          if (initDates(db, st) || upgraded || !req.result) st.put(db, 'db');
         } catch (err) {
           console.error(err);
           tx.abort();
@@ -982,116 +1098,81 @@
             : 'Ваш класс'
           : 'Участник ' + (i + 1)
         : p.name;
-  const origin = (x) => [...new Set(x.ms.map((m) => m.source || sourceName(m.key)))].join(', ');
-  function fill(x, day = date(), journal = null) {
-    let stop = x.end && x.end < day ? x.end : day;
-    for (let p of x.people) {
-      let obj = (x.values[p.id] ??= {});
-      for (let m of x.ms) {
-        if (m.key === 'manual') continue;
-        let rec = journal?.get(p.id);
-        obj[m.id] =
-          rec && journalKeys.includes(m.key) ? rec[m.key] : reg.metric(p, x.type, m.key, x.start, stop, x.subject);
+  const origin = (x) => [...new Set(x.ms.map((m) => sourceNames[sourceOf(m)]))].join(', ');
+  function fill(x, day = date(), facts) {
+    const stop = x.end && x.end < day ? x.end : day;
+    if (usesOrders(x)) {
+      const totals = orderTotals(x, stop, facts || buildOrderFacts());
+      for (const p of x.people) {
+        const row = totals.get(String(x.type === 0 ? p.org : p.person || p.id));
+        const values = (x.values[p.id] ??= {});
+        for (const m of x.ms) if (m.key === 'orders') values[m.id] = row?.[m.kind] ?? null;
       }
     }
     x.source = origin(x);
     x.day = day;
   }
-  const calendarYear = (x) => Number(x.start.slice(0, 4)) - (x.start.slice(5, 7) < '09' ? 1 : 0);
-  function signature(x) {
-    let y = calendarYear(x);
-    return native
-      .map((o) =>
-        ['lessons', 'calendar']
-          .map((k) => {
-            try {
-              return JSON.parse(localStorage.getItem('ailam.school-' + k + '.v1.' + o + '.' + y))?.revision || 0;
-            } catch {
-              return 0;
-            }
-          })
-          .join(':'),
-      )
-      .join('|');
-  }
-  const journalCache = new Map();
-  function readJournal(x) {
-    let year = calendarYear(x),
-      all = new Map(),
-      owner = D.people[x.owner] || me(),
-      scope = reg.scope(owner),
-      sig = signature(x);
-    if (!x.start || year < 2020 || year > 2040 || (x.end && x.end > year + 1 + '-08-31'))
-      throw Error('Для журнала выберите даты одного учебного года.');
-    for (let org of native.filter((o) => scope.includes(o) && x.people.some((p) => p.org === o && !p.synthetic))) {
-      let stamp = [
-        org,
-        year,
-        x.type,
-        periodKey(x),
-        sig,
-        date(),
-        directoryStamp(),
-        owner.role === 'teacher' ? owner.id : '',
-      ].join('/');
-      let cache = journalCache.get(stamp);
-      if (!cache) {
-        let by = new Map(
-            reg
-              .list(x.type)
-              .filter((p) => p.org === org && !p.synthetic)
-              .map((p) => [p.id, []]),
-          ),
-          data = A.read(org, year),
-          today = date();
-        for (let l of P.lessons(org, year)) {
-          if (
-            l.date < x.start ||
-            l.date > (x.end || today) ||
-            l.date > today ||
-            (l.date === today && !A.past(l)) ||
-            (x.subject && l.subjectId !== x.subject)
-          )
-            continue;
-          let report = A.report(l, data);
-          if (!report.conducted) continue;
-          for (let r of report.rows) {
-            let key = [org, l.classId, r.id, l.teacherId][x.type];
-            by.get(key)?.push({ ...r, lesson: l, conducted: true });
-          }
-        }
-        cache = new Map();
-        for (let [key, rows] of by) {
-          let m = AilamSchoolRecords.metrics(rows);
-          cache.set(key, { quality: m.quality, pass: m.pass, attendance: m.attendance });
-        }
-        if (journalCache.size > 20) journalCache.clear();
-        journalCache.set(stamp, cache);
-      }
-      for (let [key, val] of cache) all.set(key, val);
-    }
-    x.revJournal = sig;
-    return all;
-  }
   function refresh(x) {
     delete x.reviewRoster;
     x.directoryRev = directoryStamp();
-    delete x.revJournal;
-    const live = x.type < 5 && x.ms.some((m) => journalKeys.includes(m.key));
-    if (live && x.start > date()) {
-      fill(x);
-      return;
-    }
-    let recent = live ? readJournal(x) : null;
-    fill(x, date(), recent);
-    x.source =
-      origin(x) +
-      (live
-        ? x.people.some((p) => p.synthetic)
-          ? ' · для добавленных школ используются демоданные'
-          : ' · данные прототипа'
-        : '');
+    fill(x);
+    if (usesOrders(x)) x.revOrders = orderRevision();
+    else delete x.revOrders;
   }
+  // An observer sees up-to-date totals without writing to the author's record.
+  function liveResults(x) {
+    if (!x || !usesOrders(x) || lifecycle(x) !== 1 || x.reviewRoster || x._frame) return x;
+    if (x.day === date() && x.revOrders === orderRevision()) return x;
+    const updated = { ...x, values: copy(x.values) };
+    fill(updated);
+    updated.at = now();
+    return updated;
+  }
+  function migrateSources(data) {
+    if (data.orderSources === 1) return false;
+    for (const x of data.items) {
+      delete x.revJournal;
+      const sample = x.source === 'Пример · демонстрационные данные';
+      const closed = [3, 5].includes(x.status);
+      let frozen = false;
+      for (const m of x.ms) {
+        if (m.key === 'manual') {
+          if (m.source === 'Excel') m.source = sourceNames.excel;
+          continue;
+        }
+        if (m.key === 'orders' && !closed && supportedOrders(x.type)) {
+          m.kind ??= 'share';
+          m.source = sourceNames.orders;
+          if (sample && m.name === 'Исполнение поручений') m.name = orderMeasures[m.kind][0];
+        } else {
+          m.key = 'manual';
+          m.source = sourceNames.manual;
+          frozen = true;
+        }
+      }
+      delete x.epoch;
+      if (frozen) markData(x);
+      if (!sample && frozen) x.carriedValues = true;
+      if (!sample || usesOrders(x)) x.source = origin(x);
+      if (usesOrders(x) && x.status === 1) {
+        fill(x);
+        x.at = now();
+        x.revOrders = orderRevision();
+      }
+    }
+    data.orderSources = 1;
+    return true;
+  }
+  // Only for the original demonstration examples. Once seeded, these are ordinary editable cells.
+  function fillSample(x, day) {
+    for (const p of x.people) {
+      const row = (x.values[p.id] ??= {});
+      for (const m of x.ms)
+        if (m.sampleKey) row[m.id] = reg.metric(p, x.type, m.sampleKey, x.start, day, x.subject);
+    }
+    x.day = day;
+  }
+
   function staleManual(x) {
     return (
       x.dataPeriod &&
@@ -1100,6 +1181,10 @@
     );
   }
   function validate(x, full = true) {
+    if (x.ms.some((m) => m.pendingImport))
+      throw Error('Загрузите таблицу и сопоставьте все выбранные для импорта показатели.');
+    if (usesOrders(x) && !supportedOrders(x.type))
+      throw Error('Поручения доступны для школ, учителей и директоров.');
     if (
       !x.ms.length ||
       x.ms.some(
@@ -1125,12 +1210,17 @@
     for (let p of x.people)
       for (let m of x.ms) {
         let v = x.values[p.id]?.[m.id];
-        if (v != null && (!Number.isFinite(v) || v < m.min || v > m.max))
+        if (v != null && (!Number.isFinite(v) || (m.key !== 'orders' && (v < m.min || v > m.max))))
           throw Error(p.name + ' · ' + m.name + ' вне диапазона ' + m.min + '…' + m.max);
       }
+    if (x.ms.every((m) => m.key === 'orders')) return;
     if (x.start > date() && x.ms.some((m) => m.key !== 'manual')) return;
     if (!x.people.some((p) => x.ms.some((m) => x.values[p.id]?.[m.id] != null)) || !calc(x).some((p) => p.place))
-      throw Error('Нет результатов. Заполните данные участников или измените правило пропусков.');
+      throw Error(
+        usesOrders(x)
+          ? 'Для расчёта не хватает данных. Проверьте период, исполнителей и правило пропусков. Время определяется только по принятым результатам.'
+          : 'Нет результатов. Заполните данные участников или измените правило пропусков.',
+      );
   }
   function checkScope(x) {
     if (!own(x)) throw Error('Нет права на изменение.');
@@ -1181,6 +1271,15 @@
     page = 0;
     toast('Рейтинг сохранён');
   }
+  let orderWarning = '';
+  window.addEventListener('ailam:orders-updated', ({ detail }) => {
+    if (detail.failed) orderWarning = 'Не удалось сохранить поручения в браузере.';
+    else if (detail.conflict)
+      orderWarning = 'Поручение уже изменено в другой вкладке. Используется первая сохранённая версия.';
+    dateView = null;
+    scheduleRefresh();
+    if (detail.remote && db && !busy && !edit && !panel && document.querySelector('#rr')) paint();
+  });
   let lastViewDay = date();
   let refreshTimer;
   function scheduleRefresh() {
@@ -1194,6 +1293,7 @@
       lastViewDay = today;
       paint();
     }
+    const revision = orderRevision();
     let pending = db.items.filter(
       (x) =>
         own(x) &&
@@ -1202,7 +1302,7 @@
           (x.status === 1 &&
             !x.reviewRoster &&
             ((x.day !== today && x.ms.some((m) => m.key !== 'manual') && (!x.end || x.day < x.end)) ||
-              (x.revJournal && x.revJournal !== signature(x)) ||
+              (usesOrders(x) && x.revOrders !== revision) ||
               (x.dynamic && x.directoryRev !== directoryStamp())))),
     );
     if (!pending.length) return;
@@ -1219,13 +1319,7 @@
         dirty = true;
         if (x.status === 3 && x.publishTo && [1, 4].includes(old.status)) {
           // A missed closing date must not leave the live final result on an earlier day.
-          const demo = old.source === 'Пример · демонстрационные данные';
-          if (x.ms.some((m) => m.key !== 'manual')) {
-            const fromJournal = !demo && x.type < 4 && x.ms.some((m) => journalKeys.includes(m.key));
-            const journal = fromJournal ? historicalJournal(x, [x.publishTo])(x.publishTo) : null;
-            fill(x, x.publishTo, journal);
-            x.source = old.source;
-          }
+          if (usesOrders(x)) fill(x, x.publishTo);
           x.day = x.publishTo;
           x.at = 'На конец дня ' + pretty(x.publishTo);
           track(x, old);
@@ -1240,11 +1334,7 @@
             x.people = roster;
           }
           if (x.ms.some((m) => m.key !== 'manual') || x.dynamic) {
-            if (x.source === 'Пример · демонстрационные данные') {
-              const example = x.source;
-              fill(x, today);
-              x.source = example;
-            } else refresh(x);
+            refresh(x);
             track(x, old);
             x.at = now();
             delete x.epoch;
@@ -1284,7 +1374,9 @@
       let vals = x.ms.map((m) => x.values[p.id]?.[m.id] ?? null),
         part = vals.map((v, j) => {
           let m = x.ms[j];
-          return v == null ? null : round((m.w * (m.dir == 1 ? v - m.min : m.max - v)) / (m.max - m.min));
+          if (v == null) return null;
+          const val = m.key === 'orders' ? Math.max(m.min, Math.min(m.max, v)) : v;
+          return round((m.w * (m.dir == 1 ? val - m.min : m.max - val)) / (m.max - m.min));
         }),
         score =
           part.includes(null) && x.miss === 'Без места' ? null : round(part.reduce((a, b) => a + (b || 0), 0));
@@ -1726,6 +1818,9 @@
           : 'Ailam-results.xlsx',
     );
   }
+  function inputMax(m) {
+    return m.key === 'orders' && m.max === orderMeasures[m.kind]?.[3] && m.max < 100 && !m.customMax ? 100 : m.max;
+  }
   function fdCheck(x) {
     if (
       !x.ms.length ||
@@ -1805,7 +1900,7 @@
         id: uid(),
         name: h[j].slice(0, 70),
         key: 'manual',
-        source: 'Excel',
+        source: sourceNames.excel,
         min: 0,
         max: 100,
         dir: 1,
@@ -1908,8 +2003,8 @@
           result.empty++;
           if (!imp.clear) continue;
         }
-        if (v != null && (!Number.isFinite(v) || v < m.min || v > m.max)) {
-          fail(n, p.name + ' · ' + m.name + ' — требуется число от ' + m.min + ' до ' + m.max + '.');
+        if (v != null && (!Number.isFinite(v) || v < m.min || v > inputMax(m))) {
+          fail(n, p.name + ' · ' + m.name + ' — требуется число от ' + m.min + ' до ' + inputMax(m) + '.');
           continue;
         }
         cells.push([m.id, v]);
@@ -1945,7 +2040,11 @@
         field('Класс', sel('classcol', opts, imp.classcol)),
       ),
       '<b>Показатели</b>',
-      grid(...imp.ms.map((m, k) => field(m.name + ' · ' + m.min + '…' + m.max, sel('map' + k, opts, imp.map[k])))),
+      grid(
+        ...imp.ms.map((m, k) =>
+          field(m.name + ' · ' + m.min + '…' + inputMax(m), sel('map' + k, opts, imp.map[k])),
+        ),
+      ),
       tick('fileclear', 'Очищать значения для пустых ячеек', imp.clear),
       sm(
         'Первые ' +
@@ -2035,7 +2134,7 @@
       ),
       '<div id="filehint">' + fdManualHeader() + '</div>',
       table(
-        ['Участник', ...edit.ms.map((m) => m.name + ' · ' + m.min + '…' + m.max)],
+        ['Участник', ...edit.ms.map((m) => m.name + ' · ' + m.min + '…' + inputMax(m))],
         idx.map((i) => {
           const p = edit.people[i];
           return tr([
@@ -2072,13 +2171,18 @@
       case 'applyvalues': {
         for (const { p, m, raw } of work.dirty.values()) {
           const n = fdNumber(raw);
-          if (n != null && (!Number.isFinite(n) || n < m.min || n > m.max))
-            throw Error(p.name + ' · ' + (p.sub || p.id) + ' · ' + m.name + ' от ' + m.min + ' до ' + m.max);
+          if (n != null && (!Number.isFinite(n) || n < m.min || n > inputMax(m)))
+            throw Error(p.name + ' · ' + (p.sub || p.id) + ' · ' + m.name + ' от ' + m.min + ' до ' + inputMax(m));
         }
         for (const { p, m, raw } of work.dirty.values()) {
           (edit.values[p.id] ??= {})[m.id] = fdNumber(raw);
+          m.max = inputMax(m);
           m.key = 'manual';
-          m.source = 'Ручной ввод';
+          delete m.customMax;
+          m.source = sourceNames.manual;
+          delete m.kind;
+          delete m.pendingImport;
+          delete m.sampleKey;
         }
         if (work.dirty.size) {
           edit.source = 'Ручной ввод · ' + now();
@@ -2115,8 +2219,13 @@
         }
         for (const m of edit.ms)
           if (res.cols.has(m.id)) {
+            m.max = inputMax(m);
             m.key = 'manual';
-            m.source = 'Excel';
+            delete m.customMax;
+            m.source = sourceNames.excel;
+            delete m.kind;
+            delete m.pendingImport;
+            delete m.sampleKey;
           }
         if (res.cols.size) {
           edit.source = 'Excel · ' + imp.sheet + ' · ' + now();
@@ -2160,7 +2269,8 @@
         val = fdNumber(v);
       if (val === (edit.values[p.id]?.[m.id] ?? null)) work.dirty.delete(k);
       else work.dirty.set(k, { p, m, raw: v });
-      el.style.borderColor = val != null && (!Number.isFinite(val) || val < m.min || val > m.max) ? '#c33e37' : '';
+      el.style.borderColor =
+        val != null && (!Number.isFinite(val) || val < m.min || val > inputMax(m)) ? '#c33e37' : '';
       const hint = $('#filehint');
       if (hint) hint.innerHTML = fdManualHeader();
       return;
@@ -2217,22 +2327,23 @@
   const plural = (n, forms) =>
     forms[n % 100 > 10 && n % 100 < 15 ? 2 : n % 10 === 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 ? 1 : 2];
   function home() {
-    let list = db.items.filter(
-      (x) =>
-        visible(x) &&
-        (!filter.mine || x.people.some(current)) &&
-        (!filter.author || isAuthor(x)) &&
-        (!filter.fav || fav().includes(x.id)) &&
-        (filter.type < 0 || x.type == filter.type) &&
-        (filter.status < 0 ? lifecycle(x) !== 5 : lifecycle(x) == filter.status) &&
-        norm(x.title).includes(norm(filter.q)),
-    );
+    let list = db.items
+      .filter(
+        (x) =>
+          visible(x) &&
+          (!filter.mine || x.people.some(current)) &&
+          (!filter.author || isAuthor(x)) &&
+          (!filter.fav || fav().includes(x.id)) &&
+          (filter.type < 0 || x.type == filter.type) &&
+          (filter.status < 0 ? lifecycle(x) !== 5 : lifecycle(x) == filter.status) &&
+          norm(x.title).includes(norm(filter.q)),
+      )
+      .map(liveResults);
     return box(
       pair(
         '<h1>Рейтинги</h1>',
         row(
           admin() && btn('directory', 'Участники', '', 0),
-          !isParent() && btn('summary', 'Сводка журнала'),
           create()
             ? row(btn('excelnew', 'Импорт Excel'), btn('new', '＋ Создать рейтинг', 'primary'))
             : tag('Просмотр'),
@@ -2361,7 +2472,143 @@
       btn('fromdir', 'Создать рейтинг по выборке', 'primary'),
     );
   }
-  const avail = (t) => (t === 5 ? [5] : t === 4 ? [4, 5] : [0, 1, 2, 3, ...(t === 0 || t === 3 ? [4] : []), 5]);
+  const orderScope = (x) =>
+    x.type === 0
+      ? 'Учитываются поручения сотрудников школы и результаты, назначенные учреждению. Одно поручение учитывается один раз на школу.'
+      : 'Учитываются личные поручения и назначенные исполнителю этапы.';
+  function orderHelp(x) {
+    return box(
+      sm(orderScope(x)),
+      sm(
+        'Отбор по дате назначения. Исполненным считается принятый результат. Прочерк означает, что данных для расчёта нет.',
+      ),
+    );
+  }
+  function sourceFields(x, m, i) {
+    const pick = sourceOf(m),
+      allowed = supportedOrders(x.type);
+    const options = Object.entries(sourceNames)
+      .map(
+        ([v, title]) =>
+          '<option value="' +
+          v +
+          '"' +
+          (pick === v ? ' selected' : '') +
+          (!allowed && v === 'orders' ? ' disabled' : '') +
+          '>' +
+          e(title) +
+          '</option>',
+      )
+      .join('');
+    const source = field('Источник', '<select data-f="m' + i + 'key">' + options + '</select>');
+    if (pick === 'orders')
+      return grid(
+        source,
+        field(
+          'Показатель',
+          sel(
+            'm' + i + 'kind',
+            Object.entries(orderMeasures).map(([k, a]) => [k, a[0]]),
+            m.kind,
+          ),
+        ),
+      );
+    return source;
+  }
+  function metricHint(m) {
+    if (m.key === 'orders') return sm(orderMeasures[m.kind][1]);
+    return sourceOf(m) === 'excel'
+      ? row(
+          btn('import', 'Загрузить таблицу', 'bare'),
+          sm(m.pendingImport ? 'Выберите столбец для этого показателя.' : 'Данные из таблицы.'),
+        )
+      : row(btn('values', 'Ввести значения', 'bare'), sm('Значения указываются для каждого участника.'));
+  }
+  function editSource(x, m, i, key, value) {
+    if (key === 'kind' || value === 'orders') {
+      if (!supportedOrders(x.type)) return;
+      const kind =
+        key === 'kind'
+          ? value
+          : Object.keys(orderMeasures).find((k) => !x.ms.some((v) => v.key === 'orders' && v.kind === k)) ||
+            'done';
+      if (!orderMeasures[kind]) return;
+      const next = orderMetric(kind, m.w);
+      if (m.key === 'orders' && m.name !== orderMeasures[m.kind][0]) next.name = m.name;
+      x.ms[i] = next;
+    } else {
+      if (!manualConsent(x)) return;
+      const blank = m.key === 'orders' && !x.people.some((p) => x.values[p.id]?.[m.id] != null);
+      if (blank) {
+        const name = m.name === orderMeasures[m.kind][0] ? 'Показатель ' + (i + 1) : m.name;
+        x.ms[i] = manualMetric(name, m.w, value === 'excel');
+      } else {
+        m.max = inputMax(m);
+        m.key = 'manual';
+        m.source = sourceNames[value];
+        delete m.kind;
+        delete m.pendingImport;
+        if (value === 'excel') m.pendingImport = true;
+      }
+      markData(x);
+    }
+    x.source = origin(x);
+  }
+  function addMetric(x) {
+    const kind =
+      supportedOrders(x.type) &&
+      x.ms.some((m) => m.key === 'orders') &&
+      Object.keys(orderMeasures).find((k) => !x.ms.some((m) => m.kind === k));
+    let n = x.ms.length + 1;
+    const m = kind ? orderMetric(kind, 0) : manualMetric('Показатель ' + n, 0);
+    while (x.ms.some((a) => norm(a.name) === norm(m.name))) m.name = 'Показатель ' + ++n;
+    x.ms.push(m);
+    x.source = origin(x);
+  }
+  function proposedMetrics(q, t) {
+    const excel = /excel|xlsx|csv|таблиц|импорт/.test(q);
+    const manual = excel || /вручную|ручн/.test(q);
+    const source = /поручен|просроч|срок|скорост|время исполн|доработ/.test(q);
+    if (source && !manual) {
+      if (!supportedOrders(t)) {
+        aiNote =
+          'Поручения можно рассчитать для школ, учителей и директоров. Для этого состава доступны ручной ввод и импорт из таблицы.';
+        return [];
+      }
+      const rules = [
+        ['hours', /скорост|врем[яени]+ (?:выполн|исполн)|средн\S* срок|срок(?:и|а)? исполнения/],
+        ['share', /(?:дол[яюие]|процент) (?:выполн|исполн)/],
+        ['ontime', /в срок|своеврем|соблюдени\S* срок/],
+        ['late', /просроч|опоздан/],
+        ['returned', /возврат|доработ/],
+        ['assigned', /назначен|выдан|всего поручен/],
+        ['failed', /не исполнен|невыполн/],
+        ['review', /проверк/],
+        ['progress', /в работе/],
+        ['done', /(?:количеств\S*|число) (?:исполн|выполн)|(?:исполнено|выполнено) поручен/],
+      ];
+      const chosen = rules
+        .map(([k, re]) => [k, q.search(re)])
+        .filter((a) => a[1] >= 0)
+        .sort((a, b) => a[1] - b[1]);
+      return (chosen.length ? chosen : [['done']]).map(([k]) => orderMetric(k));
+    }
+    const names = [
+      ['качеств', 'Качество знаний'],
+      ['посещ', 'Посещаемость'],
+      ['успева', 'Успеваемость'],
+      ['задани', 'Выполнение заданий'],
+      ['поручен', 'Исполнение поручений'],
+      ['комисси', 'Баллы комиссии'],
+    ];
+    const picks = names.filter(([k]) => q.includes(k)).sort((a, b) => q.indexOf(a[0]) - q.indexOf(b[0]));
+    if (!picks.length && !manual && supportedOrders(t)) return [orderMetric()];
+    aiNote = excel
+      ? 'Загрузите таблицу после применения настроек.'
+      : 'Заполните значения вручную или загрузите таблицу.';
+    return (picks.length ? picks : [['', 'Показатель 1']]).map(([, name]) => manualMetric(name, 100, excel));
+  }
+
   const periodOptions = ['Учебный год', 'I четверть', 'II четверть', 'III четверть', 'IV четверть', 'Свой период'];
   function subjects(x) {
     let ids = teacher() ? new Set(reg.assignments(me()).map((a) => a.subjectId)) : null;
@@ -2381,7 +2628,10 @@
         box(
           card(
             title(1, 'Основная информация'),
-            field('Название', input('title', x.title, 'placeholder="Например, качество знаний" maxlength="120"')),
+            field(
+              'Название',
+              input('title', x.title, 'placeholder="Например, исполнение поручений" maxlength="120"'),
+            ),
             field('Описание', input('desc', x.desc, 'placeholder="Что сравниваем"')),
             grid(
               field(
@@ -2398,7 +2648,7 @@
               field('Начало периода', input('start', x.start, 'type="date"')),
               field('Конец периода', input('end', x.end, 'type="date"')),
             ),
-            x.type < 4 && field('Предмет', sel('subject', subjects(x), x.subject)),
+            teacher() && field('Предмет', sel('subject', subjects(x), x.subject)),
           ),
           card(
             title(2, 'Участники и данные'),
@@ -2422,11 +2672,10 @@
               btn('import', 'Импорт Excel'),
               can('export') && btn('template', '↓ Шаблон'),
             ),
-            x.ms.some((m) => m.key !== 'manual') && btn('journal', 'Обновить из источников'),
-            x.people.some((p) => p.synthetic) &&
-              x.ms.some((m) => journalKeys.includes(m.key)) &&
-              sm('Для трёх исходных школ доступны записи журнала. Для добавленных школ используются демоданные.'),
-            sm(x.source || 'Автоматические показатели рассчитываются при просмотре и публикации.'),
+            usesOrders(x) && btn('journal', 'Обновить из поручений'),
+            usesOrders(x) && orderHelp(x),
+            sm('Источник данных · ' + origin(x)),
+            x.carriedValues && sm('Предыдущие значения сохранены для ручного редактирования.'),
             staleManual(x) &&
               info('Период изменился. Для ручных данных потребуется подтвердить перенос значений.'),
           ),
@@ -2434,22 +2683,18 @@
         box(
           card(
             pair(title(3, 'Показатели'), btn('add', '＋ Добавить')),
+            !supportedOrders(x.type) &&
+              sm('Для этого состава доступны ручной ввод и импорт. Поручения назначаются школам и сотрудникам.'),
+            usesOrders(x) &&
+              sm(
+                'Поля «От» и «До» задают шкалу баллов. Значения за её пределами учитываются по ближайшей границе.',
+              ),
             x.ms
               .map(
                 (m, i) =>
                   '<div class="rrmetric">' +
                   box(
-                    field(
-                      'Источник и показатель',
-                      sel(
-                        'm' + i + 'key',
-                        avail(x.type).map((n) => [
-                          keys[n],
-                          n === 5 ? 'Ручной ввод или Excel' : metrics[n] + ' · ' + sourceName(keys[n]),
-                        ]),
-                        m.key,
-                      ),
-                    ),
+                    sourceFields(x, m, i),
                     '<div class="metricrow">' +
                       field('Название', input('m' + i + 'name', m.name, 'maxlength="70"')) +
                       field('Вес, %', input('m' + i + 'w', m.w, 'type="number" min="0" max="100" step="0.01"')) +
@@ -2467,7 +2712,7 @@
                       field('От', input('m' + i + 'min', m.min, 'type="number" class="score"')),
                       field('До', input('m' + i + 'max', m.max, 'type="number" class="score"')),
                     ),
-                    sm(definitions[keys.indexOf(m.key)]),
+                    metricHint(m),
                   ) +
                   '</div>',
               )
@@ -2656,6 +2901,9 @@
         writable &&
         info('Состав реестра изменился. Откройте редактирование и подтвердите новый состав при пересчёте.'),
       !preview && x.desc && sm(x.desc),
+      usesOrders(x) &&
+        !ranked.length &&
+        info('Пока нет данных для распределения мест. Проверьте период, исполнителей и статусы поручений.'),
       lifecycle(x) === 4 && info('Публикация с ' + pretty(x.publishFrom || x.start)),
       !preview &&
         '<div class="grid3">' +
@@ -2718,7 +2966,7 @@
         ),
       ),
       sm('Здесь показаны последние 20 пересчётов. Состояние на конец дня можно выбрать кнопкой даты в рейтинге.'),
-      sm('Предмет · ' + (reg.subjects.find((s) => s.id === h.subject)?.name || 'Все предметы')),
+      h.subject && sm('Предмет · ' + (reg.subjects.find((s) => s.id === h.subject)?.name || 'Все предметы')),
       sm(
         h.ms
           .map((m) => m.name + ' · ' + m.w + '% ' + (m.dir == 1 ? '↑' : '↓') + ' [' + m.min + '…' + m.max + ']')
@@ -2751,12 +2999,7 @@
   function suggest() {
     proposal = null;
     aiNote = '';
-    let q = norm(question),
-      matches = ['качеств', 'посещ', 'успева', 'задани', 'поручен', 'комисси']
-        .map((s, k) => [k, q.indexOf(s)])
-        .filter((a) => a[1] >= 0)
-        .sort((a, b) => a[1] - b[1])
-        .map((a) => a[0]);
+    let q = norm(question);
     let t = /ученик|учениц|учащ|школьник|детей/.test(q)
       ? 2
       : /учител|педагог/.test(q)
@@ -2770,20 +3013,14 @@
               : edit.type;
     let cl = q.match(/(?:^|\s)(1[01]|[1-9])\s*[«"“]?([а-где])[»"”]?(?=\s|$|[.,])/i);
     if (cl && ![1, 2].includes(t)) t = 2;
-    if (!matches.length) {
-      if (!cl && !/рейтинг|сравн|школ|класс|ученик|педагог|учител|директор/.test(q)) {
-        aiNote = 'Уточните объект или показатель. Например, успеваемость или посещаемость.';
-        return;
-      }
-      matches = [t === 4 ? 4 : t === 5 ? 5 : t === 2 ? 2 : 0];
-      aiNote = 'Предлагаю показатель «' + metrics[matches[0]] + '». ';
-    }
-    if (teacher() && ![1, 2].includes(t)) {
-      aiNote = 'Для учителя доступны свои классы и ученики.';
+    if (!q) {
+      aiNote = 'Укажите, кого и по каким показателям сравнить.';
       return;
     }
-    if (matches.some((k) => !avail(t).includes(k))) {
-      aiNote = 'Для этого объекта выбранный показатель недоступен. Уточните запрос.';
+    const proposed = proposedMetrics(q, t);
+    if (!proposed.length) return;
+    if (teacher() && ![1, 2].includes(t)) {
+      aiNote = 'Для учителя доступны свои классы и ученики.';
       return;
     }
     let x = copy(edit);
@@ -2828,12 +3065,12 @@
       [x.start, x.end] = dates;
     }
     let weights = [...q.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)].map((a) => value(a[1]));
-    x.ms = matches.map((k) => metric(k));
+    x.ms = proposed;
     equal(x);
-    if (weights.length === 1 && matches.length === 2) weights.push(100 - weights[0]);
+    if (weights.length === 1 && proposed.length === 2) weights.push(100 - weights[0]);
     if (
       weights.length &&
-      (weights.length !== matches.length ||
+      (weights.length !== proposed.length ||
         weights.some((w) => w <= 0) ||
         round(weights.reduce((a, b) => a + b, 0)) !== 100)
     ) {
@@ -2841,7 +3078,7 @@
       return;
     }
     if (weights.length) x.ms.forEach((m, j) => (m.w = weights[j]));
-    else if (matches.length === 2 && q.includes('важн')) {
+    else if (proposed.length === 2 && q.includes('важн')) {
       x.ms[0].w = 60;
       x.ms[1].w = 40;
     }
@@ -2982,7 +3219,7 @@
       v = box(
         btn('manual', 'Ручной ввод'),
         btn('file', 'Загрузить Excel'),
-        x.ms.some((m) => m.key !== 'manual') && btn('sync', 'Обновить из источников'),
+        usesOrders(x) && btn('sync', 'Обновить из поручений'),
         sm('Сначала проверьте значения. Изменения вступят в силу после сохранения.'),
       );
     }
@@ -2998,6 +3235,12 @@
             tr([e(m.name) + sm(m.source), m.min + '…' + m.max + (m.dir == 1 ? ' ↑' : ' ↓'), m.w + '%']),
           ),
         ),
+        usesOrders(x) && orderHelp(x),
+        ...x.ms
+          .filter((m) => m.key === 'orders' && m.kind)
+          .map((m) => sm(m.name + ' · ' + orderMeasures[m.kind][1])),
+        usesOrders(x) &&
+          sm('Вне диапазона шкалы используется ближайшая граница. В таблице показаны исходные значения.'),
         sm('Пропуски · ' + x.miss),
         sm('Равенство · ' + x.tie),
         sm('Видимость · ' + x.vis),
@@ -3105,6 +3348,7 @@
     }
     return (
       '<div id="rr" class="rr">' +
+      (orderWarning ? info(e(orderWarning)) : '') +
       (edit ? editor(edit) : x ? results(x) : home()) +
       (panel && panel !== 'asof' ? drawer(x) : '') +
       '</div>'
@@ -3113,8 +3357,7 @@
   function paint() {
     let root = document.getElementById('rr');
     if (root) {
-      if (legacy) UI.main();
-      else root.outerHTML = render();
+      root.outerHTML = render();
     }
   }
   function error(err) {
@@ -3196,10 +3439,6 @@
       return;
     }
     switch (a) {
-      case 'summary':
-        legacy = true;
-        UI.main();
-        return;
       case 'clear':
         reset();
         break;
@@ -3361,12 +3600,11 @@
         question = $('[data-f=ask]').value;
         break;
       case 'ai':
-        question =
-          edit.type === 4
-            ? 'Исполнение поручений за учебный год'
-            : edit.type === 5
-              ? 'Баллы комиссии за учебный год'
-              : 'Качество знаний 60% и посещаемость 40% за II четверть';
+        question = supportedOrders(edit.type)
+          ? 'Количество исполненных поручений 60% и среднее время исполнения 40% за учебный год'
+          : edit.type === 5
+            ? 'Баллы комиссии за учебный год'
+            : 'Посещаемость 60% и успеваемость 40% за II четверть вручную';
         aiOrg = '';
         suggest();
         panel = a;
@@ -3381,10 +3619,7 @@
         panel = null;
         break;
       case 'add': {
-        let k = avail(edit.type).find((n) => !edit.ms.some((m) => m.key === keys[n])) ?? 5,
-          m = metric(k, 0);
-        if (edit.ms.some((i) => i.name === m.name)) m.name = 'Показатель ' + (edit.ms.length + 1);
-        edit.ms.push(m);
+        addMetric(edit);
         break;
       }
       case 'remove':
@@ -3445,8 +3680,10 @@
           if (!edit || edit.id !== y.id || !own(y)) return;
           refresh(y);
           if (a !== 'journal') validate(y);
-          if (a === 'save') await save(y, y.status || 1);
-          else {
+          if (a === 'save') {
+            delete y.carriedValues;
+            await save(y, y.status || 1);
+          } else {
             edit = y;
             if (a === 'preview') panel = a;
             else toast('Значения обновлены. Проверьте предпросмотр.');
@@ -3553,19 +3790,11 @@
       if (match) {
         let m = edit.ms[match[1]],
           key = match[2];
-        if (key === 'key') {
-          if (v === 'manual') {
-            if (!manualConsent(edit)) return paint();
-            m.key = v;
-            m.source = sourceName(v);
-            markData(edit);
-          } else {
-            let next = metric(keys.indexOf(v), m.w);
-            Object.assign(m, next);
-          }
-          edit.source = origin(edit);
+        if (key === 'key' || key === 'kind') {
+          editSource(edit, m, +match[1], key, v);
           return paint();
         }
+        if (key === 'max' && m.key === 'orders') m.customMax = true;
         m[key] = key === 'name' ? v : v === '' ? NaN : +v;
         let s = round(edit.ms.reduce((sum, z) => sum + z.w, 0)),
           out = $('#rsum');
@@ -3616,22 +3845,17 @@
   window.AilamRankings.render = function () {
     if (!me() || !can('view') || !['ministry', 'education', 'education-city', '1', '2', '3'].includes(me().org))
       return old();
+    if (!document.querySelector('#rr')) dateView = null;
     if (activeUser !== me().id) {
       reset();
       activeUser = me().id;
     }
     scheduleRefresh();
-    if (legacy)
-      return '<div class="rr"><button type="button" id="rback">← Реестр рейтингов</button></div>' + old();
     return render();
   };
   document.addEventListener(
     'click',
     (ev) => {
-      if (ev.target.closest('#rback')) {
-        reset();
-        UI.main();
-      }
       if (ev.target.closest('[data-view="rankings"]')) reset();
     },
     true,
