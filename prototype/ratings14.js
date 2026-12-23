@@ -2196,9 +2196,7 @@
     const title = label(p, list.indexOf(p)),
       location = s?.town && !title.toLowerCase().includes(s.town.toLowerCase()) ? ' · ' + s.town : '';
     const meta = [
-      x.title,
-      x._frame ? 'На ' + pretty(x._frame.day) : period(x),
-      s?.headName ? 'Директор · ' + s.headName : '',
+      s?.headName ? 'Директор ' + s.headName : '',
       s?.size != null ? num(s.size) + ' ' + plural(s.size, ['ученик', 'ученика', 'учеников']) : '',
     ]
       .filter(Boolean)
@@ -2249,17 +2247,16 @@
       '</section></div>' +
       rdInsights(x, p, list);
     return (
-      '<div class="shade rd-overlay"><section class="drawer rd-modal" role="dialog" aria-modal="true" aria-labelledby="rd-title">' +
-      '<div class="rd-modal-header">' +
-      pair(
-        '<h2 id="rd-title">' + e(title + location) + '</h2>',
-        '<button type="button" data-r="close" class="bare" aria-label="Закрыть">×</button>',
-      ) +
+      '<div class="shade rd-overlay rd-card-shade"><section class="drawer rd-modal rd-card" role="dialog" aria-modal="true" aria-labelledby="rd-title">' +
+      '<div class="rd-modal-header"><div class="rd-identity"><span class="rd-symbol">' +
+      rdIcon(school ? 'school' : 'medal', 22) +
+      '</span><div><h2 id="rd-title">' +
+      e(title + location) +
+      '</h2>' +
+      (meta ? sm(meta) : '') +
       '</div>' +
-      '<div class="rd-content"><div id="rerror"></div><div class="rd-meta">' +
-      sm(meta) +
       btn('explain', rdIcon('ai') + 'Помощник') +
-      '</div>' +
+      '<button type="button" data-r="close" class="bare" aria-label="Закрыть">×</button></div>' +
       '<div class="rd-tabs">' +
       tabs
         .map(
@@ -2273,6 +2270,10 @@
             '</button>',
         )
         .join('') +
+      '</div></div><div class="rd-content"><div id="rerror"></div><div class="rd-meta"><b>' +
+      e(x.title) +
+      '</b>' +
+      sm(x._frame ? 'На ' + pretty(x._frame.day) : period(x)) +
       '</div>' +
       (rdTab !== 'history' ? overallNote(x, p) : '') +
       (rdTab === 'history' ? rdHistory(x, p) : rdTab === 'accrual' ? rdAccrual(x, p) : overview()) +
@@ -2396,7 +2397,7 @@
     const X = (i) => (last ? round(34 + (292 * i) / last) : 180);
     const Y = (v) => round(27 + (104 * (v - min)) / (max - min));
     const grid = [27, 79, 131]
-      .map((y) => '<line x1="25" x2="335" y1="' + y + '" y2="' + y + '" stroke="#d7e3de" stroke-dasharray="3 4"/>')
+      .map((y) => '<line x1="25" x2="335" y1="' + y + '" y2="' + y + '" stroke="#e4e7ec" stroke-dasharray="3 4"/>')
       .join('');
     const path = series
       .map((point, i) => {
@@ -2425,8 +2426,8 @@
               y +
               '" r="' +
               (i === last ? 6 : 4.5) +
-              '" stroke="#28684f" stroke-width="2" fill="' +
-              (i === last ? '#ffc942' : '#fff') +
+              '" stroke="#b87b00" stroke-width="2" fill="' +
+              (i === last ? '#ffbb16' : '#fff') +
               '"/>'
             : '') +
           (show
@@ -2434,11 +2435,11 @@
               x +
               '" y="' +
               (y - 12) +
-              '" fill="#204336" font-size="12" font-weight="600">' +
+              '" fill="#253244" font-size="12" font-weight="600">' +
               rdHPlace(point.row) +
               '</text><text x="' +
               x +
-              '" y="154" fill="#62766e" font-size="11">' +
+              '" y="154" fill="#667085" font-size="11">' +
               e(tick) +
               '</text>'
             : '') +
@@ -2454,7 +2455,7 @@
       grid +
       '<path d="' +
       path +
-      '" stroke="#32785c" stroke-width="2.6" stroke-linejoin="round" fill="none"/>' +
+      '" stroke="#efa900" stroke-width="2.6" stroke-linejoin="round" fill="none"/>' +
       labels +
       '</svg>'
     );
@@ -2470,9 +2471,18 @@
       .filter((a) => a.delta != null)
       .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
     const changes = parts.filter((a) => a.delta !== 0).slice(0, 3);
-    const chart = rdHChart(series);
+    const chart =
+      !before && p.place
+        ? '<div class="rd-single">' +
+          rdIcon('medal', 21) +
+          '<b>' +
+          rdHPlace(p) +
+          '</b> ' +
+          (x._frame ? 'На ' + pretty(x._frame.day) : 'Сейчас') +
+          '</div>'
+        : rdHChart(series);
     let note = '';
-    if (!before) note = sm('Для сравнения нужна предыдущая фиксация рейтинга.');
+    if (!before) note = sm('График появится, когда будут результаты за две даты.');
     else if (delta == null) note = sm('Для сравнения нужны два результата подряд. Пропуски не считаются нулями.');
     else {
       note =
