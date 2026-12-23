@@ -2188,6 +2188,10 @@
     next.ratingFiles = files;
   }
   function addOriginal(x, imported, res) {
+    if (imported.savedId) {
+      if (!fileCatalog().some((f) => f.id === imported.savedId)) throw Error('Таблица недоступна.');
+      return { file: imported.savedId, label: sourceNames.excel, at: now(), by: me().id, sheet: imported.sheet };
+    }
     if (!imported.blob) return;
     const file = uid(),
       meta = {
@@ -2207,131 +2211,101 @@
     (x.pendingFiles ??= []).push({ meta, blob: imported.blob });
     return { file, label: sourceNames.excel, at: meta.at, by: me().id };
   }
-  function fileRows(x, limit) {
-    const fields = dataFields(x);
-    return [
-      ['ID участника', 'Участник', ...fields.map(inputTitle)],
-      ...x.people
-        .slice(0, limit)
-        .map((p) => [String(p.id), p.name, ...fields.map((m) => x.values[p.id]?.[m.id] ?? null)]),
-    ];
-  }
-  const cleanFile = (s) => s.replace(/[\\/:*?"<>|]/g, '-').slice(0, 90);
-  function sourceBook(x) {
-    const book = XLSX.utils.book_new();
-    const sheet = (title, rows) => {
-      const ws = XLSX.utils.aoa_to_sheet(rows);
-      ws['!cols'] = rows[0].map((s, i) => ({ wch: Math.max(i === 1 ? 34 : 18, Math.min(50, s.length + 4)) }));
-      if (rows.length > 1) ws['!autofilter'] = { ref: ws['!ref'] };
-      XLSX.utils.book_append_sheet(book, ws, title);
-    };
-    sheet('Данные', fileRows(x));
-    const fields = dataFields(x),
-      files = new Map((db.ratingFiles || []).filter(mayReadFile).map((f) => [f.id, f.name]));
-    sheet('Происхождение', [
-      ['ID участника', 'Участник', ...fields.map(inputTitle)],
-      ...x.people.map((p) => [
-        String(p.id),
-        p.name,
-        ...fields.map((m) => {
-          if (x.values[p.id]?.[m.id] == null) return '';
-          const stamp = x.origins?.[p.id]?.[m.id];
-          return [provenance(x, p, m), files.get(stamp?.file), stamp?.at, D.people[stamp?.by]?.name]
-            .filter(Boolean)
-            .join(' · ');
-        }),
-      ]),
-    ]);
-    sheet('Методика', [
-      ['Рейтинг', x.title],
-      ['Период', period(x)],
-      ['Выгрузка', now()],
-      ['Показатель', 'Вес, %', 'Метод', 'Минимум', 'Максимум', 'Направление'],
-      ...x.ms.map((m) => [
-        metricLabel(m),
-        m.w,
-        methodNote(m) || 'Без пересчёта',
-        m.min,
-        m.max,
-        m.dir === 1 ? 'Больше' : 'Меньше',
-      ]),
-    ]);
-    XLSX.writeFile(book, cleanFile(x.title) + '-' + date() + '.xlsx', { compression: true });
-  }
   function fileCatalog() {
-    if (!fileAdmin()) return [];
-    const originals = (db.ratingFiles || []).filter(mayReadFile).slice().reverse();
-    const current = db.items.filter(mayReadFile).map((x) => {
-      const item = liveResults(x);
-      const labels = new Set(),
-        cols = dataFields(item);
-      for (const p of item.people)
-        for (const m of cols) if (item.values[p.id]?.[m.id] != null) labels.add(provenance(item, p, m));
-      return {
-        id: 'data/' + item.id,
-        rating: item.id,
-        title: item.title,
-        at: item.at || '',
-        name: cleanFile(item.title) + '.xlsx',
-        kind: 'data',
-        rows: item.people.length,
-        info: [types[item.type], states[lifecycle(item)], ...labels].join(' · '),
-      };
-    });
-    return [...originals, ...current];
+    return (db.ratingFiles || []).filter(mayReadFile).slice().reverse();
+  }
+  function fileLinks() {
+    const links = new Map();
+    for (const x of db.items) {
+      if (!mayReadFile(x)) continue;
+      for (const row of Object.values(x.origins || {}))
+        for (const stamp of Object.values(row)) {
+          if (!stamp.file) continue;
+          if (!links.has(stamp.file)) links.set(stamp.file, new Set());
+          links.get(stamp.file).add(x.title);
+        }
+    }
+    return links;
   }
   function fileLibrary() {
-    const items = fileCatalog();
+    const items = fileCatalog(),
+      links = fileLinks();
     return (
       '<div class="rf">' +
-      sm(
-        'Файлы вашей организации хранятся в этом браузере. Оригиналы добавляются при сохранении рейтинга или черновика. Для старых импортов доступна выгрузка сохранённых значений.',
-      ) +
-      '<div class="rf-tools">' +
-      input('rf-search', '', 'type="search" placeholder="Найти файл или рейтинг" aria-label="Поиск файлов"') +
-      sel(
-        'rf-kind',
-        [
-          ['', 'Все файлы'],
-          ['original', 'Оригиналы'],
-          ['data', 'Текущие данные'],
-        ],
-        '',
-      ) +
+      '<div class="rf-intro"><div><h3>Исходные таблицы</h3>' +
+      sm('Загрузите XLSX, XLS или CSV до 15 МБ. Одну таблицу можно использовать в нескольких рейтингах.') +
       '</div>' +
+      '<input type="file" id="rf-upload" accept=".xlsx,.xls,.csv" hidden>' +
+      btn('rf-upload', '＋ Загрузить таблицу', 'primary') +
+      '</div>' +
+      (items.length
+        ? '<div class="rf-tools">' +
+          input(
+            'rf-search',
+            '',
+            'type="search" placeholder="Поиск по файлу, столбцу или рейтингу" aria-label="Поиск файлов"',
+          ) +
+          sel(
+            'rf-kind',
+            [
+              ['', 'Все форматы'],
+              ['xlsx', 'XLSX'],
+              ['xls', 'XLS'],
+              ['csv', 'CSV'],
+            ],
+            '',
+          ) +
+          '</div>'
+        : '') +
       '<div class="rf-list">' +
       items
         .map((f) => {
-          const live = db.items.find((r) => r.id === f.rating),
-            isData = f.kind === 'data';
-          const detail = isData
-            ? f.info
-            : [f.sheet, Math.max(1, Math.ceil(f.bytes / 1024)) + ' КБ', f.actor].filter(Boolean).join(' · ');
+          const format = f.name.split('.').pop().toLowerCase(),
+            used = [...(links.get(f.id) || [])];
+          const info = [f.at, f.actor, Math.max(1, Math.ceil(f.bytes / 1024)) + ' КБ'].filter(Boolean).join(' · ');
           return (
             '<div class="rf-row" data-kind="' +
-            (f.kind || 'original') +
+            e(format) +
             '"><div class="rf-main">' +
-            '<small class="rf-tag">' +
-            (isData ? 'Текущие данные' : 'Оригинал · ' + e(f.name.split('.').pop().toUpperCase())) +
-            '</small>' +
-            '<b>' +
+            '<div class="rf-filename"><span class="rf-tag">' +
+            e(format.toUpperCase()) +
+            '</span><b>' +
             e(f.name) +
-            '</b>' +
-            sm((live?.title || f.title) + (live ? '' : ' · Рейтинг удалён')) +
-            sm([detail, 'Строк — ' + f.rows, f.at].filter(Boolean).join(' · ')) +
-            (f.columns?.length ? sm(f.columns.join(' · ')) : '') +
+            '</b></div>' +
+            sm(info) +
+            sm(
+              [f.sheet, 'Строк — ' + f.rows, ...(f.columns || []).slice(0, 5), f.columns?.length > 5 ? '…' : '']
+                .filter(Boolean)
+                .join(' · '),
+            ) +
+            sm(
+              used.length
+                ? 'Используется в рейтингах — ' + used.join(', ')
+                : f.title
+                  ? 'Загружен для «' + f.title + '» · Сейчас не используется'
+                  : 'Пока не используется',
+            ) +
             '</div>' +
             row(
               btn('rf-preview', 'Просмотр', '', f.id),
               can('export') && btn('rf-download', rdIcon('download') + 'Скачать', '', f.id),
+              create() && btn('rf-create', 'Создать рейтинг', 'primary', f.id),
             ) +
             '</div>'
           );
         })
         .join('') +
-      '</div><small id="rf-empty" ' +
+      '</div><div id="rf-empty" ' +
       (items.length ? 'hidden' : '') +
-      '>Нет подходящих файлов</small></div>'
+      '>' +
+      (items.length
+        ? 'Нет подходящих файлов'
+        : 'Здесь пока нет таблиц. В первой строке укажите названия столбцов, ниже — участников и их показатели.') +
+      '</div>' +
+      sm(
+        'Файлы организации сохраняются в этом браузере. Результаты скачиваются кнопкой Excel в таблице рейтинга.',
+      ) +
+      '</div>'
     );
   }
   function filterFiles() {
@@ -2344,64 +2318,178 @@
     }
     $('#rf-empty').hidden = !!count;
   }
+  function savedSelector() {
+    if (!fileAdmin()) return '';
+    const options = fileCatalog().map((f) => [f.id, f.name + ' · ' + f.at]);
+    if (!options.length) return '';
+    return field(
+      'Из файлов рейтингов',
+      sel('source-table', [['', 'Выберите сохранённую таблицу'], ...options], imp.savedId || ''),
+    );
+  }
+  async function loadWorkbook(blob, name) {
+    if (blob.size > 15000000) throw Error('Файл больше 15 МБ. Разделите его на несколько частей.');
+    if (!/\.(xlsx|xls|csv)$/i.test(name)) throw Error('Поддерживаются файлы XLSX, XLS и CSV.');
+    const book = XLSX.read(await blob.arrayBuffer(), {
+      type: 'array',
+      cellNF: true,
+      cellHTML: false,
+      sheetRows: 10002,
+      ...(/\.csv$/i.test(name) ? { codepage: 65001, raw: true } : {}),
+    });
+    if (!book.SheetNames.length) throw Error('В таблице нет листов.');
+    return book;
+  }
+  function inspectSource(book, sheet) {
+    const ws = book.Sheets[sheet],
+      ref = ws?.['!fullref'] || ws?.['!ref'];
+    if (!ref) throw Error('Пустой лист.');
+    const range = XLSX.utils.decode_range(ref);
+    if (range.e.r > 10000 || range.e.c >= 100)
+      throw Error('Допустимо до 10 000 строк данных и 100 столбцов на листе.');
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false });
+    if (rows.length < 2 || range.e.c === range.s.c)
+      throw Error('Нужны заголовки и хотя бы одна строка с участником и показателем.');
+    return {
+      sheet,
+      rows: rows.length - 1,
+      columns: rows[0].map((c, i) => String(c || 'Столбец ' + (i + 1)).slice(0, 100)),
+      preview: rows.slice(0, 21),
+    };
+  }
+  function firstSource(book, preferred) {
+    let last;
+    for (const sheet of new Set([preferred, ...book.SheetNames].filter(Boolean))) {
+      try {
+        return inspectSource(book, sheet);
+      } catch (err) {
+        last = err;
+      }
+    }
+    throw last || Error('Не найден лист с данными.');
+  }
+  async function uploadSource(file) {
+    if (!fileAdmin() || panel !== 'rf-files' || busy || !file) return;
+    const owner = me().id,
+      org = me().org,
+      actor = me().name;
+    busy = true;
+    const button = $('[data-r=rf-upload]');
+    try {
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Загрузка…';
+      }
+      const book = await loadWorkbook(file, file.name);
+      const { sheet, rows, columns } = firstSource(book);
+      if (!fileAdmin() || me().id !== owner || panel !== 'rf-files') return;
+      const meta = {
+        id: uid(),
+        owner,
+        org,
+        actor,
+        name: file.name,
+        bytes: file.size,
+        at: now(),
+        rows,
+        columns,
+        sheet,
+      };
+      await store({ ...db, ratingFiles: [...(db.ratingFiles || []), meta] }, [
+        { key: 'original/' + meta.id, buffer: file },
+      ]);
+      toast('Таблица сохранена');
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
   let filePreview = '';
   async function fileAction(action, key) {
-    if (!fileAdmin() || panel !== 'rf-files' || (action === 'rf-download' && !can('export'))) return;
-    const original = db.ratingFiles?.find((f) => f.id === key && mayReadFile(f));
-    const live = db.items.find((r) => 'data/' + r.id === key && mayReadFile(r));
-    if (!live && !original) return;
-    const actor = me().id;
-    let rows, title;
-    if (original) {
-      const blob = await new Promise((ok, no) => {
-        const req = storage
-          .transaction('records')
-          .objectStore('records')
-          .get('original/' + key);
-        req.onsuccess = () => ok(req.result);
-        req.onerror = () => no(Error('Не удалось прочитать файл.'));
-      });
-      if (!mayReadFile(original) || panel !== 'rf-files') return;
-      if (!blob) throw Error('Файл недоступен в этом браузере.');
-      if (action === 'rf-download') {
-        const url = URL.createObjectURL(blob),
-          a = document.createElement('a');
-        a.href = url;
-        a.download = original.name;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 30000);
-        return;
-      }
-      const book = XLSX.read(await blob.arrayBuffer(), {
-        type: 'array',
-        sheetRows: 21,
-        sheets: [original.sheet],
-        ...(/\.csv$/i.test(original.name) ? { codepage: 65001, raw: true } : {}),
-      });
-      rows = XLSX.utils
-        .sheet_to_json(book.Sheets[original.sheet], { header: 1, raw: false, defval: '' })
-        .slice(0, 21);
-      title = original.name + ' · ' + original.sheet;
-    } else {
-      const data = liveResults(live);
-      if (action === 'rf-download') return sourceBook(data);
-      rows = fileRows(data, 20);
-      title = data.title + ' · Текущие данные';
+    const fromImport = action === 'rf-use',
+      expected = fromImport ? 'import' : 'rf-files';
+    if (!fileAdmin() || panel !== expected || (action === 'rf-download' && !can('export'))) return;
+    const f = fileCatalog().find((f) => f.id === key);
+    if (!f) throw Error('Таблица недоступна.');
+    const actor = me().id,
+      ref = imp;
+    if (fromImport) {
+      if (!edit || !ref) return;
+      ref.request = key;
     }
-    if (!fileAdmin() || me().id !== actor || panel !== 'rf-files') return;
-    filePreview = box(
-      btn('rf-files', '← Все файлы', 'bare'),
-      '<b>' + e(title) + '</b>',
-      sm('Предпросмотр · до 20 строк'),
-      table(
-        rows[0] || [],
-        rows.slice(1).map((r) => tr(r.map((n) => e(n ?? '')))),
-      ),
-    );
-    panel = 'rf-view';
-    paint();
+    const valid = () =>
+      fileAdmin() &&
+      me().id === actor &&
+      panel === expected &&
+      (!fromImport || (ref === imp && ref.request === key));
+    const blob = await new Promise((ok, no) => {
+      const req = storage
+        .transaction('records')
+        .objectStore('records')
+        .get('original/' + key);
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => no(Error('Не удалось прочитать файл.'));
+    });
+    if (!valid()) return;
+    if (!blob) throw Error('Файл недоступен в этом браузере.');
+    if (action === 'rf-download') {
+      const url = URL.createObjectURL(blob),
+        a = document.createElement('a');
+      a.href = url;
+      a.download = f.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      return;
+    }
+    const book = await loadWorkbook(blob, f.name);
+    if (!valid()) return;
+    const { sheet, preview } = firstSource(book, f.sheet);
+    if (action === 'rf-preview') {
+      filePreview = box(
+        btn('rf-files', '← Все файлы', 'bare'),
+        '<b>' + e(f.name) + '</b>',
+        sm(sheet + ' · Предпросмотр до 20 строк'),
+        table(
+          preview[0],
+          preview.slice(1).map((r) => tr(r.map((n) => e(n)))),
+        ),
+      );
+      panel = 'rf-view';
+      paint();
+      return;
+    }
+    if (!fromImport) {
+      if (!create() || edit) return;
+      rdReturn = id;
+      id = null;
+      edit = fresh(0);
+      edit.people = [];
+      edit.ms = [manualMetric('Показатель 1', 100, true)];
+      const name =
+        f.name
+          .replace(/\.[^.]+$/, '')
+          .trim()
+          .slice(0, 100) || 'Новый рейтинг';
+      edit.title = name;
+      for (
+        let i = 2;
+        norm(edit.title) === norm(overallTitle) ||
+        db.items.some((r) => visible(r) && norm(r.title) === norm(edit.title));
+        i++
+      )
+        edit.title = name + ' (' + i + ')';
+      startWizard();
+      startFile(true);
+      imp.keepType = true;
+      imp.direct = true;
+    }
+    Object.assign(imp, { savedId: key, filename: f.name, blob, book, sheet, rows: null });
+    try {
+      fdSheet();
+    } finally {
+      paint();
+    }
   }
-
   function managementMenu() {
     return (
       '<div class="rd-manage"><button type="button" class="primary" data-r="manage" aria-expanded="false" aria-controls="rd-actions">Управление рейтингами<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
@@ -4611,13 +4699,21 @@
         : sm(
             'Загрузите XLSX, XLS или CSV (UTF-8). Укажите ID из шаблона либо имя и школу. Повторяющиеся имена уточняются перед применением.',
           ),
+      savedSelector(),
+      imp.direct &&
+        field(
+          'Кого сравниваем',
+          sel(
+            'source-type',
+            types.map((t, i) => [i, t]),
+            edit.type,
+          ),
+        ),
       row(
         can('export') && btn('template', '↓ Шаблон Excel'),
         '<input type="file" id="rfile" accept=".xlsx,.xls,.csv">',
       ),
-      imp.book &&
-        (!gradeMode || imp.book.SheetNames.length > 1) &&
-        grid(sm(imp.filename), field('Лист', sel('sheet', imp.book.SheetNames, imp.sheet))),
+      imp.book && grid(sm(imp.filename), field('Лист', sel('sheet', imp.book.SheetNames, imp.sheet))),
     ];
     if (!imp.rows) return box(...head);
     const result = fdInspect(),
@@ -4654,7 +4750,9 @@
     return box(
       ...head,
       sm(
-        'Оригинал файла сохранится при сохранении рейтинга или черновика и будет доступен администратору профиля.',
+        imp.savedId
+          ? 'После применения выбранные значения будут скопированы в рейтинг. Исходная таблица сохранится без изменений.'
+          : 'Оригинал таблицы станет доступен администратору организации после сохранения рейтинга или черновика.',
       ),
       gradeMode === 'totals' &&
         result.empty &&
@@ -4877,11 +4975,22 @@
         if (res.errors.length) throw Error(res.errors[0][1]);
         if (imp.gradeMode && imp.gradePair?.some((m) => !res.cols.has(m.id)))
           throw Error('Выберите оба столбца с исходными данными.');
+        if (!res.cols.size) throw Error('Нет значений для импорта.');
+        if (imp.auto && imp.savedId && !edit.status && !Object.keys(edit.values).length) {
+          const matched = new Set(res.updates.map((r) => r.id));
+          edit.people = edit.people.filter((p) => matched.has(p.id));
+          edit.dynamic = false;
+          delete edit.selection;
+        }
         if (res.adds.length) {
           edit.dynamic = false;
           edit.people.push(...res.adds);
         }
         if (imp.auto) {
+          if (!imp.gradeMode) {
+            imp.ms = imp.ms.filter((m, j) => imp.map[j] >= 0);
+            if (!imp.ms.length) throw Error('Выберите хотя бы один показатель.');
+          }
           for (const m of imp.ms) {
             delete m.aux;
             if (!imp.gradeMode)
@@ -4896,7 +5005,10 @@
           if (imp.gradeMode && imp.gradePair) {
             edit.ms = [gradeRatio(imp.gradePair)];
             edit.title = edit.title || 'Школы · оценки на ученика';
-          } else edit.ms = imp.ms;
+          } else {
+            edit.ms = imp.ms;
+            equal(edit);
+          }
         }
         preserveOrigins(
           edit,
@@ -4996,26 +5108,26 @@
     paint();
   }
   document.addEventListener('change', async (ev) => {
+    if (ev.target.id === 'rf-upload' && ev.target.closest('#rr')) {
+      try {
+        await uploadSource(ev.target.files[0]);
+      } catch (err) {
+        error(err);
+      }
+      return;
+    }
     if (ev.target.id !== 'rfile' || panel !== 'import' || !ev.target.closest('#rr')) return;
     const f = ev.target.files[0],
       ref = imp;
     if (!f) return;
     try {
-      ref.rows = ref.book = null;
-      if (f.size > 15000000) throw Error('Файл больше 15 МБ. Разделите его на несколько частей.');
-      if (!/\.(xlsx|xls|csv)$/i.test(f.name)) throw Error('Поддерживаются файлы XLSX, XLS и CSV.');
-      const data = await f.arrayBuffer();
-      if (imp !== ref || panel !== 'import') return;
+      ref.rows = ref.book = ref.savedId = ref.request = null;
+      const book = await loadWorkbook(f, f.name);
+      if (imp !== ref || panel !== 'import' || ref.request) return;
       imp.blob = f;
       imp.filename = f.name;
-      imp.book = XLSX.read(data, {
-        type: 'array',
-        cellNF: true,
-        cellHTML: false,
-        sheetRows: 10002,
-        ...(/\.csv$/i.test(f.name) ? { codepage: 65001, raw: true } : {}),
-      });
-      imp.sheet = imp.book.SheetNames[0];
+      imp.book = book;
+      imp.sheet = firstSource(book).sheet;
       fdSheet();
       paint();
     } catch (err) {
@@ -5852,7 +5964,7 @@
           ),
       (files || x.type === 5) &&
         row(
-          btn('w-import', 'Загрузить таблицу'),
+          btn('w-import', fileAdmin() ? 'Выбрать таблицу' : 'Загрузить таблицу'),
           can('export') && btn('template', '↓ Шаблон', 'bare'),
           files && !dataFields(x).some((m) => m.pendingImport) && sm('Данные из таблицы загружены'),
         ),
@@ -5940,7 +6052,7 @@
     });
     const dataButtons = () => {
       const manual = btn('values', 'Ввести вручную', 'simple-action');
-      const upload = btn('import', 'Загрузить Excel', 'simple-action');
+      const upload = btn('import', fileAdmin() ? 'Выбрать таблицу' : 'Загрузить Excel', 'simple-action');
       const preferFile = local.some((m) => sourceOf(m) === 'excel');
       return row(
         ...(preferFile ? [upload, manual] : [manual, upload]),
@@ -6920,7 +7032,7 @@
     }
     if (panel === 'import') {
       wide = true;
-      t = 'Импорт Excel';
+      t = 'Импорт данных из таблицы';
       v = importUI();
     }
     if (panel === 'values') {
@@ -7181,6 +7293,10 @@
         filePreview = '';
         panel = a;
         break;
+      case 'rf-upload':
+        if (fileAdmin() && panel === 'rf-files') $('#rf-upload')?.click();
+        return;
+      case 'rf-create':
       case 'rf-download':
       case 'rf-preview':
         return fileAction(a, v);
@@ -7279,6 +7395,13 @@
         }
         break;
       case 'close':
+        if (panel === 'import' && imp?.direct) {
+          id = rdReturn;
+          rdReturn = null;
+          edit = imp = null;
+          panel = 'rf-files';
+          break;
+        }
         scheduleRefresh();
         panel = work = imp = null;
         break;
@@ -7608,6 +7731,23 @@
     if (!k || !el.closest('#rr') || busy) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     try {
+      if (panel === 'import' && k === 'source-table' && fileAdmin()) {
+        imp.savedId = imp.book = imp.rows = imp.blob = imp.request = null;
+        if (!v) return paint();
+        paint();
+        fileAction('rf-use', v).catch(error);
+        return;
+      }
+      if (panel === 'import' && k === 'source-type' && imp.direct && fileAdmin()) {
+        edit.type = +v;
+        edit.people = [];
+        try {
+          fdSheet();
+        } finally {
+          paint();
+        }
+        return;
+      }
       if (panel === 'rf-files' && k.startsWith('rf-')) return filterFiles();
       if (panel === 'rd-filters' && k.startsWith('rd-')) {
         rdPending[k.slice(3)] = v;

@@ -3054,11 +3054,60 @@ body:has(.rd-board) .p-workspace {
   min-height: 36px;
   padding: 7px 10px;
 }
-.rr .rf-row [data-r='rf-download'] {
+.rr .rf-row .primary {
   background: #ffca3c;
   border-color: #ffc32b;
 }
 .rr .rd-tools [data-r='rd-favorites'] {
   font-size: 12px;
   padding: 7px 9px;
+}
+
+.rr .rf-intro,
+.rr .rf-filename {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rr .rf-intro {
+  justify-content: space-between;
+}
+.rr .rf-intro > div {
+  flex: 1 1 270px;
+}
+.rr .rf-intro h3 {
+  margin: 0 0 5px;
+  font-size: 16px;
+}
+.rr #rf-empty {
+  padding: 36px 20px;
+  text-align: center;
+  border-radius: 12px;
+  background: #f8f9fa;
+  color: #667085;
+}
+.rr .rf-filename {
+  gap: 7px;
+}
+.rr .rf-filename b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rr .rf-row .flex {
+  gap: 6px;
+  max-width: 100%;
+}
+.rr .rf-row button {
+  padding: 8px 11px;
+}
+.rr .rf-row .primary {
+  color: #282108;
+}
+.rr .rf-tools select {
+  min-width: 155px;
+}
+.rr .drawer [data-f='source-table'] {
+  width: 100%;
+  min-width: 0;
 }
