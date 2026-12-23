@@ -668,3 +668,42 @@ body:has(#rr) label:has(#p-scope) {
     background: #1d26383d;
   }
 }
+
+.rr th.rr-sort {
+  padding: 0;
+}
+.rr .rr-sort button {
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 15px;
+  gap: 6px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  justify-content: flex-start;
+}
+.rr .rr-sort svg {
+  color: #9699a1;
+  flex-shrink: 0;
+}
+.rr .rr-sort[aria-sort] button {
+  color: #23252a;
+  box-shadow: inset 0 -2px #ffb901;
+  font-weight: 600;
+}
+.rr .rr-sort button:hover,
+.rr .rr-sort button:focus-visible {
+  background: #fff3ce;
+  color: #302402;
+}
+.rr .rr-sort button:focus-visible {
+  outline: 2px solid #aa7100;
+  outline-offset: -3px;
+}
+.rr .rr-sort[aria-sort] svg,
+.rr .rr-sort button:hover svg,
+.rr .rr-sort button:focus-visible svg {
+  color: #855900;
+}

@@ -63,9 +63,9 @@
         .join('')}</select>`,
     tick = (k, t, on) =>
       `<label class="tick">${input(k, '', 'type="checkbox" ' + (on ? 'checked' : ''))}${e(t)}</label>`,
-    table = (h, rows) =>
+    table = (h, rows, readyHeaders = false) =>
       '<div class="tbl"><table><thead><tr>' +
-      h.map((a) => '<th data-rating-action>' + e(a) + '</th>').join('') +
+      (readyHeaders ? h : h.map((a) => '<th data-rating-action>' + e(a) + '</th>')).join('') +
       '</tr></thead><tbody>' +
       rows.join('') +
       '</tbody></table></div>',
@@ -191,6 +191,7 @@
     proposal,
     find = '',
     page = 0,
+    sorts = {},
     hpage = 0,
     hs = 0,
     busy = false,
@@ -393,6 +394,7 @@
     dateView = null,
     monthFilter = '';
   function clearDay() {
+    sorts = {};
     asofDay = monthFilter = '';
     dateView = null;
   }
@@ -2507,6 +2509,87 @@
         '</div>',
     );
   }
+  // Only order the displayed rows. Rank, tie-breaking, visible aliases and
+  // comparisons with the previous date all come from the original ranking.
+  const nameOrder = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+  function placeChange(x, p) {
+    const previous = prev(x, p)?.place;
+    return previous && p.place ? previous - p.place : null;
+  }
+  function rankingTable(x, rows, offset, scope, draw) {
+    const history = scope === 'history';
+    const cols = [
+      ['place', 'Место', ([p]) => p.place],
+      ['name', history ? 'Участник' : types[x.type], ([, name]) => name],
+      ...x.ms.map((m, i) => [
+        'metric-' + (m.id ?? i),
+        history ? m.name : m.name + ' · ' + m.w + '%',
+        ([p]) => p.vals?.[i],
+      ]),
+      ['score', 'Балл', ([p]) => p.score],
+    ];
+    if (!history) cols.push(['change', 'Изменение', ([p]) => placeChange(x, p)]);
+    const order = sorts[scope];
+    const column = cols.find(([key]) => order?.key === key);
+    const active = column ? order : { key: 'score', asc: false };
+    if (column && !(active.key === 'score' && !active.asc)) {
+      const read = column[2];
+      rows.sort((a, b) => {
+        const u = read(a),
+          v = read(b);
+        if (u == null || v == null) return Number(u == null) - Number(v == null);
+        const cmp = active.key === 'name' ? nameOrder.compare(u, v) : u - v;
+        return active.asc ? cmp : -cmp;
+      });
+    }
+    const headings = cols.map(([key, title]) => {
+      const selected = key === active.key;
+      const asc = selected ? !active.asc : key === 'place' || key === 'name';
+      const text = 'Сортировать по ' + (asc ? 'возрастанию' : 'убыванию');
+      const aria = selected ? ' aria-sort="' + (active.asc ? 'ascending' : 'descending') + '"' : '';
+      const path = selected
+        ? active.asc
+          ? 'M7 12V2m-4 4 4-4 4 4'
+          : 'M7 2v10m-4-4 4 4 4-4'
+        : 'M4 5l3-3 3 3M4 9l3 3 3-3';
+      return (
+        '<th data-rating-action scope="col" class="rr-sort"' +
+        aria +
+        '>' +
+        '<button type="button" data-r="sort" data-v="' +
+        e(key) +
+        '" data-scope="' +
+        scope +
+        '" data-asc="' +
+        +asc +
+        '" title="' +
+        text +
+        '">' +
+        e(title) +
+        '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+        path +
+        '"/></svg></button></th>'
+      );
+    });
+    if (!history) headings.push('<th data-rating-action></th>');
+    return table(headings, rows.slice(offset * 40, offset * 40 + 40).map(draw), true);
+  }
+  function sortRows(button) {
+    const { scope, v: key, asc } = button.dataset;
+    const tableBox = button.closest('.tbl');
+    const left = tableBox.scrollLeft;
+    const drawer = button.closest('.drawer');
+    const top = drawer?.scrollTop;
+    sorts[scope] = { key, asc: asc === '1' };
+    if (scope === 'history') hpage = 0;
+    if (scope === 'results') page = 0;
+    paint();
+    const active = $('th[aria-sort] button[data-r=sort][data-scope="' + scope + '"]');
+    if (!active) return;
+    if (drawer) active.closest('.drawer').scrollTop = top;
+    active.closest('.tbl').scrollLeft = left;
+    active.focus({ preventScroll: true });
+  }
   function results(x, preview = false) {
     const writable = own(x) && !x._frame;
     let list = preview ? calc(x) : shown(x),
@@ -2594,25 +2677,20 @@
             writable && btn('history', 'История · ' + x.history.length, 'bare'),
           ),
         ),
-      table(
-        ['Место', types[x.type], ...x.ms.map((m) => m.name + ' · ' + m.w + '%'), 'Балл ↓', 'Изменение', ''],
-        rows
-          .slice(offset * 40, offset * 40 + 40)
-          .map(([p, n]) =>
-            tr(
-              [
-                p.place && p.place < 4 ? '<span class="ic">' + p.place + '</span>' : p.place || '—',
-                '<b>' + e(n) + '</b>' + (!student() && x.type !== 0 ? sm(p.sub) : ''),
-                ...p.vals.map(num),
-                '<b>' + num(p.score) + '</b>',
-                delta(x, p),
-                preview ? '' : '›',
-              ],
-              preview ? '' : 'person',
-              p.id,
-              current(p) ? 'hl' : '',
-            ),
-          ),
+      rankingTable(x, rows, offset, preview ? 'preview' : 'results', ([p, n]) =>
+        tr(
+          [
+            p.place && p.place < 4 ? '<span class="ic">' + p.place + '</span>' : p.place || '—',
+            '<b>' + e(n) + '</b>' + (!student() && x.type !== 0 ? sm(p.sub) : ''),
+            ...p.vals.map(num),
+            '<b>' + num(p.score) + '</b>',
+            delta(x, p),
+            preview ? '' : '›',
+          ],
+          preview ? '' : 'person',
+          p.id,
+          current(p) ? 'hl' : '',
+        ),
       ),
       preview
         ? sm(
@@ -2629,7 +2707,7 @@
   function historyUI(x) {
     if (!x.history.length) return info('Здесь появятся предыдущие расчёты после обновления.');
     let h = x.history[hs],
-      rows = h.rows;
+      rows = h.rows.map((r) => [r, r.name || x.people.find((p) => p.id === r.id)?.name || 'Исключён']);
     return box(
       field(
         'Расчёт',
@@ -2647,18 +2725,13 @@
           .join(' / '),
       ),
       sm([h.miss, h.tie, h.source].filter(Boolean).join(' · ')),
-      table(
-        ['Место', 'Участник', ...h.ms.map((m) => m.name), 'Балл'],
-        rows
-          .slice(hpage * 40, hpage * 40 + 40)
-          .map((r) =>
-            tr([
-              r.place || '—',
-              '<b>' + e(r.name || x.people.find((p) => p.id === r.id)?.name || 'Исключён') + '</b>' + sm(r.sub),
-              ...h.ms.map((m, j) => num(r.vals?.[j])),
-              num(r.score),
-            ]),
-          ),
+      rankingTable(h, rows, hpage, 'history', ([r, name]) =>
+        tr([
+          r.place || '—',
+          '<b>' + e(name) + '</b>' + sm(r.sub),
+          ...h.ms.map((m, j) => num(r.vals?.[j])),
+          num(r.score),
+        ]),
       ),
       pagination(rows.length, hpage, 'hpage'),
     );
@@ -3399,6 +3472,10 @@
   document.addEventListener('click', (ev) => {
     let el = ev.target.closest('#rr [data-r]');
     if (!el) return;
+    if (el.dataset.r === 'sort') {
+      if (db && !busy) sortRows(el);
+      return;
+    }
     act(el.dataset.r, el.dataset.v).catch(error);
   });
   document.addEventListener('keydown', (ev) => {
