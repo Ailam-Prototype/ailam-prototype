@@ -1212,6 +1212,7 @@
     const x = get();
     if (!x || (day && !accessibleFrames(x).some((f) => f.day === day))) throw Error('Эта дата недоступна.');
     asofDay = day;
+    rdFilters = {};
     dateView = null;
     panel = pid = null;
     monthFilter = '';
@@ -1238,7 +1239,1168 @@
     );
   }
 
+  // Rankings dashboard. The source of positions and permissions is always the selected ranking.
+  let rdInList = false,
+    rdReturn = null,
+    rdFilters = {},
+    rdPending = {},
+    rdTab = 'overview',
+    rdSizes;
+  function rdIcon(key, size = 17) {
+    const paths = {
+      school: 'M3 21V10l9-5 9 5v11H3Zm6 0v-6h6v6M12 5V2h5v2h-5M6 12v1m12-1v1M6 16v1m12-1v1M12 9v2',
+      cup: 'M7 3h10v6a5 5 0 1 1-10 0V3ZM7 5H3c0 6 2 7 5 7m9-7h4c0 6-2 7-5 7M12 14v4m-5 3h10M9 21l1-3h4l1 3',
+      medal: 'm5 3 4 7m10-7-4 7M9 3l3 5 3-5M6 15a6 6 0 1 0 12 0 6 6 0 1 0-12 0Zm6-2v4m-2-2h4',
+      group:
+        'M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8v-1a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v1m0-16c4 1 4 7 0 8m2 2c3 1 4 3 4 6',
+      avg: 'M10 3a9 9 0 1 0 11 11H10V3Zm4-1v8h8a9 9 0 0 0-8-8Z',
+      up: 'm2 17 7-7 4 4 8-9m-6 0h6v6',
+      down: 'm2 7 7 7 4-4 8 9m-6 0h6v-6',
+      diff: 'M3 12h4l3-7 4 14 3-7h4',
+      low: 'M20 6a9 9 0 1 0 1 10m-9-9v7m-3-3 3 3 3-3m-3 6h.01',
+      filter: 'M3 6h18M6 12h12m-9 6h6',
+      download: 'M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5',
+      search: 'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
+      list: 'M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2',
+      settings:
+        'M3 7h3m5 0h10M3 17h10m5 0h3M6 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Zm7 10a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Z',
+      edit: 'm4 15 12-12 5 5L9 20l-6 1zm10-10 5 5',
+      refresh: 'M3 11a9 9 0 0 1 15-6l3 3m0-5v5h-5M21 13a9 9 0 0 1-15 6l-3-3m0 5v-5h5',
+      ai: 'M10 3c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9Zm9-1v6m-3-3h6m-2 11v4m-2-2h4',
+    };
+    return (
+      '<svg class="rd-icon" aria-hidden="true" width="' +
+      size +
+      '" height="' +
+      size +
+      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+      paths[key] +
+      '"/></svg>'
+    );
+  }
+  function rdLandscape() {
+    // All three illustrations share the same school silhouette and inherit the podium colours.
+    const windows = (start, count, y) =>
+      Array.from({ length: count }, (_, i) => '<path d="M' + (start + 12 * i) + ' ' + y + 'h7v13h-7z"/>').join('');
+    const tree = (x, y, s) =>
+      '<g transform="translate(' +
+      x +
+      ' ' +
+      y +
+      ') scale(' +
+      s +
+      ')"><path fill="var(--middle)" d="M-11 0Q-16-18 0-44Q16-18 11 0Z"/><path d="M0-29V1m0-12-7-8m7 4 6-6" fill="none" stroke="var(--dark)" stroke-width="1.8"/></g>';
+    return (
+      '<svg class="rd-art" viewBox="0 0 252 156" aria-hidden="true">' +
+      '<circle cx="181" cy="83" r="73" fill="var(--pale)"/><circle cx="203" cy="43" r="24" fill="#fff" opacity=".65"/>' +
+      '<path fill="var(--middle)" opacity=".21" d="M42 133 102 74l18 11 38-42 21 21 29-34 47 53v73H42Z"/>' +
+      '<path fill="#fff" opacity=".64" d="m138 65 20-22 16 17-11-3-5 6-5-6ZM186 56l22-26 22 25-16-9-5 7-6-5Z"/>' +
+      '<path d="M56 70q7-3 12 3 3-8 12-8m-4-10q4-1 7 2 2-5 8-5M221 21q6-2 9 3 3-7 10-7" stroke="var(--dark)" stroke-width="1.7" fill="none" opacity=".65"/>' +
+      tree(242, 152, 1.8) +
+      tree(61, 155, 1.18) +
+      '<path fill="var(--paper)" d="M73 87h148v68H73z"/><path fill="var(--middle)" d="m221 87 18 10v58h-18Z"/>' +
+      '<path fill="var(--dark)" d="M68 90 84 78h131l27 17-21-5Z"/>' +
+      '<path fill="var(--middle)" d="M73 110h148v4H73zm0 26h148v4H73z"/>' +
+      '<g fill="var(--dark)">' +
+      windows(80, 3, 94) +
+      windows(80, 3, 118) +
+      windows(185, 3, 94) +
+      windows(185, 3, 118) +
+      '</g>' +
+      '<path fill="var(--dark)" d="M147 55V18h2v37Z"/><path d="M149 19c12-8 16 7 31-2v15c-11 8-20-5-31 2Z" fill="#f3a827"/>' +
+      '<path d="M111 77 148 53 185 77v78h-74Z" fill="var(--paper)"/><path d="m105 79 43-30 43 30h-10l-33-22-33 22Z" fill="var(--dark)"/>' +
+      '<path d="m118 80 30-20 30 20Zm-5 4h70v4h-70Zm5 7h60v34h-60Z" fill="var(--middle)"/>' +
+      '<circle cx="148" cy="72" r="7" stroke="var(--dark)" fill="#fff" stroke-width="1.6"/><path d="M148 68v4l4 2" fill="none" stroke="var(--dark)" stroke-width="1.5"/>' +
+      '<path d="M122 91h6v33h-6Zm16 0h6v33h-6Zm15 0h6v33h-6Zm15 0h6v33h-6Z" fill="var(--paper)"/>' +
+      '<path fill="var(--dark)" d="M112 123h72v5h-72Zm18 7h36v22h-36Zm-14 20h64v3h-64Zm-8 4h80v2h-80Z"/>' +
+      '<path fill="var(--paper)" d="M147 130h2v20h-2Z"/>' +
+      tree(80, 155, 0.9) +
+      tree(43, 155, 0.72) +
+      tree(216, 155, 1) +
+      tree(235, 155, 0.7) +
+      '<path fill="var(--dark)" d="M10 156q8-11 23-8 7-16 21-4 7-8 15 0 16-11 22 3 13-2 18 9Zm177 0q4-12 16-10 8-13 22-4 19-9 29 6v8Z"/></svg>'
+    );
+  }
+  function rdSigned(n) {
+    return !Number.isFinite(n) ? '—' : (round(n) > 0 ? '+' : '') + num(round(n) || 0);
+  }
+  function rdChange(n) {
+    return (
+      '<span class="' +
+      (!Number.isFinite(n) || !round(n) ? 'rd-flat' : n > 0 ? 'rd-up' : 'rd-down') +
+      '">' +
+      rdSigned(n) +
+      '</span>'
+    );
+  }
+  function rdMove(n) {
+    if (n === null || n === undefined) return '<span class="rd-flat" title="Нет предыдущего места">—</span>';
+    return n === 0
+      ? '<span class="rd-flat" title="Место не изменилось">→ 0</span>'
+      : '<span class="' +
+          (n > 0 ? 'rd-up' : 'rd-down') +
+          '">' +
+          (n > 0 ? '↑ ' : '↓ ') +
+          num(Math.abs(n)) +
+          '</span>';
+  }
+  function rdSchool(p) {
+    const stamp = directoryStamp();
+    if (rdSizes?.stamp !== stamp) {
+      const counts = new Map();
+      for (const pupil of reg.list(2)) counts.set(pupil.org, (counts.get(pupil.org) || 0) + 1);
+      rdSizes = { counts, stamp };
+    }
+    const o = reg.get(p.org || p.id) || {};
+    return {
+      town: o.town || p.town || '',
+      schoolType: o.schoolType || p.schoolType || '',
+      size: rdSizes.counts.get(o.org) ?? null,
+      headName: reg.get(o.head)?.name || '',
+      district: o.district || '',
+      uo: o.uo || '',
+    };
+  }
+  function rdRatings() {
+    if (student()) return [];
+    return db.items.filter((x) => x.type === 0 && visible(x) && lifecycle(x) !== 5);
+  }
+  function rdFirst() {
+    const choices = rdRatings();
+    return choices.find((x) => lifecycle(x) === 1) || choices.find((x) => x.status !== 0) || choices[0];
+  }
+  function rdOpen(key) {
+    const target = db.items.find((t) => t.id === key && visible(t));
+    if (!target) return;
+    scheduleRefresh();
+    clearDay();
+    rdInList = false;
+    rdReturn = null;
+    rdFilters = {};
+    find = '';
+    page = 0;
+    panel = pid = null;
+    id = target.id;
+  }
+  function rdMatch(x, p) {
+    const s = rdSchool(p),
+      f = rdFilters,
+      d = placeChange(x, p);
+    return (
+      (!find || norm([p.name, s.town, p.id, s.district, s.uo, s.headName].join(' ')).includes(norm(find))) &&
+      (!f.town || s.town === f.town) &&
+      (!f.kind || s.schoolType === f.kind) &&
+      (!f.size || (s.size != null && (s.size < 500 ? 'small' : s.size < 1000 ? 'medium' : 'large') === f.size)) &&
+      (!f.trend || (d != null && String(Math.sign(d)) === f.trend)) &&
+      (!f.min || (p.score != null && p.score >= +f.min)) &&
+      (!f.max || (p.score != null && p.score <= +f.max)) &&
+      (!f.low || (p.score != null && p.score < 75))
+    );
+  }
+  const rdSizeOpts = [
+    ['small', 'До 500'],
+    ['medium', '500–999'],
+    ['large', 'От 1 000'],
+  ];
+  const rdTrendOpts = [
+    ['1', 'Рост'],
+    ['-1', 'Снижение'],
+    ['0', 'Без изменений'],
+  ];
+  function rdFilterPanel(x) {
+    const all = shown(x).map(rdSchool),
+      f = rdPending;
+    const options = (k) => [
+      ['', 'Все'],
+      ...[...new Set(all.map((s) => s[k]).filter(Boolean))].sort(nameOrder.compare).map((t) => [t, t]),
+    ];
+    return box(
+      grid(
+        field('Населённый пункт', sel('rd-town', options('town'), f.town)),
+        field('Тип организации', sel('rd-kind', options('schoolType'), f.kind)),
+        field('Количество учеников', sel('rd-size', [['', 'Любое'], ...rdSizeOpts], f.size)),
+        field('Динамика места', sel('rd-trend', [['', 'Любая'], ...rdTrendOpts], f.trend)),
+        field(
+          'Балл от',
+          input('rd-min', f.min ?? '', 'type="number" step="any" min="0" max="100" placeholder="0"'),
+        ),
+        field(
+          'Балл до',
+          input('rd-max', f.max ?? '', 'type="number" step="any" min="0" max="100" placeholder="100"'),
+        ),
+      ),
+      tick('rd-low', 'Только школы с результатом ниже 75%', f.low),
+      sm('Места остаются такими же, как в полном рейтинге. ' + comparisonLabel(x) + '.'),
+      pair(btn('rd-reset', 'Сбросить'), btn('rd-apply', 'Показать', 'primary')),
+    );
+  }
+  function rdChips() {
+    const f = rdFilters;
+    const items = [
+      ['town', f.town],
+      ['kind', f.kind],
+      ['size', rdSizeOpts.find((o) => o[0] === f.size)?.[1] + ' учеников'],
+      ['trend', rdTrendOpts.find((o) => o[0] === f.trend)?.[1]],
+      ['min', 'От ' + f.min + ' баллов'],
+      ['max', 'До ' + f.max + ' баллов'],
+      ['low', 'Ниже 75%'],
+    ];
+    return items
+      .filter(([key]) => f[key])
+      .map(([key, title]) => btn('rd-unset', e(title) + ' ×', 'rd-chip', key))
+      .join('');
+  }
+  function rdMean(rows) {
+    let n = 0,
+      s = 0;
+    for (const p of rows)
+      if (p.place && Number.isFinite(p.score)) {
+        s += p.score;
+        n++;
+      }
+    return n ? s / n : null;
+  }
+  function rdSchoolName(p, s) {
+    const suffix = ' · ' + s.town;
+    return s.town && p.name.endsWith(suffix) ? p.name.slice(0, -suffix.length) : p.name;
+  }
+  function rdLeader(x, p, i) {
+    const s = rdSchool(p);
+    return btn(
+      'person',
+      rdLandscape() +
+        '<span class="rd-place">' +
+        rdIcon(p.place === 1 ? 'cup' : 'medal', 16) +
+        num(p.place) +
+        ' место</span>' +
+        '<span class="rd-shift">' +
+        rdMove(placeChange(x, p)) +
+        '</span><strong title="' +
+        e(p.name) +
+        '">' +
+        e(rdSchoolName(p, s)) +
+        '</strong>' +
+        '<span class="rd-town">' +
+        e(s.town) +
+        '</span><span class="rd-points">' +
+        num(p.score) +
+        ' <small>/ 100</small></span>',
+      'rd-lead rd-color-' + i,
+      p.id,
+    );
+  }
+  function rdStrip(x, list, filtered, note) {
+    const ranked = list.filter((p) => p.place && Number.isFinite(p.score)),
+      mean = rdMean(ranked),
+      base = x._base,
+      history = base ? (filtered ? list.map((p) => prev(x, p)).filter(Boolean) : [...base.byId.values()]) : [],
+      previous = rdMean(history),
+      diff = previous != null && mean != null ? round(mean - previous) : null,
+      changes = ranked.map((p) => placeChange(x, p)).filter((v) => v != null);
+    const kpi = (icon, title, value, extra = '') =>
+      '<div class="rd-kpi"><div class="rd-mark">' +
+      rdIcon(icon, 19) +
+      '</div><div>' +
+      sm(title) +
+      '<b>' +
+      value +
+      '</b>' +
+      extra +
+      '</div></div>';
+    return (
+      '<div class="rd-stats">' +
+      kpi('group', 'Школ', num(list.length)) +
+      kpi('avg', 'Средний балл', num(mean)) +
+      kpi('diff', 'Изменение среднего', rdChange(diff)) +
+      kpi('up', 'Поднялись', changes.length ? num(changes.filter((v) => v > 0).length) : '—') +
+      kpi('down', 'Опустились', changes.length ? num(changes.filter((v) => v < 0).length) : '—') +
+      kpi('low', 'Ниже 75%', num(ranked.filter((p) => p.score < 75).length)) +
+      '</div>' +
+      '<div class="rd-comparison">' +
+      sm(
+        note +
+          (diff == null
+            ? ''
+            : ' · Средний балл ' +
+              num(previous) +
+              ' → ' +
+              num(mean) +
+              (previous > 0 ? ' (' + rdSigned(((mean - previous) * 100) / previous) + '%)' : '')),
+      ) +
+      sm('Балл из 100 · Без результата — ' + num(list.length - ranked.length)) +
+      '</div>'
+    );
+  }
+  function rdTableRow(x, p) {
+    const s = rdSchool(p),
+      c = p.place && p.place <= 3 ? ' rd-color-' + (p.place - 1) : '',
+      n = p.score;
+    const mark =
+      n == null
+        ? '—'
+        : '<div class="rd-score"><b>' +
+          num(n) +
+          '</b><i><span style="width:' +
+          Math.min(100, Math.max(0, n)) +
+          '%;background:' +
+          (n >= 85 ? '#369672' : n >= 75 ? '#dca732' : '#db8054') +
+          '"></span></i></div>';
+    return tr(
+      [
+        '<span class="rd-rank' + c + '">' + num(p.place) + '</span>',
+        '<div class="rd-school"><span class="rd-badge' +
+          c +
+          '">' +
+          rdIcon('school', 16) +
+          '</span><div><b title="' +
+          e(p.name) +
+          '">' +
+          e(rdSchoolName(p, s)) +
+          '</b>' +
+          sm(s.town) +
+          '</div></div>',
+        mark,
+        rdMove(placeChange(x, p)),
+        ...p.vals.map((v, j) => num(v) + (v != null && x.ms[j].method === 'percent' ? ' %' : '')),
+        '<span class="rd-more">›</span>',
+      ],
+      'person',
+      p.id,
+      current(p) ? 'hl' : '',
+    );
+  }
+  function rdRows(x) {
+    return shown(x)
+      .filter((p) => rdMatch(x, p))
+      .map((p) => [p, p.name]);
+  }
+  function rdExport(x) {
+    if (!x || !can('export') || student()) return;
+    const rows = rdRows(x);
+    if (!rows.length) throw Error('Для выгрузки нет школ. Измените поиск или фильтры.');
+    rankingOrder(x, rows, 'results');
+    const inputs = derivedInputs(x);
+    const header = [
+      'Место',
+      'Школа',
+      'Населённый пункт',
+      'Балл',
+      'Динамика места',
+      ...x.ms.map(metricLabel),
+      'Тип организации',
+      'Число учеников',
+      'ID участника',
+      ...inputs.map(inputTitle),
+      'Рейтинг',
+      'Дата',
+      'Сравнение с',
+    ];
+    const values = rows.map(([p]) => {
+      const s = rdSchool(p);
+      return [
+        p.place,
+        p.name,
+        s.town,
+        p.score,
+        placeChange(x, p),
+        ...p.vals,
+        s.schoolType,
+        s.size,
+        p.id,
+        ...inputs.map((m) => p.raw?.[m.id] ?? null),
+        x.title,
+        pretty(x._frame?.day || x.day || date()),
+        x._base ? pretty(x._base._frame.day) : '',
+      ];
+    });
+    fdWrite([header, ...values], 'Ailam-Schools-' + (x._frame?.day || x.day || date()) + '.xlsx', 'Рейтинг школ');
+  }
+  function rdDashboard(x) {
+    const writable = own(x) && !x._frame,
+      active = lifecycle(x),
+      list = rdRows(x),
+      matched = list.map((a) => a[0]),
+      leaders = matched.filter((p) => p.place).slice(0, 3),
+      chips = rdChips(),
+      filtered = !!(chips || find),
+      ratings = rdRatings(),
+      complete = shown(x).length === x.people.length;
+    if (!ratings.some((t) => t.id === x.id)) ratings.push(get());
+    const selectRating =
+      '<label class="rd-select">' +
+      sel(
+        'rd-rating',
+        ratings.map((t) => [t.id, t.title + (lifecycle(t) === 1 ? '' : ' · ' + states[lifecycle(t)])]),
+        x.id,
+      ).replace('<select ', '<select aria-label="Выбрать рейтинг школ" ') +
+      '</label>';
+    const heading = pair(
+      '<div><h1>Рейтинги</h1>' + sm(D.orgs[me().org]?.name || D.orgs[me().org]?.short || 'Школы') + '</div>',
+      row(
+        btn('home', rdIcon('list') + 'Список рейтингов'),
+        !x._frame && create() && btn('new', '＋ Создать рейтинг', 'primary'),
+      ),
+    );
+    const sub = pair(
+      row(
+        '<span class="rd-only">' + rdIcon('school') + 'Школы</span>',
+        active !== 1 && status(x),
+        '<div class="rd-selected" title="' + e(x.title) + '">' + e(x.title) + sm(period(x)) + '</div>',
+      ),
+      row(
+        writable && active === 1 && btn('refresh', rdIcon('refresh') + 'Обновить данные', 'bare'),
+        writable &&
+          ![3, 5].includes(active) &&
+          btn('edit', rdIcon('edit') + (x.status ? 'Редактировать' : 'Продолжить'), x.status ? 'bare' : 'primary'),
+        writable &&
+          '<button type="button" class="rd-gear" data-r="actions" aria-label="Действия с рейтингом" title="Действия с рейтингом">' +
+            rdIcon('settings') +
+            '</button>',
+        dateControl(x),
+      ),
+    );
+    const note =
+      (x._base ? 'Изменения с ' + pretty(x._base._frame.day) : 'Нет предыдущей фиксации') +
+      (filtered ? ' · Места в полном рейтинге сохранены' : '') +
+      (!complete ? ' · Только доступные школы' : '');
+    const toolbar =
+      '<div class="rd-tools">' +
+      row('<h2>Таблица рейтинга</h2>', selectRating) +
+      row(
+        '<div class="rd-search">' +
+          rdIcon('search') +
+          input('find', find, 'type="search" aria-label="Поиск школы" placeholder="Поиск школы"') +
+          '</div>',
+        btn(
+          'rd-filters',
+          rdIcon('filter') + 'Фильтры' + (chips ? ' · ' + Object.values(rdFilters).filter(Boolean).length : ''),
+          chips ? 'chosen' : '',
+        ),
+        can('export') && btn('export', rdIcon('download') + 'Excel'),
+      ) +
+      '</div>';
+    const board =
+      '<section class="rd-table">' +
+      toolbar +
+      (filtered ? '<div class="rd-chips">' + chips + btn('rd-reset', 'Сбросить всё', 'bare') + '</div>' : '') +
+      (list.length
+        ? rankingTable(x, list, page, 'results', ([p]) => rdTableRow(x, p))
+        : '<div class="rd-blank">' +
+          box(
+            '<b>' + (filtered ? 'Школы не найдены' : 'В рейтинге пока нет доступных школ') + '</b>',
+            filtered && btn('rd-reset', 'Сбросить фильтры и поиск'),
+          ) +
+          '</div>') +
+      '<div class="rd-foot">' +
+      (list.length > 40 ? pagination(list.length, page, 'page') : sm('Показано школ — ' + num(list.length))) +
+      row(btn('method', 'Методика', 'bare'), writable && btn('history', 'История расчётов', 'bare'), star(x)) +
+      '</div></section>';
+    return (
+      '<div class="rd-board" data-view="' +
+      e(x.id) +
+      '">' +
+      heading +
+      sub +
+      (dateBanner(x) || '') +
+      (x.reviewRoster && writable
+        ? info('Состав реестра изменился. Откройте редактирование и проверьте список школ.')
+        : '') +
+      (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
+      (x.desc ? sm(x.desc) : '') +
+      (leaders.length
+        ? '<div class="rd-leaders">' + leaders.map((p, i) => rdLeader(x, p, i)).join('') + '</div>'
+        : matched.length
+          ? info(
+              usesOrders(x)
+                ? 'Пока нет результатов. Проверьте период и исполнителей поручений.'
+                : 'Пока нет данных для распределения мест.',
+            )
+          : '') +
+      '<div class="rd-strip">' +
+      rdStrip(x, matched, filtered, note) +
+      '</div>' +
+      board +
+      '</div>'
+    );
+  }
+  function rdCard(x, p, list) {
+    const school = x.type === 0,
+      s = school ? rdSchool(p) : null,
+      rows = list.filter((r) => r.place),
+      full = list.length === x.people.length,
+      old = prev(x, p),
+      mean = rdMean(rows),
+      town = school && s.town ? rows.filter((r) => rdSchool(r).town === s.town) : [],
+      townPlace = p.place && town.length ? 1 + town.filter((r) => r.place < p.place).length : null,
+      change = (a, b) => (a == null || b == null ? null : round(a - b)),
+      kpi = (name, value, note) =>
+        '<div>' + sm(name) + '<strong>' + value + '</strong><small>' + note + '</small></div>';
+    const title = label(p, list.indexOf(p)),
+      location = s?.town && !title.toLowerCase().includes(s.town.toLowerCase()) ? ' · ' + s.town : '';
+    const meta = [
+      x.title,
+      x._frame ? 'На ' + pretty(x._frame.day) : period(x),
+      s?.headName ? 'Директор · ' + s.headName : '',
+      s?.size != null ? num(s.size) + ' ' + plural(s.size, ['ученик', 'ученика', 'учеников']) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const tabs = [
+      ['overview', 'Обзор'],
+      ['accrual', 'Начисления'],
+      ['history', 'История'],
+    ];
+    const shift = change(p.score, old?.score);
+    const overview = () =>
+      '<div class="rd-kpis">' +
+      kpi('Балл', num(p.score), shift == null ? 'Нет сравнения' : rdChange(shift) + ' к прошлому результату') +
+      kpi(
+        school && x.org === 'ministry' ? 'В республике' : 'Место',
+        p.place ? '№' + num(p.place) : '—',
+        full
+          ? 'из ' +
+              num(rows.length) +
+              ' ' +
+              (school
+                ? plural(rows.length, ['школы', 'школ', 'школ'])
+                : plural(rows.length, ['участника', 'участников', 'участников']))
+          : 'В общем рейтинге',
+      ) +
+      (school && s?.town && full
+        ? kpi(
+            e(s.town),
+            townPlace ? '№' + num(townPlace) : '—',
+            town.length === 1 ? 'Одна школа в рейтинге' : 'из ' + num(town.length) + ' школ',
+          )
+        : '') +
+      (full || rows.length > 1
+        ? kpi(
+            full ? 'Средний балл' : 'Среднее по доступным',
+            num(mean),
+            mean == null || p.score == null ? 'Нет сравнения' : rdChange(p.score - mean) + ' к среднему',
+          )
+        : kpi(
+            'Динамика места',
+            rdMove(placeChange(x, p)),
+            old?.place && p.place ? 'С ' + pretty(x._base._frame.day) : 'Нет сравнения',
+          )) +
+      '</div><div class="rd-duo"><section><h3>Динамика места</h3>' +
+      rdTrend(x, p) +
+      '</section><section><h3>Профиль результатов</h3>' +
+      rdProfile(x, p, list) +
+      '</section></div>' +
+      rdInsights(x, p, list);
+    return (
+      '<div class="shade rd-overlay"><section class="drawer rd-modal" role="dialog" aria-modal="true" aria-labelledby="rd-title">' +
+      '<div class="rd-modal-header">' +
+      pair(
+        '<h2 id="rd-title">' + e(title + location) + '</h2>',
+        '<button type="button" data-r="close" class="bare" aria-label="Закрыть">×</button>',
+      ) +
+      '</div>' +
+      '<div class="rd-content"><div id="rerror"></div><div class="rd-meta">' +
+      sm(meta) +
+      btn('explain', rdIcon('ai') + 'Помощник') +
+      '</div>' +
+      '<div class="rd-tabs">' +
+      tabs
+        .map(
+          ([key, name]) =>
+            '<button type="button" data-r="rd-tab" data-v="' +
+            key +
+            '" aria-pressed="' +
+            (rdTab === key) +
+            '">' +
+            name +
+            '</button>',
+        )
+        .join('') +
+      '</div>' +
+      (rdTab === 'history' ? rdHistory(x, p) : rdTab === 'accrual' ? rdAccrual(x, p) : overview()) +
+      '</div></section></div>'
+    );
+  }
+
+  // Cache only the selected participant's results. A rating, date or actor
+  // switch creates a fresh dateView, even when its live object is unchanged.
+  const rdHCache = new WeakMap();
+  const rdHDiff = (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? round(a - b) : null);
+  const rdHPlace = (p) => (p?.place ? '№' + num(p.place) : '—');
+  const rdHDelta = (n) => (Number.isFinite(n) ? rdChange(n) : '—');
+  const rdHKey = (f) => f.epoch + '|' + f.key;
+  function rdHSeries(x, p, all) {
+    const view = dateView,
+      actor = me()?.id,
+      person = p.id;
+    if (!view || view.result !== x || view.actor !== actor || !visible(x)) return [];
+    const live = view.live;
+    let state = rdHCache.get(view);
+    if (!state || state.person !== person) {
+      const frames = view.frames,
+        last = frames.at(-1);
+      const final =
+        !x._frame &&
+        last &&
+        [3, 5].includes(lifecycle(live)) &&
+        (last.kind === 'finish' || last.day === live.publishTo);
+      const end = x._frame?.day || (final ? last.day : date());
+      const rows = new Map();
+      if (x._base) rows.set(rdHKey(x._base._frame), x._base.byId.get(person) || null);
+      state = {
+        person,
+        rows,
+        end,
+        final,
+        pending: false,
+        all: false,
+        frames: frames.filter((f) => f.day < end && live.epochs[f.epoch]?.type === x.type),
+      };
+      rdHCache.set(view, state);
+    }
+    const selected = () => (all ? state.frames : state.frames.slice(-8));
+    const valid = () =>
+      dateView === view &&
+      rdHCache.get(view) === state &&
+      panel === 'person' &&
+      pid === person &&
+      me()?.id === actor &&
+      view.result === x;
+    const frames = selected();
+    if (frames.some((f) => !state.rows.has(rdHKey(f)))) {
+      if (!state.pending) {
+        state.pending = true;
+        // A series of unchanged days can share a single stored buffer.
+        const queue = [
+          ...new Map(frames.filter((f) => !state.rows.has(rdHKey(f))).map((f) => [rdHKey(f), f])).values(),
+        ].reverse();
+        (async () => {
+          for (let i = 0; i < queue.length && valid(); i += 3) {
+            await Promise.all(
+              queue.slice(i, i + 3).map(async (frame) => {
+                let point;
+                try {
+                  const previous = await readFrame(live, frame);
+                  if (!valid()) return;
+                  point = shown(previous).find((r) => r.id === person) || null;
+                } catch {
+                  point = { unavailable: true };
+                }
+                state.rows.set(rdHKey(frame), point);
+              }),
+            );
+          }
+          state.pending = false;
+          if (!valid()) return;
+          const root = $('.rd-modal'),
+            top = root?.scrollTop || 0;
+          const loading = $('.rd-h-loading');
+          if (!loading) return;
+          paint();
+          const restored = $('.rd-modal');
+          if (restored) restored.scrollTop = top;
+        })();
+      }
+      return null;
+    }
+    return [
+      ...frames.map((f) => ({
+        day: f.day,
+        kind: f.kind,
+        meta: live.epochs[f.epoch],
+        row: state.rows.get(rdHKey(f)),
+      })),
+      { day: state.end, kind: x._frame?.kind || (state.final ? 'finish' : 'current'), meta: x, row: p },
+    ];
+  }
+  function rdHParts(point, before) {
+    const prevIndex = new Map((before?.meta.ms || []).map((m, i) => [m.id, i]));
+    return point.meta.ms.map((m, i) => {
+      const part = point.row?.part?.[i],
+        j = prevIndex.get(m.id);
+      const delta = j != null && m.id ? rdHDiff(part, before.row?.part?.[j]) : null;
+      return { name: metricLabel(m), part, delta };
+    });
+  }
+  function rdHLabel(point) {
+    const day = pretty(point.day);
+    if (point.kind === 'current') return 'Сейчас';
+    if (point.kind === 'demo') return day + ' · демо';
+    if (point.kind === 'finish') return day + ' · итог';
+    return day;
+  }
+  function rdHChart(series) {
+    const last = series.length - 1,
+      places = series.map((a) => a.row?.place).filter(Number.isFinite);
+    if (!places.length) return '<div class="rd-h-empty">Место ещё не рассчитано</div>';
+    const max = Math.max(2, ...places),
+      min = Math.max(1, Math.min(...places) - 1);
+    const X = (i) => (last ? round(34 + (292 * i) / last) : 180);
+    const Y = (v) => round(27 + (104 * (v - min)) / (max - min));
+    const grid = [27, 79, 131]
+      .map((y) => '<line x1="25" x2="335" y1="' + y + '" y2="' + y + '" stroke="#d7e3de" stroke-dasharray="3 4"/>')
+      .join('');
+    const path = series
+      .map((point, i) => {
+        const rank = point.row?.place;
+        if (!rank) return '';
+        return (series[i - 1]?.row?.place ? 'L' : 'M') + X(i) + ' ' + Y(rank);
+      })
+      .join(' ');
+    const labels = series
+      .map((point, i) => {
+        const rank = point.row?.place,
+          x = X(i),
+          y = rank ? Y(rank) : 112;
+        const title = rdHLabel(point) + ' · место ' + rdHPlace(point.row) + ' · балл ' + num(point.row?.score);
+        const show =
+          i === last || (i % Math.ceil(series.length / 5) === 0 && last - i >= Math.ceil(series.length / 5));
+        const tick = point.kind === 'current' ? 'Сейчас' : pretty(point.day).slice(0, 5);
+        return (
+          '<g><title>' +
+          e(title) +
+          '</title>' +
+          (rank
+            ? '<circle cx="' +
+              x +
+              '" cy="' +
+              y +
+              '" r="' +
+              (i === last ? 6 : 4.5) +
+              '" stroke="#28684f" stroke-width="2" fill="' +
+              (i === last ? '#ffc942' : '#fff') +
+              '"/>'
+            : '') +
+          (show
+            ? '<text x="' +
+              x +
+              '" y="' +
+              (y - 12) +
+              '" fill="#204336" font-size="12" font-weight="600">' +
+              rdHPlace(point.row) +
+              '</text><text x="' +
+              x +
+              '" y="154" fill="#62766e" font-size="11">' +
+              e(tick) +
+              '</text>'
+            : '') +
+          '</g>'
+        );
+      })
+      .join('');
+    const desc = series.map((point) => rdHLabel(point) + ' ' + rdHPlace(point.row)).join(', ');
+    return (
+      '<svg class="rd-h-chart" viewBox="0 0 360 165" role="img" aria-label="' +
+      e('Место по датам. ' + desc) +
+      '" text-anchor="middle">' +
+      grid +
+      '<path d="' +
+      path +
+      '" stroke="#32785c" stroke-width="2.6" stroke-linejoin="round" fill="none"/>' +
+      labels +
+      '</svg>'
+    );
+  }
+  function rdTrend(x, p) {
+    const series = rdHSeries(x, p, false);
+    if (!series) return '<small class="rd-h-loading" role="status">Загружаем динамику…</small>';
+    if (!series.length) return sm('Данные недоступны.');
+    const point = series.at(-1),
+      before = series.at(-2);
+    const delta = rdHDiff(p.score, before?.row?.score);
+    const parts = rdHParts(point, before)
+      .filter((a) => a.delta != null)
+      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+    const changes = parts.filter((a) => a.delta !== 0).slice(0, 3);
+    const chart = rdHChart(series);
+    let note = '';
+    if (!before) note = sm('Для сравнения нужна предыдущая фиксация рейтинга.');
+    else if (delta == null) note = sm('Для сравнения нужны два результата подряд. Пропуски не считаются нулями.');
+    else {
+      note =
+        '<div class="rd-h-summary">' +
+        (before.row.place === p.place
+          ? 'Место не изменилось'
+          : 'Место ' + rdHPlace(before.row) + ' → ' + rdHPlace(p)) +
+        '. Изменение балла ' +
+        rdHDelta(delta) +
+        '</div>';
+      if (changes.length)
+        note +=
+          '<div class="rd-h-subtitle">Наибольшие изменения вклада с учётом весов</div>' +
+          changes
+            .map(
+              (a) => '<div class="rd-h-line"><span>' + e(a.name) + '</span><b>' + rdHDelta(a.delta) + '</b></div>',
+            )
+            .join('');
+      else
+        note += sm(
+          parts.length ? 'Вклад сопоставимых показателей не изменился.' : 'Нет общих показателей для сравнения.',
+        );
+      if (p.place && before.row.place && Math.sign(before.row.place - p.place) !== Math.sign(delta))
+        note += sm('Место зависит и от результатов других участников.');
+    }
+    return (
+      '<div class="rd-h-trend">' +
+      chart +
+      (series.length > 1 ? sm('По датам фиксации. Подробности во вкладке «История».') : '') +
+      note +
+      '</div>'
+    );
+  }
+  function rdHistory(x, p) {
+    const series = rdHSeries(x, p, true);
+    if (!series) return '<small class="rd-h-loading" role="status">Загружаем сохранённые результаты…</small>';
+    if (!series.length) return sm('Данные недоступны.');
+    const entries = series
+      .map((point, i) => {
+        const before = series[i - 1],
+          r = point.row;
+        const place = rdHDiff(before?.row?.place, r?.place),
+          delta = rdHDiff(r?.score, before?.row?.score);
+        const dateLabel = point.kind === 'current' ? 'Сейчас · ' + pretty(point.day) : rdHLabel(point);
+        if (!r || r.unavailable)
+          return (
+            '<div class="rd-h-entry rd-h-missing"><b>' +
+            e(dateLabel) +
+            '</b>' +
+            sm(r?.unavailable ? 'Не удалось прочитать результат.' : 'Нет доступного результата участника.') +
+            '</div>'
+          );
+        const heading =
+          '<summary><b>' +
+          e(dateLabel) +
+          '</b><span>Место ' +
+          rdHPlace(r) +
+          (place != null ? '　' + rdHDelta(place) : '') +
+          '</span><span>Балл ' +
+          num(r.score) +
+          (delta != null ? '　' + rdHDelta(delta) : '') +
+          '</span></summary>';
+        const parts = rdHParts(point, before);
+        const detail = parts
+          .map(
+            (a) =>
+              '<div class="rd-h-item"><span>' +
+              e(a.name) +
+              '</span><b>' +
+              num(a.part) +
+              '</b><span>' +
+              rdHDelta(a.delta) +
+              '</span></div>',
+          )
+          .join('');
+        return (
+          '<details class="rd-h-entry" ' +
+          (i === series.length - 1 ? 'open' : '') +
+          '>' +
+          heading +
+          '<div class="rd-h-content">' +
+          sm(period(point.meta)) +
+          '<div class="rd-h-item rd-h-titles"><span>Показатель</span><span>Вклад</span><span>Изменение</span></div>' +
+          detail +
+          '</div></details>'
+        );
+      })
+      .reverse();
+    return (
+      '<div class="rd-h-list">' +
+      sm(
+        series.length === 1
+          ? 'Более ранних фиксаций пока нет.'
+          : 'Изменения рассчитаны относительно предыдущей доступной фиксации. Прочерк означает, что сравнение недоступно.',
+      ) +
+      entries.join('') +
+      '</div>'
+    );
+  }
+
+  // Scores are normalised using the scale saved for this date. Take weighted
+  // contributions from the ranking row itself so the displayed totals reconcile.
+  function rdPScore(m, row, j) {
+    const value = row.vals?.[j];
+    if (!Number.isFinite(value) || !(m.max > m.min)) return null;
+    const ratio = (value - m.min) / (m.max - m.min);
+    return 100 * Math.max(0, Math.min(1, m.dir == 1 ? ratio : 1 - ratio));
+  }
+  function rdPStats(x, p) {
+    return x.ms.map((m, j) => {
+      const score = rdPScore(m, p, j);
+      const credit = p.part?.[j] ?? (x.miss === 'Ноль за показатель' ? 0 : null);
+      const reserve = Number.isFinite(credit) ? Math.max(0, round(m.w - credit)) : null;
+      return { m, j, name: metricLabel(m), score, credit, reserve };
+    });
+  }
+  function rdPBar(value, compare = false) {
+    const width = Number.isFinite(value) ? round(Math.min(100, Math.max(value, 0))) : 0;
+    return (
+      '<div class="rd-p-bar' +
+      (compare ? ' rd-p-compare' : '') +
+      '" aria-hidden="true"><i style="width:' +
+      width +
+      '%"></i></div>'
+    );
+  }
+  function rdPRadar(items) {
+    const point = (i, radius) => {
+      const a = (i * 2 * Math.PI) / items.length;
+      return [round(140 + Math.sin(a) * radius), round(112 - Math.cos(a) * radius)];
+    };
+    const poly = (kind, read) =>
+      '<polygon class="rd-p-' +
+      kind +
+      '" points="' +
+      items.map((item, i) => point(i, read(item) * 0.86).join(',')).join(' ') +
+      '"/>';
+    const axes = items
+      .map((item, i) => {
+        const [x, y] = point(i, 86),
+          [tx, ty] = point(i, 102);
+        return (
+          '<path d="M140 112L' +
+          x +
+          ' ' +
+          y +
+          '"/><text x="' +
+          tx +
+          '" y="' +
+          (ty + 4) +
+          '">' +
+          (i + 1) +
+          '</text>'
+        );
+      })
+      .join('');
+    const dots = items
+      .map((item, i) => {
+        const [x, y] = point(i, 0.86 * item.score);
+        return (
+          '<circle cx="' +
+          x +
+          '" cy="' +
+          y +
+          '" r="3"><title>' +
+          e(item.name + ' · ' + num(item.score) + ' из 100 · среднее ' + num(item.mean)) +
+          '</title></circle>'
+        );
+      })
+      .join('');
+    return (
+      '<svg class="rd-p-radar" viewBox="0 0 280 224" role="img" aria-label="Сравнение баллов по показателям от 0 до 100">' +
+      [25, 50, 75, 100].map((level) => poly('grid', () => level)).join('') +
+      axes +
+      poly('group', (item) => item.mean) +
+      poly('own', (item) => item.score) +
+      dots +
+      '</svg>'
+    );
+  }
+  function rdProfile(x, p, list) {
+    const items = rdPStats(x, p);
+    if (!items.length) return sm('Для сравнения нет показателей.');
+    for (const item of items) {
+      let count = 0,
+        sum = 0;
+      for (const participant of list) {
+        const value = rdPScore(item.m, participant, item.j);
+        if (!Number.isFinite(value)) continue;
+        count++;
+        sum += value;
+      }
+      item.mean = count ? sum / count : null;
+    }
+    const radar =
+      items.length >= 3 &&
+      items.length <= 8 &&
+      items.every((item) => Number.isFinite(item.score) && Number.isFinite(item.mean));
+    const legend =
+      '<div class="rd-p-legend"><span>' +
+      (x.type === 0 ? 'Школа' : 'Участник') +
+      '</span><span>Среднее по доступным данным</span></div>';
+    return (
+      '<div class="rd-p-profile">' +
+      (radar ? rdPRadar(items) : '') +
+      legend +
+      items
+        .map(
+          ({ name, score, mean }, i) =>
+            '<div class="rd-p-metric">' +
+            '<div class="rd-p-row"><span><i>' +
+            (i + 1) +
+            '</i>' +
+            e(name) +
+            '</span><b>' +
+            num(score) +
+            '<small> / ' +
+            num(mean) +
+            '</small></b></div>' +
+            (radar ? '' : rdPBar(score) + rdPBar(mean, true)) +
+            '</div>',
+        )
+        .join('') +
+      sm('Баллы по шкале от 0 до 100. Прочерк означает, что значения нет.') +
+      '</div>'
+    );
+  }
+  function rdInsights(x, p, list) {
+    const metrics = rdPStats(x, p);
+    const valid = metrics.filter((m) => Number.isFinite(m.score));
+    const best = valid.slice().sort((a, b) => b.score - a.score)[0];
+    const opportunity = valid.filter((m) => Number.isFinite(m.reserve)).sort((a, b) => b.reserve - a.reserve)[0];
+    let notes = '';
+    if (best)
+      notes +=
+        '<p><b>' +
+        (valid.length > 1 ? 'Сильная сторона' : 'Результат') +
+        '</b> · ' +
+        e(best.name) +
+        ' — ' +
+        num(best.score) +
+        ' из 100.</p>';
+    if (opportunity?.reserve > 0) {
+      notes +=
+        '<p><b>' +
+        (valid.length > 1 ? 'Наибольший резерв' : 'Резерв') +
+        '</b> · ' +
+        (valid.length > 1 ? e(opportunity.name) + '. ' : '') +
+        'Вклад в итоговый балл можно увеличить с ' +
+        num(opportunity.credit) +
+        ' до ' +
+        num(opportunity.m.w) +
+        ' (' +
+        e(rdSigned(opportunity.reserve)) +
+        ').</p>';
+    } else if (opportunity && valid.length === metrics.length) {
+      notes += '<p>По всем показателям получен максимальный вклад.</p>';
+    }
+    const missing = metrics.filter((m) => !Number.isFinite(m.score));
+    if (missing.length) {
+      notes +=
+        '<p><b>Нет данных</b> · ' +
+        e(missing.map((item) => item.name).join(', ')) +
+        '. ' +
+        (x.miss === 'Ноль за показатель'
+          ? 'За пропущенные значения начислено 0 баллов.'
+          : 'Для определения места нужны все показатели.') +
+        '</p>';
+    }
+    const insight = notes ? '<div class="rd-p-note">' + notes + '</div>' : '';
+    if (x.type !== 0) return insight;
+    const school = rdSchool(p);
+    if (!school?.schoolType || !(Number(school.size) > 0)) return insight;
+    const peers = list.filter((row) => {
+      if (row.id === p.id || !Number.isFinite(row.score)) return false;
+      const other = rdSchool(row);
+      return (
+        other?.schoolType === school.schoolType &&
+        other.size > 0 &&
+        Math.abs(other.size - school.size) <= school.size * 0.25
+      );
+    });
+    const mean = peers.length ? peers.reduce((sum, row) => sum + row.score, 0) / peers.length : null;
+    const comparison = !peers.length
+      ? 'Нет других доступных школ с похожими параметрами и рассчитанным баллом.'
+      : 'Средний балл группы — <b>' +
+        num(mean) +
+        '</b>' +
+        (Number.isFinite(p.score) ? ' · разница ' + rdChange(round(p.score - mean)) : '');
+    return (
+      '<div class="rd-p-insights">' +
+      insight +
+      '<div class="rd-p-peers"><h3>Сопоставимая группа</h3><p>' +
+      comparison +
+      '</p>' +
+      sm(
+        'Тип организации — ' +
+          school.schoolType +
+          '. Число учеников отличается не более чем на 25%. Других школ в группе — ' +
+          num(peers.length) +
+          '.',
+      ) +
+      '</div></div>'
+    );
+  }
+  function rdAccrual(x, p) {
+    const source = (f) => (f.sampleKey ? 'Демонстрационные данные' : sourceNames[sourceOf(f)]);
+    const items = rdPStats(x, p).map(({ m, j, name, score, credit, reserve }) => {
+      const v = p.vals?.[j],
+        valueText = num(v) + (m.method === 'percent' && Number.isFinite(v) ? ' %' : '');
+      const sources = [...new Set(fieldsOf(m).map(source))].join(', ');
+      const raw = calculated(m) && p.raw;
+      const formula = raw
+        ? '<div class="rd-p-formula">' +
+          (m.method === 'formula' ? sm('Формула · ' + expressionFor(m)) : '') +
+          '<b>' +
+          e(equation(m, raw, v).replace(/ {2,}/g, ' ')) +
+          '</b></div>'
+        : '';
+      const entries = raw
+        ? table(
+            ['Исходные данные', 'Источник', 'Значение'],
+            fieldsOf(m).map((field, i) =>
+              tr([
+                (m.method === 'formula' ? letter(i) + ' · ' : '') + e(inputTitle(field)),
+                e(source(field)),
+                num(raw[field.id]),
+              ]),
+            ),
+          )
+        : '';
+      const result = table(['Показатель', 'Значение', 'Балл'], [tr([e(name), valueText, num(score)])]);
+      const unscored = !Number.isFinite(score)
+        ? sm(
+            credit === 0
+              ? 'Нет значения. По правилам рейтинга начислено 0 баллов.'
+              : 'Нет значения для расчёта балла.',
+          )
+        : '';
+      return (
+        '<details class="rd-p-detail"' +
+        (j === 0 ? ' open' : '') +
+        '><summary><b>' +
+        e(name) +
+        '</b> · ' +
+        num(score) +
+        (Number.isFinite(score) ? ' из 100' : '') +
+        ' · вклад ' +
+        num(credit) +
+        '</summary>' +
+        '<div class="rd-p-inner">' +
+        sm(sources + ' · вес ' + num(m.w) + '% · резерв ' + num(reserve)) +
+        rdPBar(score) +
+        sm(
+          'Шкала от ' +
+            num(m.min) +
+            ' до ' +
+            num(m.max) +
+            ' · ' +
+            (m.dir == 1 ? 'Больше — лучше' : 'Меньше — лучше'),
+        ) +
+        entries +
+        formula +
+        result +
+        unscored +
+        '</div></details>'
+      );
+    });
+    return (
+      '<div class="rd-p-accrual">' +
+      sm(
+        'Вклад каждого показателя равен его баллу из 100, умноженному на вес в процентах. Итог складывается из этих вкладов.',
+      ) +
+      items.join('') +
+      '<div class="rd-p-note"><b>Общий балл · ' +
+      num(p.score) +
+      '</b>' +
+      (!Number.isFinite(p.score) ? sm('Для расчёта не хватает данных.') : '') +
+      '</div></div>'
+    );
+  }
+
   function reset() {
+    rdInList = false;
+    rdReturn = null;
+    rdFilters = {};
+    rdTab = 'overview';
     clearDay();
     find = '';
     page = 0;
@@ -1635,6 +2797,9 @@
     await store(next, writes);
     clearDay();
     id = x.id;
+    rdFilters = {};
+    rdReturn = null;
+    rdInList = false;
     edit = panel = null;
     find = '';
     page = 0;
@@ -2261,10 +3426,28 @@
     );
     let orgcol = find(/^(школа|организация|оо|учреждение|id школы)$/),
       classcol = find(/^(класс|id класса)$/);
+    // Identify our export by its structure. Never discard normal input columns
+    // called "Число учеников" in a school-supplied spreadsheet.
+    const schoolExport =
+      idcol >= 8 &&
+      h.slice(0, 5).join('|') === 'Место|Школа|Населённый пункт|Балл|Динамика места' &&
+      h[idcol - 2] === 'Тип организации' &&
+      h[idcol - 1] === 'Число учеников' &&
+      h.slice(-3).join('|') === 'Рейтинг|Дата|Сравнение с';
+    if (schoolExport) {
+      key = 1;
+      classcol = -1;
+    }
     if (key < 0 && idcol < 0) key = edit.type === 1 && classcol >= 0 ? classcol : orgcol >= 0 ? orgcol : 0;
     if (orgcol === key) orgcol = -1;
     if (classcol === key) classcol = -1;
     const skip = [key, idcol, orgcol, classcol];
+    if (schoolExport) {
+      skip.push(0, 2, 3, 4, idcol - 2, idcol - 1, h.length - 1, h.length - 2, h.length - 3);
+      // A new ranking uses final metrics. Updating an existing one can also
+      // use the raw columns that follow the participant ID.
+      if (imp.auto) for (let j = idcol + 1; j < h.length - 3; j++) skip.push(j);
+    }
     let ms = dataFields(edit);
     if (imp.auto) {
       const idx = h
@@ -2312,7 +3495,7 @@
     if (imp.auto) {
       const schoolPool = people(0);
       imp.gradeSchools =
-        (imp.gradeMode || ms.some(readyAverage)) &&
+        (schoolExport || imp.gradeMode || ms.some(readyAverage)) &&
         rows.every(({ r }) =>
           schoolPool.some((p) =>
             idcol >= 0 && norm(r[idcol]) ? norm(p.id) === norm(r[idcol]) : norm(p.name) === norm(r[key]),
@@ -2754,7 +3937,11 @@
         excel(edit, true);
         return false;
       case 'export':
-        excel(viewAt(get()), false);
+        {
+          const chosen = viewAt(get());
+          if (chosen?.type === 0 && !student()) rdExport(chosen);
+          else excel(chosen, false);
+        }
         return false;
     }
   }
@@ -2861,7 +4048,7 @@
       .map(liveResults);
     return box(
       pair(
-        '<h1>Рейтинги</h1>',
+        row(rdFirst() && btn('open', '← Школы', 'bare', rdFirst().id), '<h1>Список рейтингов</h1>'),
         row(
           admin() && btn('directory', 'Участники', '', 0),
           create()
@@ -2870,18 +4057,19 @@
         ),
       ),
       isParent() && info('Рейтинги ребёнка · ' + e(child()?.name) + ' · ' + e(child()?.sub)),
-      '<div class="tabs">' +
-        ['Все', ...types]
-          .map((t, j) =>
-            (j === 6 && !create()) || (student() && ![0, 2, 3].includes(j))
-              ? ''
-              : btn('type', t, filter.type == j - 1 ? 'chosen' : '', j - 1),
-          )
-          .join('') +
-        '</div>',
       pair(
         row(
           input('q', filter.q, 'type="search" placeholder="Поиск рейтинга"'),
+          sel(
+            'rd-kind-list',
+            [
+              [-1, 'Все объекты'],
+              ...types
+                .map((t, i) => [i, t])
+                .filter(([i]) => (student() ? [1, 2].includes(i) : create() || i !== 5)),
+            ],
+            filter.type,
+          ),
           sel(
             'status',
             [
@@ -4062,7 +5250,7 @@
     const previous = prev(x, p)?.place;
     return previous && p.place ? previous - p.place : null;
   }
-  function rankingTable(x, rows, offset, scope, draw) {
+  function rankingOrder(x, rows, scope) {
     const history = scope === 'history';
     const cols = [
       ['place', 'Место', ([p]) => p.place],
@@ -4075,6 +5263,12 @@
       ['score', 'Балл', ([p]) => p.score],
     ];
     if (!history) cols.push(['change', 'Изменение', ([p]) => placeChange(x, p)]);
+    if (scope === 'results' && x.type === 0 && !student()) {
+      const [score, delta] = cols.splice(-2);
+      cols[1][1] = 'Школа';
+      delta[1] = 'Динамика';
+      cols.splice(2, 0, score, delta);
+    }
     const order = sorts[scope];
     const column = cols.find(([key]) => order?.key === key);
     const active = column ? order : { key: 'score', asc: false };
@@ -4088,6 +5282,10 @@
         return active.asc ? cmp : -cmp;
       });
     }
+    return { cols, active, history };
+  }
+  function rankingTable(x, rows, offset, scope, draw) {
+    const { cols, active, history } = rankingOrder(x, rows, scope);
     const headings = cols.map(([key, title]) => {
       const selected = key === active.key;
       const asc = selected ? !active.asc : key === 'place' || key === 'name';
@@ -4509,6 +5707,15 @@
       t = '',
       wide = false,
       close = btn('close', '×', 'bare');
+    if (panel === 'rd-filters') {
+      t = 'Фильтры';
+      v = rdFilterPanel(x);
+    }
+    if (['person', 'explain'].includes(panel) && !p) {
+      t = 'Участник недоступен';
+      v = sm('Перейдите к доступным результатам.');
+    }
+    if (panel === 'person' && p && !student()) return rdCard(x, p, list);
     if (panel === 'actions') {
       t = 'Действия с рейтингом';
       v = box(
@@ -4600,7 +5807,7 @@
       t = 'Данные участников';
       v = valuesUI();
     }
-    if (panel === 'person' || panel === 'explain') {
+    if (p && (panel === 'person' || panel === 'explain')) {
       let ai = panel === 'explain';
       t = ai ? '✦ Ailam AI' : label(p, list.indexOf(p));
       v = box(
@@ -4656,6 +5863,7 @@
       boot();
       return '<div id="rr" class="rr">' + e(loadError || 'Загружаем рейтинги и участников…') + '</div>';
     }
+    if (!edit && !id && !rdInList) id = rdFirst()?.id || null;
     let x = get();
     if (id && !x) {
       id = null;
@@ -4676,7 +5884,7 @@
     return (
       '<div id="rr" class="rr">' +
       (orderWarning ? info(e(orderWarning)) : '') +
-      (edit ? editor(edit) : x ? results(x) : home()) +
+      (edit ? editor(edit) : x ? (x.type === 0 && !student() ? rdDashboard(x) : results(x)) : home()) +
       (panel && panel !== 'asof' ? drawer(x) : '') +
       '</div>'
     );
@@ -4684,7 +5892,18 @@
   function paint() {
     let root = document.getElementById('rr');
     if (root) {
+      const oldBoard = root.querySelector('.rd-board');
+      const table = oldBoard?.querySelector('.rd-table .tbl');
+      const keep = table && (panel || root.querySelector('.shade'));
+      const [top, left] = keep ? [table.scrollTop, table.scrollLeft] : [0, 0];
       root.outerHTML = render();
+      if (keep && oldBoard.dataset.view === $('.rd-board')?.dataset.view) {
+        const currentTable = $('.rd-table .tbl');
+        if (currentTable) {
+          currentTable.scrollTop = top;
+          currentTable.scrollLeft = left;
+        }
+      }
     }
   }
   function error(err) {
@@ -4721,6 +5940,12 @@
         'asof',
         'asof-live',
         'asof-pick',
+        'rd-filters',
+        'rd-tab',
+        'rd-apply',
+        'rd-reset',
+        'rd-unset',
+        'rd-select',
         'method',
         'person',
         'explain',
@@ -4768,7 +5993,8 @@
     }
     switch (a) {
       case 'clear':
-        reset();
+        filter = { q: '', type: -1, status: -1 };
+        rdInList = true;
         break;
       case 'asof':
         monthFilter = '';
@@ -4778,7 +6004,47 @@
         return chooseDate(v);
       case 'asof-live':
         return chooseDate('');
+      case 'rd-tab':
+        if (panel === 'person' && ['overview', 'accrual', 'history'].includes(v)) {
+          rdTab = v;
+          paint();
+          $('[data-r=rd-tab][data-v=' + v + ']')?.focus({ preventScroll: true });
+        }
+        return;
+      case 'rd-filters':
+        rdPending = { ...rdFilters };
+        panel = 'rd-filters';
+        break;
+      case 'rd-reset':
+        rdFilters = {};
+        find = '';
+        page = 0;
+        panel = null;
+        paint();
+        return;
+      case 'rd-unset':
+        delete rdFilters[v];
+        page = 0;
+        paint();
+        return;
+      case 'rd-apply': {
+        const lo = $('[data-f=rd-min]'),
+          hi = $('[data-f=rd-max]');
+        if (!lo.validity.valid || !hi.validity.valid || +lo.value > +(hi.value || 100))
+          throw Error('Введите границы от 0 до 100. Верхняя граница не может быть меньше нижней.');
+        rdFilters = { ...rdPending, min: lo.value, max: hi.value };
+        panel = null;
+        page = 0;
+        paint();
+        return;
+      }
+      case 'rd-select':
+        rdOpen(v);
+        break;
       case 'home':
+        rdInList = true;
+        rdReturn = null;
+        rdFilters = {};
         scheduleRefresh();
         clearDay();
         id = panel = pid = null;
@@ -4797,11 +6063,7 @@
         break;
       }
       case 'open':
-        scheduleRefresh();
-        clearDay();
-        id = v;
-        find = '';
-        page = 0;
+        rdOpen(v);
         break;
       case 'page':
         page = +v;
@@ -4829,6 +6091,8 @@
         {
           let pool = dirRows();
           if (!pool.length) throw Error('Выберите участников.');
+          rdReturn = id;
+          id = null;
           edit = fresh(dt);
           startWizard();
           edit.people = pool;
@@ -4838,6 +6102,8 @@
       case 'new':
       case 'excelnew':
         if (!create()) return;
+        rdReturn = id;
+        id = null;
         edit = fresh(a === 'new' || teacher() ? undefined : 5);
         startWizard();
         if (a === 'excelnew') startFile(!teacher());
@@ -4845,6 +6111,10 @@
       case 'cancel':
         if (confirm('Выйти без сохранения изменений?')) {
           edit = panel = null;
+          if (rdReturn) {
+            id = rdReturn;
+            rdReturn = null;
+          }
           scheduleRefresh();
         }
         break;
@@ -4920,6 +6190,7 @@
         paint();
         return act(a === 'manual' ? 'values' : a === 'file' ? 'import' : 'journal');
       case 'person':
+        if (panel !== 'explain' || pid !== v) rdTab = 'overview';
         pid = v;
         panel = a;
         break;
@@ -5094,9 +6365,13 @@
     if (edit && !panel && ['preview', 'new', 'edit', 'fromdir', 'copy', 'applyai'].includes(a)) {
       window.scrollTo(0, 0);
       $('#wz-heading')?.focus({ preventScroll: true });
-    } else if (!panel && !['equal', 'add', 'remove', 'fav', 'journal'].includes(a)) window.scrollTo(0, 0);
+    } else if (!panel && !['equal', 'add', 'remove', 'fav', 'journal', 'close'].includes(a)) window.scrollTo(0, 0);
   }
   document.addEventListener('click', (ev) => {
+    if (ev.target.matches?.('#rr .rd-overlay')) {
+      act('close').catch(error);
+      return;
+    }
     let el = ev.target.closest('#rr [data-r]');
     if (!el) return;
     if (el.dataset.r === 'sort') {
@@ -5122,6 +6397,11 @@
       act('fix-add').catch(error);
       return;
     }
+    if (panel === 'rd-filters' && ev.key === 'Enter' && ev.target.matches('input')) {
+      ev.preventDefault();
+      act('rd-apply').catch(error);
+      return;
+    }
     if (ev.key === 'Escape' && panel) act('close').catch(error);
     if (ev.key === 'Enter' && ev.target.matches('#rr tr[data-r]')) ev.target.click();
     if (ev.key === 'Enter' && ev.target.dataset.f === 'ask') act('ask').catch(error);
@@ -5141,6 +6421,20 @@
     if (!k || !el.closest('#rr') || busy) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     try {
+      if (panel === 'rd-filters' && k.startsWith('rd-')) {
+        rdPending[k.slice(3)] = v;
+        $('#rerror')?.replaceChildren();
+        return;
+      }
+      if (!panel && !edit && k === 'rd-rating') {
+        act('rd-select', v).catch(error);
+        return;
+      }
+      if (!panel && !edit && k === 'rd-kind-list') {
+        filter.type = +v;
+        paint();
+        return;
+      }
       if (panel === 'asof' && k === 'asof-month') {
         monthFilter = v;
         return paint();
