@@ -115,8 +115,281 @@
     progress: ['В работе', 'Поручения со статусом «В работе».', 1, 10],
     failed: ['Не исполнено', 'Количество поручений с итоговым статусом «Не исполнено».', -1, 10],
   };
+  // Parse once per metric. Expressions can read numeric cells only, never JavaScript names.
+  function compileRatingFormula(text, count) {
+    if (typeof text !== 'string' || !text.trim()) throw Error('Введите формулу, например A / B.');
+    if (text.length > 512) throw Error('Сократите формулу до 512 символов.');
+    if (!Number.isInteger(count) || count < 1) throw Error('Добавьте исходный показатель A.');
+    const tokens =
+      text
+        .trim()
+        .replace(/^=/, '')
+        .replace(/×/g, '*')
+        .replace(/÷/g, '/')
+        .replace(/−/g, '-')
+        .match(/\d+(?:[.,]\d+)?|[.,]\d+|\S/g) || [];
+    const used = new Set();
+    let pos = 0;
+    function factor() {
+      const t = tokens[pos++];
+      if (t === '+' || t === '-') {
+        const operand = factor();
+        return t === '+' ? operand : (vals) => -operand(vals);
+      }
+      if (t === '(') {
+        const nested = expression();
+        if (tokens[pos++] !== ')') throw Error('Проверьте скобки и знаки действий в формуле.');
+        return nested;
+      }
+      if (/^[A-Za-z]$/.test(t)) {
+        const i = t.toUpperCase().charCodeAt(0) - 65;
+        if (i >= count)
+          throw Error('Для ' + t.toUpperCase() + ' нет источника. Добавьте его или исправьте формулу.');
+        used.add(i);
+        return (vals) => (Number.isFinite(vals?.[i]) ? vals[i] : NaN);
+      }
+      if (t && /^[\d.,]/.test(t)) {
+        const n = Number(t.replace(',', '.'));
+        if (Number.isFinite(n)) return () => n;
+      }
+      throw Error('В формуле ожидается число, латинская буква или открывающая скобка.');
+    }
+    function expression(min = 1) {
+      let node = factor();
+      for (;;) {
+        const op = tokens[pos];
+        const precedence = op === '+' || op === '-' ? 1 : op === '*' || op === '/' ? 2 : 0;
+        if (precedence < min) return node;
+        pos++;
+        const left = node,
+          right = expression(precedence + 1);
+        node = (vals) => {
+          const a = left(vals),
+            b = right(vals);
+          if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+          return op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : b === 0 ? NaN : a / b;
+        };
+      }
+    }
+    const root = expression();
+    if (pos !== tokens.length) throw Error('Проверьте знаки действий и скобки. Допустимы +, −, × и ÷.');
+    if (!used.has(0)) throw Error('Включите в формулу исходный показатель A.');
+    const fn = (vals) => {
+      const value = root(vals);
+      return Number.isFinite(value) ? value : null;
+    };
+    fn.used = [...used].sort((a, b) => a - b);
+    return fn;
+  }
+
+  // Only top-level metrics have weights. A is the original column, B..Z are raw inputs.
+  const calculationModes = [
+    ['absolute', 'Абсолютное значение'],
+    ['per', 'В расчёте на одного участника'],
+    ['percent', 'Процент от общего количества'],
+    ['formula', 'Произвольная формула'],
+  ];
+  const calculated = (m) => !!m.method && m.method !== 'absolute';
+  const letter = (i) => String.fromCharCode(65 + i);
+  const argumentsOf = (m) =>
+    !calculated(m) ? [] : m.method === 'formula' ? m.args || [] : (m.args || []).slice(0, 1);
+  const fieldsOf = (m) => [m, ...argumentsOf(m)];
+  const uniqueFields = (fields) => [...new Map(fields.map((m) => [m.id, m])).values()];
+  const dataFields = (x) => uniqueFields(x.ms.flatMap(fieldsOf));
+  const derivedInputs = (x) => uniqueFields(x.ms.filter(calculated).flatMap(fieldsOf));
+  const isRaw = (m) => calculated(m) || m.aux;
+  const multiplier = (m) => (m.method === 'percent' ? 100 : m.method === 'per' ? m.unit || 1 : 1);
+  function expressionFor(m) {
+    if (m.method === 'formula') return m.expr || '';
+    const k = multiplier(m);
+    return 'A / B' + (k === 1 ? '' : ' × ' + k);
+  }
+  function metricLabel(m) {
+    if (!calculated(m)) return m.name;
+    return (
+      m.output?.trim() ||
+      m.name +
+        (m.method === 'percent'
+          ? ', %'
+          : m.method === 'formula'
+            ? ' · расчёт'
+            : multiplier(m) === 1
+              ? ' на одного'
+              : ' на ' + multiplier(m))
+    );
+  }
+  function metricPlan(m, strict = false) {
+    if (!calculated(m)) return (row) => row?.[m.id] ?? null;
+    const fields = fieldsOf(m);
+    try {
+      if (m.method === 'formula') {
+        const fn = compileRatingFormula(m.expr, fields.length);
+        return (row) => fn(fields.map((a) => row?.[a.id]));
+      }
+      if (!fields[1]) throw Error('Выберите делитель.');
+      const factor = multiplier(m);
+      return (row) => {
+        const a = row?.[m.id],
+          b = row?.[fields[1].id];
+        if (!Number.isFinite(a) || !Number.isFinite(b) || b <= 0) return null;
+        const v = (a / b) * factor;
+        return Number.isFinite(v) ? v : null;
+      };
+    } catch (err) {
+      if (strict) throw Error('«' + m.name + '». ' + err.message);
+      return () => null;
+    }
+  }
+  function fitScales(x) {
+    if (!x.ms.some((m) => calculated(m) && !m.fixed)) return;
+    // Rebuild per revision so old snapshots and edit previews never share a mutable scale.
+    x.ms = copy(x.ms);
+    for (const m of x.ms) {
+      if (!calculated(m) || m.fixed) continue;
+      let min = 0,
+        max = m.method === 'percent' ? 100 : 0;
+      const read = metricPlan(m);
+      for (const p of x.people) {
+        const value = read(x.values[p.id]);
+        if (value != null) {
+          min = Math.min(min, value);
+          max = Math.max(max, value);
+        }
+      }
+      m.min = min;
+      m.max = max > min ? max : 1;
+    }
+    delete x.epoch;
+  }
+  const missingReason = (m, raw) => {
+    if (!calculated(m) || !raw) return '';
+    if (m.method !== 'formula') {
+      const b = m.args[0];
+      if (raw[b.id] == null) return 'Нет данных для деления';
+      if (raw[b.id] <= 0) return 'Делитель должен быть больше нуля';
+    }
+    if (fieldsOf(m).some((a) => raw[a.id] == null)) return 'Нет исходных данных';
+    return 'Результат не определён. Проверьте деление на ноль';
+  };
+  function equation(m, raw, v) {
+    if (!raw) return '';
+    if (v == null) return missingReason(m, raw);
+    const expr = expressionFor(m)
+      .replace(/[A-Za-z]/g, (t) => {
+        const f = fieldsOf(m)[t.toUpperCase().charCodeAt(0) - 65];
+        const n = raw[f?.id];
+        return n < 0 ? '(' + num(n) + ')' : num(n);
+      })
+      .replace(/^\s*=/, '')
+      .replace(/\//g, ' ÷ ')
+      .replace(/\*/g, ' × ');
+    return expr + ' = ' + num(v) + (m.method === 'percent' ? ' %' : '');
+  }
+  function methodNote(m) {
+    if (!calculated(m)) return '';
+    return (
+      expressionFor(m) +
+      ' · ' +
+      fieldsOf(m)
+        .map((a, i) => letter(i) + ' — ' + a.name)
+        .join(', ')
+    );
+  }
+  function mathDetails(x, p) {
+    if (!p.raw) return '';
+    return x.ms
+      .map((m, i) =>
+        calculated(m)
+          ? '<div class="rr-arith-detail">' +
+            '<b>' +
+            e(metricLabel(m)) +
+            '</b>' +
+            sm(
+              fieldsOf(m)
+                .map((a) => a.name + ' — ' + num(p.raw[a.id]))
+                .join(' · '),
+            ) +
+            '<strong>' +
+            e(equation(m, p.raw, p.vals[i])) +
+            '</strong></div>'
+          : '',
+      )
+      .join('');
+  }
+  function dataError(m, v) {
+    if (v == null) return false;
+    return !Number.isFinite(v) || (!isRaw(m) && (v < m.min || v > inputMax(m)));
+  }
+  const entryLabel = (m) => m.name + (isRaw(m) ? '' : ' · ' + m.min + '…' + inputMax(m));
+  const inputError = (m) =>
+    isRaw(m) ? 'Укажите числовое значение.' : 'Требуется число от ' + m.min + ' до ' + inputMax(m) + '.';
+  function validateCalculation(x) {
+    const fields = dataFields(x);
+    if (fields.some((a) => !a.name?.trim()) || new Set(fields.map((a) => norm(a.name))).size !== fields.length)
+      throw Error(
+        'Укажите уникальные названия исходных столбцов. Общий делитель можно выбрать из уже добавленных полей.',
+      );
+    if (new Set(x.ms.map((m) => norm(metricLabel(m)))).size !== x.ms.length)
+      throw Error('Дайте показателям в рейтинге разные названия.');
+    for (const m of x.ms) metricPlan(m, true);
+  }
+  function gradeColumn(name) {
+    const s = norm(name).replace(/ё/g, 'е');
+    if (/оцен(ок|ки)|отмет(ок|ки)/.test(s) && !/средн|доля|процент|на (одного|1)/.test(s)) return 'grades';
+    if (
+      /ученик(ов|и)|учащихся|обучающихся|учащиеся|обучающиеся/.test(s) &&
+      !/оцен|успев|посещ|на (одного|1)/.test(s)
+    )
+      return 'students';
+    return '';
+  }
+  function gradePair(ms) {
+    const a = ms.find((m) => !calculated(m) && gradeColumn(m.name) === 'grades'),
+      b = ms.find((m) => !calculated(m) && gradeColumn(m.name) === 'students');
+    return a && b ? [a, b] : null;
+  }
+  function gradeRatio(pair) {
+    const [a, b] = pair;
+    return {
+      ...a,
+      method: 'per',
+      unit: 1,
+      args: [{ ...b, aux: true, w: 0 }],
+      output: 'Оценок на ученика',
+      w: round(a.w + b.w),
+      min: 0,
+      max: 100,
+      dir: 1,
+      fixed: false,
+    };
+  }
+  function gradePreset(x) {
+    const items = gradePair(x.ms);
+    if (items) {
+      const metric = gradeRatio(items);
+      x.ms = x.ms.flatMap((m) => (m === items[0] ? [metric] : m === items[1] ? [] : [m]));
+    } else {
+      const single = x.ms.length === 1 ? x.ms[0] : null;
+      const keep = single && !calculated(single) && gradeColumn(single.name) === 'grades';
+      const empty =
+        single && !calculated(single) && !x.people.some((p) => x.values[p.id]?.[single.id] != null) && !x.status;
+      if (x.ms.some((m) => m.output === 'Оценок на ученика')) return;
+      const a = keep ? single : manualMetric('Количество оценок', 100);
+      const b = manualMetric('Количество учеников', 0);
+      const metric = gradeRatio([a, b]);
+      if (empty || keep) x.ms = [metric];
+      else {
+        if (!confirm('Добавить оценки на ученика и распределить вес поровну между всеми показателями?')) return;
+        x.ms.push(metric);
+        equal(x);
+      }
+    }
+    x.title = x.title || 'Школы · оценки на ученика';
+    x.source = origin(x);
+  }
+
   const supportedOrders = (t) => [0, 3, 4].includes(t);
-  const usesOrders = (x) => x.ms.some((m) => m.key === 'orders');
+  const usesOrders = (x) => dataFields(x).some((m) => m.key === 'orders');
   const sourceOf = (m) =>
     m.key === 'orders'
       ? 'orders'
@@ -353,7 +626,8 @@
       tie: x.tie,
       subject: x.subject,
       source: x.source,
-      rows: calc(x).map(({ id, part, score, place, name, sub, vals }) => ({
+      rows: calc(x).map(({ id, part, score, place, name, sub, vals, raw }) => ({
+        raw,
         id,
         part,
         score,
@@ -461,7 +735,8 @@
     }
     const people = bucket.epochs[bucket.epoch].people;
     const ix = new Map(people.map((p, i) => [p.id, i]));
-    const width = 3 + base.ms.length * 2;
+    const inputs = derivedInputs(base);
+    const width = 3 + base.ms.length * 2 + inputs.length;
     const buffer = new Float64Array(people.length * width);
     calc(base).forEach((p, i) => {
       const offset = i * width;
@@ -471,6 +746,9 @@
       p.vals.forEach((v, j) => {
         buffer[offset + 3 + j * 2] = v ?? NaN;
         buffer[offset + 4 + j * 2] = p.part[j] ?? NaN;
+      });
+      inputs.forEach((f, j) => {
+        buffer[offset + 3 + 2 * base.ms.length + j] = p.raw[f.id] ?? NaN;
       });
     });
     const key = framePrefix(bucket.id) + day;
@@ -485,7 +763,7 @@
     if (!old) return;
     let days = dueDates(old, today);
     if (!days.length) return;
-    const auto = old.ms.some((m) => m.key !== 'manual');
+    const auto = usesOrders(old);
     const facts = auto ? buildOrderFacts() : null;
     const example = old.source === 'Пример · демонстрационные данные';
     const frozen = { ...old, values: copy(old.values) };
@@ -498,6 +776,7 @@
       }
       if (auto) {
         fill(frozen, day, facts);
+        if (frozen.ms.some(calculated)) delete next.epoch;
         frozen.source = old.source;
       }
       saveFrame(next, frozen, day, writes, example ? 'demo' : 'close');
@@ -539,7 +818,8 @@
           const buf = request.result,
             meta = live.epochs[frame.epoch],
             n = meta.ms.length,
-            w = 3 + 2 * n;
+            inputs = derivedInputs(meta),
+            w = 3 + 2 * n + inputs.length;
           if (!buf || buf.length !== meta.people.length * w) throw Error('Состояние на эту дату недоступно.');
           const value = (v) => (Number.isNaN(v) ? null : v);
           const rows = meta.people.map((_, i) => {
@@ -551,7 +831,10 @@
               vals.push(value(buf[k + 3 + 2 * j]));
               part.push(value(buf[k + 4 + 2 * j]));
             }
-            return { ...person, place: value(buf[k + 1]), score: value(buf[k + 2]), vals, part };
+            const raw = inputs.length
+              ? Object.fromEntries(inputs.map((f, j) => [f.id, value(buf[k + 3 + 2 * n + j])]))
+              : undefined;
+            return { ...person, place: value(buf[k + 1]), score: value(buf[k + 2]), vals, part, raw };
           });
           ok({ ...dateMeta(live, meta), _rows: rows, _frame: frame, at: 'На ' + pretty(frame.day) });
         } catch (error) {
@@ -1098,17 +1381,19 @@
             : 'Ваш класс'
           : 'Участник ' + (i + 1)
         : p.name;
-  const origin = (x) => [...new Set(x.ms.map((m) => sourceNames[sourceOf(m)]))].join(', ');
+  const origin = (x) => [...new Set(dataFields(x).map((m) => sourceNames[sourceOf(m)]))].join(', ');
   function fill(x, day = date(), facts) {
     const stop = x.end && x.end < day ? x.end : day;
     if (usesOrders(x)) {
-      const totals = orderTotals(x, stop, facts || buildOrderFacts());
+      const totals = orderTotals(x, stop, facts || buildOrderFacts()),
+        inputs = dataFields(x);
       for (const p of x.people) {
         const row = totals.get(String(x.type === 0 ? p.org : p.person || p.id));
         const values = (x.values[p.id] ??= {});
-        for (const m of x.ms) if (m.key === 'orders') values[m.id] = row?.[m.kind] ?? null;
+        for (const m of inputs) if (m.key === 'orders') values[m.id] = row?.[m.kind] ?? null;
       }
     }
+    fitScales(x);
     x.source = origin(x);
     x.day = day;
   }
@@ -1177,11 +1462,12 @@
     return (
       x.dataPeriod &&
       periodKey(x) !== x.dataPeriod &&
-      x.ms.some((m) => m.key === 'manual' && x.people.some((p) => x.values[p.id]?.[m.id] != null))
+      dataFields(x).some((m) => m.key === 'manual' && x.people.some((p) => x.values[p.id]?.[m.id] != null))
     );
   }
   function validate(x, full = true) {
-    if (x.ms.some((m) => m.pendingImport))
+    validateCalculation(x);
+    if (dataFields(x).some((m) => m.pendingImport))
       throw Error('Загрузите таблицу и сопоставьте все выбранные для импорта показатели.');
     if (usesOrders(x) && !supportedOrders(x.type))
       throw Error('Поручения доступны для школ, учителей и директоров.');
@@ -1207,15 +1493,18 @@
     if (x.publishTo && x.publishTo < (x.publishFrom || x.start))
       throw Error('Дата снятия с публикации раньше начала показа.');
     if (round(x.ms.reduce((s, m) => s + m.w, 0)) !== 100) throw Error('Сумма весов должна быть равна 100%.');
+    const inputs = dataFields(x);
     for (let p of x.people)
-      for (let m of x.ms) {
+      for (let m of inputs) {
         let v = x.values[p.id]?.[m.id];
-        if (v != null && (!Number.isFinite(v) || (m.key !== 'orders' && (v < m.min || v > m.max))))
+        if (v != null && (!Number.isFinite(v) || (m.key !== 'orders' && !isRaw(m) && (v < m.min || v > m.max))))
           throw Error(p.name + ' · ' + m.name + ' вне диапазона ' + m.min + '…' + m.max);
       }
-    if (x.ms.every((m) => m.key === 'orders')) return;
-    if (x.start > date() && x.ms.some((m) => m.key !== 'manual')) return;
-    if (!x.people.some((p) => x.ms.some((m) => x.values[p.id]?.[m.id] != null)) || !calc(x).some((p) => p.place))
+    if (inputs.every((m) => m.key === 'orders')) return;
+    if (x.start > date() && usesOrders(x)) return;
+    if (x.ms.some(calculated) && !calc(x).some((p) => p.vals.some((v) => v != null)))
+      throw Error('Нет результатов. Проверьте исходные данные, делители и формулу.');
+    if (!x.people.some((p) => inputs.some((m) => x.values[p.id]?.[m.id] != null)) || !calc(x).some((p) => p.place))
       throw Error(
         usesOrders(x)
           ? 'Для расчёта не хватает данных. Проверьте период, исполнителей и правило пропусков. Время определяется только по принятым результатам.'
@@ -1301,7 +1590,7 @@
           dueDates(x, today).length > 0 ||
           (x.status === 1 &&
             !x.reviewRoster &&
-            ((x.day !== today && x.ms.some((m) => m.key !== 'manual') && (!x.end || x.day < x.end)) ||
+            ((x.day !== today && usesOrders(x) && (!x.end || x.day < x.end)) ||
               (usesOrders(x) && x.revOrders !== revision) ||
               (x.dynamic && x.directoryRev !== directoryStamp())))),
     );
@@ -1333,7 +1622,7 @@
             }
             x.people = roster;
           }
-          if (x.ms.some((m) => m.key !== 'manual') || x.dynamic) {
+          if (usesOrders(x) || x.dynamic) {
             refresh(x);
             track(x, old);
             x.at = now();
@@ -1370,17 +1659,21 @@
 
   function calc(x) {
     if (x._rows) return x._rows;
+    const plans = x.ms.map((m) => metricPlan(m)),
+      inputs = derivedInputs(x);
     let rows = x.people.map((p) => {
-      let vals = x.ms.map((m) => x.values[p.id]?.[m.id] ?? null),
+      const row = x.values[p.id],
+        raw = inputs.length ? Object.fromEntries(inputs.map((a) => [a.id, row?.[a.id] ?? null])) : undefined;
+      let vals = plans.map((fn) => fn(row)),
         part = vals.map((v, j) => {
           let m = x.ms[j];
           if (v == null) return null;
-          const val = m.key === 'orders' ? Math.max(m.min, Math.min(m.max, v)) : v;
+          const val = m.key === 'orders' || calculated(m) ? Math.max(m.min, Math.min(m.max, v)) : v;
           return round((m.w * (m.dir == 1 ? val - m.min : m.max - val)) / (m.max - m.min));
         }),
         score =
           part.includes(null) && x.miss === 'Без места' ? null : round(part.reduce((a, b) => a + (b || 0), 0));
-      return { ...p, vals, part, score };
+      return { ...p, vals, part, score, raw };
     });
     rows.sort(
       (a, b) =>
@@ -1799,14 +2092,23 @@
   function excel(x, template) {
     if (!x || student() || !can('export')) throw Error('Для этой роли выгрузка недоступна.');
     const source = template ? x.people : shown(x);
-    const headers = ['ID участника', 'Участник', 'Организация', 'Класс', ...x.ms.map((m) => m.name)];
+    const inputs = template ? dataFields(x) : derivedInputs(x);
+    const headers = [
+      'ID участника',
+      'Участник',
+      'Организация',
+      'Класс',
+      ...inputs.map((m) => m.name),
+      ...(template ? [] : x.ms.map(metricLabel)),
+    ];
     if (!template) headers.push('Балл', 'Место');
     const rows = source.map((p) => [
       String(p.id),
       p.name,
       p.school || '',
       x.type === 1 ? p.name : p.className || '',
-      ...(template ? x.ms.map((m) => x.values[p.id]?.[m.id] ?? null) : p.vals),
+      ...inputs.map((m) => (template ? (x.values[p.id]?.[m.id] ?? null) : (p.raw?.[m.id] ?? null))),
+      ...(template ? [] : p.vals),
       ...(template ? [] : [p.score ?? null, p.place ?? null]),
     ]);
     fdWrite(
@@ -1822,6 +2124,7 @@
     return m.key === 'orders' && m.max === orderMeasures[m.kind]?.[3] && m.max < 100 && !m.customMax ? 100 : m.max;
   }
   function fdCheck(x) {
+    x = { ms: dataFields(x) };
     if (
       !x.ms.length ||
       x.ms.some(
@@ -1882,7 +2185,7 @@
     if (orgcol === key) orgcol = -1;
     if (classcol === key) classcol = -1;
     const skip = [key, idcol, orgcol, classcol];
-    let ms = edit.ms;
+    let ms = dataFields(edit);
     if (imp.auto) {
       const idx = h
         .map((a, j) => j)
@@ -1907,7 +2210,26 @@
         w: i ? w : round(100 - w * (idx.length - 1)),
       }));
     }
-    const map = ms.map((m) => h.findIndex((a, j) => !skip.includes(j) && norm(m.name) === norm(a)));
+    const map = ms.map((m) => {
+      let j = h.findIndex((a, j) => !skip.includes(j) && norm(m.name) === norm(a));
+      const role = gradeColumn(m.name);
+      if (j === -1 && role) j = h.findIndex((a, k) => !skip.includes(k) && gradeColumn(a) === role);
+      return j;
+    });
+    imp.gradePair = imp.auto && ms.length === 2 ? gradePair(ms) : null;
+    imp.gradeMode = !!imp.gradePair;
+    if (imp.auto) {
+      const schoolPool = people(0);
+      imp.gradeSchools =
+        imp.gradeMode &&
+        rows.every(({ r }) =>
+          schoolPool.some((p) =>
+            idcol >= 0 && norm(r[idcol]) ? norm(p.id) === norm(r[idcol]) : norm(p.name) === norm(r[key]),
+          ),
+        );
+      edit.type = imp.gradeSchools ? 0 : 5;
+      for (const m of ms) if (imp.gradePair) m.aux = true;
+    }
     Object.assign(imp, { h, rows, idcol, key, orgcol, classcol, ms, map, replacements: new Map(), clear: false });
   }
   function fdInspect() {
@@ -2003,8 +2325,8 @@
           result.empty++;
           if (!imp.clear) continue;
         }
-        if (v != null && (!Number.isFinite(v) || v < m.min || v > inputMax(m))) {
-          fail(n, p.name + ' · ' + m.name + ' — требуется число от ' + m.min + ' до ' + inputMax(m) + '.');
+        if (dataError(m, v) && (!imp.auto || !Number.isFinite(v))) {
+          fail(n, p.name + ' · ' + m.name + ' · ' + inputError(m));
           continue;
         }
         cells.push([m.id, v]);
@@ -2039,12 +2361,18 @@
         field('Организация', sel('orgcol', opts, imp.orgcol)),
         field('Класс', sel('classcol', opts, imp.classcol)),
       ),
-      '<b>Показатели</b>',
-      grid(
-        ...imp.ms.map((m, k) =>
-          field(m.name + ' · ' + m.min + '…' + inputMax(m), sel('map' + k, opts, imp.map[k])),
+      imp.gradePair &&
+        box(
+          tick('grade-import', 'Рассчитать оценки на ученика', imp.gradeMode),
+          sm(
+            (imp.gradeSchools ? 'Школы из реестра. ' : 'Свой список. ') +
+              (imp.gradeMode
+                ? 'Количество оценок ÷ количество учеников. Вес результата — 100%.'
+                : 'Каждый столбец станет отдельным показателем.'),
+          ),
         ),
-      ),
+      '<b>Показатели</b>',
+      grid(...imp.ms.map((m, k) => field(imp.auto ? m.name : entryLabel(m), sel('map' + k, opts, imp.map[k])))),
       tick('fileclear', 'Очищать значения для пустых ячеек', imp.clear),
       sm(
         'Первые ' +
@@ -2110,7 +2438,9 @@
   }
   function fdManualHeader() {
     const affected = new Set([...work.dirty.values()].map((item) => item.m.id));
-    const names = edit.ms.filter((m) => affected.has(m.id) && m.key !== 'manual').map((m) => m.name);
+    const names = dataFields(edit)
+      .filter((m) => affected.has(m.id) && m.key !== 'manual')
+      .map((m) => m.name);
     return names.length
       ? info(
           'После применения источник «' +
@@ -2134,12 +2464,12 @@
       ),
       '<div id="filehint">' + fdManualHeader() + '</div>',
       table(
-        ['Участник', ...edit.ms.map((m) => m.name + ' · ' + m.min + '…' + inputMax(m))],
+        ['Участник', ...work.fields.map(entryLabel)],
         idx.map((i) => {
           const p = edit.people[i];
           return tr([
             '<b>' + e(p.name) + '</b>' + sm([p.sub, p.id].filter(Boolean).join(' · ')),
-            ...edit.ms.map((m, j) => {
+            ...work.fields.map((m, j) => {
               let k = 'v' + i + '_' + j,
                 raw = work.dirty.get(k)?.raw ?? edit.values[p.id]?.[m.id] ?? '';
               return input(
@@ -2159,7 +2489,13 @@
       case 'values':
         if (!edit.people.length) throw Error('Сначала выберите участников.');
         fdCheck(edit);
-        work = { dirty: new Map(), search: '', page: 0, ix: edit.people.map((p, i) => i) };
+        work = {
+          fields: dataFields(edit),
+          dirty: new Map(),
+          search: '',
+          page: 0,
+          ix: edit.people.map((p, i) => i),
+        };
         panel = 'values';
         break;
       case 'file-next':
@@ -2171,8 +2507,7 @@
       case 'applyvalues': {
         for (const { p, m, raw } of work.dirty.values()) {
           const n = fdNumber(raw);
-          if (n != null && (!Number.isFinite(n) || n < m.min || n > inputMax(m)))
-            throw Error(p.name + ' · ' + (p.sub || p.id) + ' · ' + m.name + ' от ' + m.min + ' до ' + inputMax(m));
+          if (dataError(m, n)) throw Error(p.name + ' · ' + m.name + ' · ' + inputError(m));
         }
         for (const { p, m, raw } of work.dirty.values()) {
           (edit.values[p.id] ??= {})[m.id] = fdNumber(raw);
@@ -2209,15 +2544,33 @@
       case 'applyfile': {
         const res = fdInspect();
         if (res.errors.length) throw Error(res.errors[0][1]);
+        if (imp.gradeMode && imp.gradePair?.some((m) => !res.cols.has(m.id)))
+          throw Error('Выберите оба столбца с исходными данными.');
         if (res.adds.length) {
           edit.dynamic = false;
           edit.people.push(...res.adds);
         }
-        if (imp.auto) edit.ms = imp.ms;
+        if (imp.auto) {
+          for (const m of imp.ms) {
+            delete m.aux;
+            if (!imp.gradeMode)
+              for (const { cells } of res.updates) {
+                const value = cells.find((c) => c[0] === m.id)?.[1];
+                if (value != null) {
+                  m.max = Math.max(m.max, value);
+                  m.min = Math.min(m.min, value);
+                }
+              }
+          }
+          if (imp.gradeMode && imp.gradePair) {
+            edit.ms = [gradeRatio(imp.gradePair)];
+            edit.title = edit.title || 'Школы · оценки на ученика';
+          } else edit.ms = imp.ms;
+        }
         for (const { id, cells } of res.updates) {
           for (const [mid, v] of cells) (edit.values[id] ??= {})[mid] = v;
         }
-        for (const m of edit.ms)
+        for (const m of dataFields(edit))
           if (res.cols.has(m.id)) {
             m.max = inputMax(m);
             m.key = 'manual';
@@ -2265,12 +2618,11 @@
       const match = /^v(\d+)_(\d+)$/.exec(k);
       if (!match) return;
       const p = edit.people[+match[1]],
-        m = edit.ms[+match[2]],
+        m = work.fields[+match[2]],
         val = fdNumber(v);
       if (val === (edit.values[p.id]?.[m.id] ?? null)) work.dirty.delete(k);
       else work.dirty.set(k, { p, m, raw: v });
-      el.style.borderColor =
-        val != null && (!Number.isFinite(val) || val < m.min || val > inputMax(m)) ? '#c33e37' : '';
+      el.style.borderColor = dataError(m, val) ? '#c33e37' : '';
       const hint = $('#filehint');
       if (hint) hint.innerHTML = fdManualHeader();
       return;
@@ -2288,6 +2640,7 @@
       imp[k] = +v;
       imp.replacements.clear();
     } else if (k.startsWith('map')) imp.map[+k.slice(3)] = +v;
+    else if (k === 'grade-import') imp.gradeMode = el.checked;
     else if (k === 'fileclear') imp.clear = el.checked;
     else if (k.startsWith('resolve')) imp.replacements.set(+k.slice(7), v);
     else return;
@@ -2484,6 +2837,243 @@
       ),
     );
   }
+  function auxiliary(x, m, j) {
+    const peers = x.ms.flatMap((other) => (other === m ? [] : argumentsOf(other)));
+
+    const label = j
+      ? 'Поле ' + letter(j + 1)
+      : m.method === 'percent'
+        ? 'Всего'
+        : m.method === 'formula'
+          ? 'Поле B'
+          : x.type === 0
+            ? 'Количество учеников'
+            : 'Количество участников';
+    const same = peers.find((f) => norm(f.name) === norm(label));
+    if (same && !j && m.method !== 'formula') return same;
+    return { ...manualMetric(same ? label + ' · ' + m.name : label, 0, sourceOf(m) === 'excel'), aux: true };
+  }
+  function changeMethod(x, m, method) {
+    if (!calculationModes.some(([key]) => key === method)) return;
+    if (!calculated(m) && method !== 'absolute') m.previousScale = [m.min, m.max];
+    if (m.method !== method && m.output?.startsWith('Оценок на '))
+      m.output = method === 'per' && gradeColumn(m.name) === 'grades' ? 'Оценок на ученика' : '';
+    m.method = method;
+    if (method === 'absolute') {
+      [m.min, m.max] = m.previousScale || [0, 100];
+    } else {
+      m.args ??= [];
+      if (!m.args.length) m.args.push(auxiliary(x, m, 0));
+      m.expr ??= 'A / B';
+      m.unit ??= 1;
+      if (!m.fixed) {
+        m.min = 0;
+        m.max = 100;
+      }
+    }
+    x.source = origin(x);
+  }
+  function exampleLine(x, m) {
+    try {
+      const read = metricPlan(m, true);
+      let filled = 0,
+        invalid = 0,
+        example = '';
+      for (const p of x.people) {
+        const raw = x.values[p.id] || {};
+        if (!fieldsOf(m).some((f) => raw[f.id] != null)) continue;
+        const v = read(raw);
+        if (v == null) {
+          invalid++;
+          continue;
+        }
+        filled++;
+        if (!example) example = p.name + ' · ' + equation(m, raw, v);
+      }
+      return (
+        '<b>' +
+        e(example || expressionFor(m)) +
+        '</b>' +
+        sm(
+          filled || invalid
+            ? 'Результатов — ' + filled + (invalid ? ' · без результата — ' + invalid : '')
+            : 'После ввода данных здесь появится пример расчёта.',
+        )
+      );
+    } catch (error) {
+      return '<span class="bad">' + e(error.message) + '</span>';
+    }
+  }
+  function argFields(x, m, i, a, j) {
+    const prefix = 'arg' + i + '_' + j + '_';
+    const options = [
+      ['manual', sourceNames.manual],
+      ['excel', sourceNames.excel],
+    ];
+    if (supportedOrders(x.type)) options.push(['orders', sourceNames.orders]);
+    const peers = uniqueFields(x.ms.filter((o) => o !== m).flatMap(argumentsOf));
+    const shared = peers.some((b) => a.id === b.id);
+    for (const f of peers)
+      if (!fieldsOf(m).some((v) => v !== a && v.id === f.id))
+        options.push(['share-' + f.id, 'Общее поле · ' + f.name]);
+    x.ms.forEach((v, k) => {
+      if (v !== m && !calculated(v)) options.push(['move-' + k, 'Перенести из показателей · ' + v.name]);
+    });
+    const kind =
+      letter(j + 1) +
+      ' · ' +
+      (m.method === 'per' ? 'Делитель' : m.method === 'percent' ? 'Общее количество' : 'Исходное значение');
+    return box(
+      grid(
+        field(
+          kind,
+          shared
+            ? '<span class="rc-shared">' + e(a.name) + '</span>'
+            : input(prefix + 'name', a.name, 'maxlength="70"'),
+        ),
+        field(
+          'Источник ' + letter(j + 1),
+          sel(prefix + 'source', options, shared ? 'share-' + a.id : sourceOf(a)),
+        ),
+      ),
+      !shared &&
+        a.key === 'orders' &&
+        field(
+          'Показатель поручений',
+          sel(
+            prefix + 'kind',
+            Object.entries(orderMeasures).map(([v, d]) => [v, d[0]]),
+            a.kind,
+          ),
+        ),
+      shared && sm('Одно поле используется в нескольких расчётах.'),
+    );
+  }
+  function calculationFields(x, m, i) {
+    const selected = m.method || 'absolute';
+    const mode = field('Способ расчёта', sel('m' + i + 'method', calculationModes, selected));
+    if (!calculated(m)) return mode;
+    const prefix = 'm' + i;
+    return (
+      '<div class="rc-block">' +
+      box(
+        mode,
+        ...argumentsOf(m).map((a, j) => argFields(x, m, i, a, j)),
+        selected === 'per' &&
+          field(
+            'Рассчитать',
+            sel(
+              prefix + 'unit',
+              [
+                [1, 'На одного'],
+                [100, 'На 100'],
+                [1000, 'На 1 000'],
+              ],
+              m.unit || 1,
+            ),
+          ),
+        selected === 'formula' &&
+          box(
+            row(
+              m.args.length < 25 && btn('arg-add', '＋ Добавить поле', 'bare', i),
+              m.args.length > 0 && btn('arg-remove', 'Убрать ' + letter(m.args.length), 'bare', i),
+            ),
+            field(
+              'Формула',
+              input(
+                prefix + 'expr',
+                m.expr,
+                'maxlength="512" placeholder="Например, A / B × 100" autocomplete="off"',
+              ),
+            ),
+            sm('Используйте буквы полей, числа, скобки и знаки +, −, ×, ÷.'),
+          ),
+        field(
+          'Название в рейтинге',
+          input(
+            prefix + 'output',
+            m.output || '',
+            'maxlength="90" placeholder="' + e(metricLabel({ ...m, output: '' })) + '"',
+          ),
+        ),
+        '<div class="rc-example" id="rc-example-' + i + '" aria-live="polite">' + exampleLine(x, m) + '</div>',
+        field(
+          'Шкала баллов',
+          sel(
+            prefix + 'fixed',
+            [
+              [0, 'Автоматически'],
+              [1, 'Задать границы'],
+            ],
+            m.fixed ? 1 : 0,
+          ),
+        ),
+        !m.fixed && sm('Шкала охватывает ноль и результаты участников. Для долей она включает 100%.'),
+      ) +
+      '</div>'
+    );
+  }
+  function changeArgument(x, m, j, field, v) {
+    let a = m.args[j];
+    if (field === 'name') {
+      a.name = v;
+      return;
+    }
+    const shared = x.ms.some((n) => n !== m && argumentsOf(n).some((f) => f.id === a.id));
+    if (v.startsWith('share-')) {
+      const other = dataFields(x).find((f) => f.id === v.slice(6));
+      if (other) m.args[j] = other;
+    } else if (v.startsWith('move-')) {
+      const k = +v.slice(5),
+        other = x.ms[k];
+      if (!other || other === m || calculated(other)) return;
+      if (
+        !confirm(
+          'Перенести «' +
+            other.name +
+            '» в исходные данные? Его вес будет добавлен к показателю «' +
+            m.name +
+            '».',
+        )
+      )
+        return;
+      m.args[j] = { ...other, aux: true, w: 0 };
+      m.w = round(m.w + other.w);
+      x.ms.splice(k, 1);
+    } else if (v === 'orders' || field === 'kind') {
+      const kind =
+        field === 'kind'
+          ? v
+          : Object.keys(orderMeasures).find((k) => !dataFields(x).some((f) => f.kind === k)) || 'assigned';
+      m.args[j] = { ...orderMetric(kind, 0), aux: true };
+    } else {
+      if (shared) {
+        a = { ...manualMetric('Поле ' + letter(j + 1) + ' · ' + m.name, 0), aux: true };
+        m.args[j] = a;
+      }
+      a.key = 'manual';
+      a.source = sourceNames[v];
+      delete a.kind;
+      delete a.pendingImport;
+      if (v === 'excel') a.pendingImport = true;
+    }
+    x.source = origin(x);
+  }
+  function calculationAction(a, v) {
+    if (a === 'grades') gradePreset(edit);
+    else {
+      const m = edit.ms[+v];
+      if (a === 'arg-add' && m.args.length < 25) m.args.push(auxiliary(edit, m, m.args.length));
+      if (a === 'arg-remove' && m.args.length) m.args.pop();
+      edit.source = origin(edit);
+    }
+    paint();
+  }
+  function refreshExample(i, m) {
+    const line = $('#rc-example-' + i);
+    if (line) line.innerHTML = exampleLine(edit, m);
+  }
+
   function sourceFields(x, m, i) {
     const pick = sourceOf(m),
       allowed = supportedOrders(x.type);
@@ -2567,6 +3157,21 @@
   }
   function proposedMetrics(q, t) {
     const excel = /excel|xlsx|csv|таблиц|импорт/.test(q);
+    if ((t === 0 || t === 5) && /оцен|отмет/.test(q) && /учен|учащ|обуча/.test(q)) {
+      aiNote = 'Количество оценок делится на число учеников. Введите оба значения или импортируйте таблицу.';
+      const m = gradeRatio([
+        manualMetric('Количество оценок', 100, excel),
+        manualMetric('Количество учеников', 0, excel),
+      ]);
+      if (/на 1000|на 1 000/.test(q)) {
+        m.unit = 1000;
+        m.output = 'Оценок на 1 000 учеников';
+      } else if (/на 100/.test(q)) {
+        m.unit = 100;
+        m.output = 'Оценок на 100 учеников';
+      }
+      return [m];
+    }
     const manual = excel || /вручную|ручн/.test(q);
     const source = /поручен|просроч|срок|скорост|время исполн|доработ/.test(q);
     if (source && !manual) {
@@ -2683,6 +3288,12 @@
         box(
           card(
             pair(title(3, 'Показатели'), btn('add', '＋ Добавить')),
+            (x.type === 0 || x.type === 5) &&
+              !x.ms.some((m) => calculated(m) && gradeColumn(m.name) === 'grades') &&
+              '<div class="rc-grade-intro">' +
+                btn('grades', 'Оценки на ученика', 'rc-grade') +
+                sm('Шаблон для сравнения школ разной численности') +
+                '</div>',
             !supportedOrders(x.type) &&
               sm('Для этого состава доступны ручной ввод и импорт. Поручения назначаются школам и сотрудникам.'),
             usesOrders(x) &&
@@ -2696,10 +3307,14 @@
                   box(
                     sourceFields(x, m, i),
                     '<div class="metricrow">' +
-                      field('Название', input('m' + i + 'name', m.name, 'maxlength="70"')) +
+                      field(
+                        calculated(m) ? 'A · Исходный показатель' : 'Название',
+                        input('m' + i + 'name', m.name, 'maxlength="70"'),
+                      ) +
                       field('Вес, %', input('m' + i + 'w', m.w, 'type="number" min="0" max="100" step="0.01"')) +
                       btn('remove', '×', '', i) +
                       '</div>',
+                    calculationFields(x, m, i),
                     row(
                       sel(
                         'm' + i + 'dir',
@@ -2709,8 +3324,10 @@
                         ],
                         m.dir,
                       ),
-                      field('От', input('m' + i + 'min', m.min, 'type="number" class="score"')),
-                      field('До', input('m' + i + 'max', m.max, 'type="number" class="score"')),
+                      (!calculated(m) || m.fixed) &&
+                        field('От', input('m' + i + 'min', m.min, 'type="number" class="score"')),
+                      (!calculated(m) || m.fixed) &&
+                        field('До', input('m' + i + 'max', m.max, 'type="number" class="score"')),
                     ),
                     metricHint(m),
                   ) +
@@ -2768,7 +3385,7 @@
       ['name', history ? 'Участник' : types[x.type], ([, name]) => name],
       ...x.ms.map((m, i) => [
         'metric-' + (m.id ?? i),
-        history ? m.name : m.name + ' · ' + m.w + '%',
+        history ? metricLabel(m) : metricLabel(m) + ' · ' + m.w + '%',
         ([p]) => p.vals?.[i],
       ]),
       ['score', 'Балл', ([p]) => p.score],
@@ -2930,7 +3547,7 @@
           [
             p.place && p.place < 4 ? '<span class="ic">' + p.place + '</span>' : p.place || '—',
             '<b>' + e(n) + '</b>' + (!student() && x.type !== 0 ? sm(p.sub) : ''),
-            ...p.vals.map(num),
+            ...p.vals.map((v, j) => num(v) + (v != null && x.ms[j].method === 'percent' ? ' %' : '')),
             '<b>' + num(p.score) + '</b>',
             delta(x, p),
             preview ? '' : '›',
@@ -2969,7 +3586,10 @@
       h.subject && sm('Предмет · ' + (reg.subjects.find((s) => s.id === h.subject)?.name || 'Все предметы')),
       sm(
         h.ms
-          .map((m) => m.name + ' · ' + m.w + '% ' + (m.dir == 1 ? '↑' : '↓') + ' [' + m.min + '…' + m.max + ']')
+          .map(
+            (m) =>
+              metricLabel(m) + ' · ' + m.w + '% ' + (m.dir == 1 ? '↑' : '↓') + ' [' + m.min + '…' + m.max + ']',
+          )
           .join(' / '),
       ),
       sm([h.miss, h.tie, h.source].filter(Boolean).join(' · ')),
@@ -3011,6 +3631,13 @@
             : /школ/.test(q)
               ? 0
               : edit.type;
+    if (
+      !teacher() &&
+      /оцен|отмет/.test(q) &&
+      /учен|учащ|обуча/.test(q) &&
+      (/школ(?!ьник)/.test(q) || (/на (?:одного |1 |100 |1000 )?учен/.test(q) && edit.type === 0))
+    )
+      t = 0;
     let cl = q.match(/(?:^|\s)(1[01]|[1-9])\s*[«"“]?([а-где])[»"”]?(?=\s|$|[.,])/i);
     if (cl && ![1, 2].includes(t)) t = 2;
     if (!q) {
@@ -3087,7 +3714,7 @@
       types[t] +
         (cl ? ' · ' + cl[1] + ' ' + cl[2].toUpperCase() : '') +
         ' · ' +
-        x.ms.map((m) => m.name.toLowerCase()).join(' и ');
+        x.ms.map((m) => metricLabel(m).toLowerCase()).join(' и ');
     x.values = {};
     delete x.dataPeriod;
     x.source = origin(x);
@@ -3116,7 +3743,7 @@
               .map((p) => p.name)
               .join(', '),
           ),
-          ...x.ms.map((m) => pair(e(m.name), '<b>' + num(m.w) + '%</b>')),
+          ...x.ms.map((m) => pair(e(metricLabel(m)), '<b>' + num(m.w) + '%</b>')),
           sm('Показатели в форме будут заменены. Перед публикацией проверьте состав и данные.'),
           btn('applyai', 'Применить к форме', 'primary'),
         ),
@@ -3157,7 +3784,12 @@
           let d = round((p.part[j] || 0) - (q.part[j] || 0));
           if (d)
             parts.push(
-              'Изменение вклада показателя «' + e(m.name) + '» составило ' + (d > 0 ? '+' : '') + num(d) + '.',
+              'Изменение вклада показателя «' +
+                e(metricLabel(m)) +
+                '» составило ' +
+                (d > 0 ? '+' : '') +
+                num(d) +
+                '.',
             );
         });
       else parts.push('Период или правила менялись. Сравнение вкладов требует одинаковой методики.');
@@ -3176,7 +3808,7 @@
       let m = x.ms[idx];
       parts.unshift(
         'Наибольший резерв по показателю «' +
-          e(m.name) +
+          e(metricLabel(m)) +
           '» — ' +
           num(m.w - (p.part[idx] || 0)) +
           ' балла. Целевое значение — ' +
@@ -3232,11 +3864,19 @@
         table(
           ['Показатель', 'Диапазон', 'Вес'],
           x.ms.map((m) =>
-            tr([e(m.name) + sm(m.source), m.min + '…' + m.max + (m.dir == 1 ? ' ↑' : ' ↓'), m.w + '%']),
+            tr([
+              e(metricLabel(m)) +
+                sm([...new Set(fieldsOf(m).map((f) => f.source))].join(', ')) +
+                (calculated(m) ? sm(methodNote(m)) : ''),
+              num(m.min) + '…' + num(m.max) + (m.dir == 1 ? ' ↑' : ' ↓'),
+              m.w + '%',
+            ]),
           ),
         ),
+        x.ms.some((m) => calculated(m) && !m.fixed) &&
+          sm('Для автоматической шкалы границы определяются по всему рейтингу на выбранную дату.'),
         usesOrders(x) && orderHelp(x),
-        ...x.ms
+        ...dataFields(x)
           .filter((m) => m.key === 'orders' && m.kind)
           .map((m) => sm(m.name + ' · ' + orderMeasures[m.kind][1])),
         usesOrders(x) &&
@@ -3287,8 +3927,16 @@
         grid(stat('Место', p.place || '—', 'Из ' + x.people.length), stat('Балл', num(p.score), 'Из 100')),
         table(
           ['Показатель', 'Значение', 'Вес', 'Вклад'],
-          x.ms.map((m, j) => tr([e(m.name), num(p.vals[j]), m.w + '%', num(p.part[j])])),
+          x.ms.map((m, j) =>
+            tr([
+              e(metricLabel(m)),
+              num(p.vals[j]) + (m.method === 'percent' && p.vals[j] != null ? ' %' : ''),
+              m.w + '%',
+              num(p.part[j]),
+            ]),
+          ),
         ),
+        mathDetails(x, p),
         ai
           ? box(
               analysis(x, p),
@@ -3404,6 +4052,7 @@
       ].includes(a)
     )
       return;
+    if (edit && ['grades', 'arg-add', 'arg-remove'].includes(a)) return calculationAction(a, v);
     if (edit && a.startsWith('fix-')) return scheduleAct(a, v);
     if (
       [
@@ -3786,13 +4435,43 @@
         return repaintInput(k, el);
       }
       if (k.startsWith('fix-')) return scheduleInput(k, v, el);
+      const arg = /^arg(\d+)_(\d+)_(name|source|kind)$/.exec(k);
+      if (arg) {
+        const m = edit.ms[+arg[1]];
+        changeArgument(edit, m, +arg[2], arg[3], v);
+        if (arg[3] === 'name') return refreshExample(+arg[1], m);
+        return paint();
+      }
       let match = k.match(/^m(\d+)(\w+)$/);
       if (match) {
         let m = edit.ms[match[1]],
           key = match[2];
         if (key === 'key' || key === 'kind') {
           editSource(edit, m, +match[1], key, v);
+          const next = edit.ms[+match[1]];
+          if (next !== m && m.method)
+            for (const prop of ['method', 'args', 'expr', 'unit', 'output', 'fixed', 'previousScale'])
+              next[prop] = m[prop];
+          edit.source = origin(edit);
           return paint();
+        }
+        if (key === 'method') {
+          changeMethod(edit, m, v);
+          return paint();
+        }
+        if (key === 'unit') {
+          m.unit = +v;
+          if (m.output?.startsWith('Оценок на '))
+            m.output = +v === 1 ? 'Оценок на ученика' : 'Оценок на ' + num(+v) + ' учеников';
+          return paint();
+        }
+        if (key === 'fixed') {
+          m.fixed = v === '1';
+          return paint();
+        }
+        if (key === 'expr' || key === 'output') {
+          m[key] = v;
+          return refreshExample(+match[1], m);
         }
         if (key === 'max' && m.key === 'orders') m.customMax = true;
         m[key] = key === 'name' ? v : v === '' ? NaN : +v;

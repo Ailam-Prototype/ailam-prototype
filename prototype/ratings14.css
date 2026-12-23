@@ -707,3 +707,71 @@ body:has(#rr) label:has(#p-scope) {
 .rr .rr-sort button:focus-visible svg {
   color: #855900;
 }
+
+.rr .rc-block {
+  padding: 14px;
+  background: #fafafc;
+  border: 1px solid #e8e9ed;
+  border-radius: 12px;
+  min-width: 0;
+}
+.rr .rc-block .stack {
+  gap: 12px;
+}
+.rr .rc-block .grid2 {
+  gap: 10px;
+}
+.rr .rc-block select,
+.rr .rc-block input {
+  min-width: 0;
+  width: 100%;
+}
+.rr .rc-block .rc-shared {
+  background: #eeeef2;
+  color: #292b31;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  min-height: 42px;
+}
+.rr .rc-example,
+.rr .rr-arith-detail {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid #f1e2bb;
+  border-radius: 10px;
+  background: #fffaed;
+  color: #41330f;
+  overflow-wrap: anywhere;
+}
+.rr .rc-example b,
+.rr .rr-arith-detail strong {
+  font-weight: 600;
+}
+.rr .rc-example small,
+.rr .rr-arith-detail small {
+  color: #706347;
+}
+.rr button.rc-grade {
+  padding: 7px 12px;
+  background: #fff5da;
+  border-color: #f6db95;
+  font-size: 13px;
+  font-weight: 550;
+  min-height: 37px;
+}
+.rr button.rc-grade:hover {
+  background: #ffebb0;
+}
+.rr .rc-grade-intro {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rr .rc-grade-intro small {
+  flex: 1 1 180px;
+}
