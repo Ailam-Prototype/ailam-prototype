@@ -1226,3 +1226,193 @@ body:has(#rr) label:has(#p-scope) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Rating calculation and the example use the same inputs as the result table. */
+.rr .simple-choice {
+  display: grid;
+  gap: 12px;
+}
+.rr button.simple-card {
+  position: relative;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  text-align: left;
+  white-space: normal;
+  gap: 4px;
+  padding: 15px 12px 15px 46px;
+  min-height: 84px;
+  border-radius: 13px;
+}
+.rr .simple-card::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 18px;
+  width: 18px;
+  height: 18px;
+  border: 1px solid #c1c4cb;
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: white;
+}
+.rr .simple-card[aria-pressed='true'] {
+  background: #fffaec;
+  box-shadow: inset 0 0 0 0.5px #efb000;
+  border-color: #efb000;
+}
+.rr .simple-card[aria-pressed='true']::before {
+  border: 5px solid #ffbc00;
+}
+.rr .simple-card b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.rr .simple-card small {
+  font-weight: 400;
+}
+.rr .simple-example {
+  display: grid;
+  gap: 5px;
+  background: #fff8e4;
+  color: #443714;
+  border-radius: 12px;
+  padding: 15px 18px;
+  font-size: 16px;
+}
+.rr .simple-example b {
+  font-weight: 650;
+  color: #261f10;
+}
+.rr .simple-example small {
+  color: #755714;
+  font-weight: 500;
+}
+.rr .simple-options > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  color: #51545c;
+  gap: 9px;
+  font-weight: 500;
+  font-size: 13px;
+  padding-block: 4px;
+  width: fit-content;
+}
+.rr .simple-options > summary::-webkit-details-marker {
+  display: none;
+}
+.rr .simple-options > summary::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  transform: rotate(-45deg);
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  margin: 0 3px 0 2px;
+}
+.rr .simple-options[open] > summary:before {
+  transform: rotate(45deg);
+  margin-bottom: 4px;
+}
+.rr .simple-options > summary:hover {
+  color: #151718;
+}
+.rr .simple-options > .stack {
+  gap: 12px;
+  margin: 12px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.rr .simple-data .simple-action:first-child {
+  background: #fff4d1;
+  border-color: #efd086;
+}
+.rr .simple-data .simple-action:first-child:hover {
+  background: #ffebaf;
+  border-color: #ffbc00;
+}
+.rr .simple-data > .stack > .flex {
+  margin-top: 5px;
+}
+.rr .simple-note {
+  font-size: 13px;
+  color: #8f4316;
+}
+.rr .wz[data-step='4'] .wz-body {
+  gap: 19px;
+}
+.rr .wz[data-step='4'] .wz-body > .stack > .stack {
+  gap: 14px;
+}
+@container (max-width:639px) {
+  .rr .wz .simple-choice > .grid2 {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .rr .wz button.simple-card {
+    min-height: 62px;
+    padding-block: 10px;
+  }
+  .rr .wz .simple-example {
+    font-size: 14px;
+  }
+  .rr .wz .simple-example b {
+    white-space: normal;
+  }
+}
+@media (max-height: 760px) {
+  .rr .wz[data-step='4'] .wz-body {
+    gap: 13px;
+  }
+  .rr .wz[data-step='4'] .wz-body > .stack > .stack {
+    gap: 10px;
+  }
+  .rr .wz .simple-choice {
+    gap: 8px;
+  }
+  .rr .wz button.simple-card {
+    min-height: 70px;
+    padding-block: 11px;
+  }
+  .rr .wz .simple-example {
+    padding-block: 11px;
+  }
+}
+
+.rr .wz-calc .simple-options {
+  margin: 0 0 14px;
+}
+.rr .simple-options > .stack:has([data-f='idcol']) {
+  padding-inline: 4px;
+}
+.rr .simple-card b {
+  font-weight: 600;
+}
+.rr .drawer [id^='row-average-'] small {
+  white-space: normal;
+  max-width: 175px;
+}
+.rr .drawer [id^='row-average-'] b {
+  font-size: 15px;
+}
+@media (max-height: 760px) {
+  .rr .wz[data-step='4'] .wz-body > .stack {
+    gap: 10px;
+  }
+  .rr .wz .simple-data {
+    padding: 10px 15px;
+  }
+  .rr .wz .simple-example {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 15px;
+  }
+  .rr .wz .simple-data > .stack {
+    gap: 4px;
+  }
+}

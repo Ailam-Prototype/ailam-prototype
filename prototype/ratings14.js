@@ -196,7 +196,9 @@
   const uniqueFields = (fields) => [...new Map(fields.map((m) => [m.id, m])).values()];
   const dataFields = (x) => uniqueFields(x.ms.flatMap(fieldsOf));
   const derivedInputs = (x) => uniqueFields(x.ms.filter(calculated).flatMap(fieldsOf));
-  const isRaw = (m) => calculated(m) || m.aux;
+  const readyAverage = (m) => !!m.readyAverage && m.key === 'manual' && !calculated(m) && averageGrades(m.name);
+  const automaticScale = (m) => (calculated(m) || readyAverage(m)) && !m.fixed;
+  const isRaw = (m) => calculated(m) || m.aux || (readyAverage(m) && !m.fixed);
   const multiplier = (m) => (m.method === 'percent' ? 100 : m.method === 'per' ? m.unit || 1 : 1);
   function expressionFor(m) {
     if (m.method === 'formula') return m.expr || '';
@@ -205,6 +207,14 @@
   }
   function metricLabel(m) {
     if (!calculated(m)) return m.name;
+    if (
+      m.method === 'per' &&
+      !m.output?.trim() &&
+      (averageGrades(m.name) || gradeColumn(m.name) === 'grades') &&
+      gradeColumn(m.args?.[0]?.name) === 'students'
+    ) {
+      return multiplier(m) === 1 ? 'Оценок на ученика' : 'Оценок на ' + num(multiplier(m)) + ' учеников';
+    }
     return (
       m.output?.trim() ||
       m.name +
@@ -240,11 +250,11 @@
     }
   }
   function fitScales(x) {
-    if (!x.ms.some((m) => calculated(m) && !m.fixed)) return;
+    if (!x.ms.some(automaticScale)) return;
     // Rebuild per revision so old snapshots and edit previews never share a mutable scale.
     x.ms = copy(x.ms);
     for (const m of x.ms) {
-      if (!calculated(m) || m.fixed) continue;
+      if (!automaticScale(m)) continue;
       let min = 0,
         max = m.method === 'percent' ? 100 : 0;
       const read = metricPlan(m);
@@ -319,7 +329,8 @@
     if (v == null) return false;
     return !Number.isFinite(v) || (!isRaw(m) && (v < m.min || v > inputMax(m)));
   }
-  const entryLabel = (m) => m.name + (isRaw(m) ? '' : ' · ' + m.min + '…' + inputMax(m));
+  const entryLabel = (m) =>
+    inputTitle(m) + (isRaw(m) || averageGrades(m.name) ? '' : ' · ' + m.min + '…' + inputMax(m));
   const inputError = (m) =>
     isRaw(m) ? 'Укажите числовое значение.' : 'Требуется число от ' + m.min + ' до ' + inputMax(m) + '.';
   function validateCalculation(x) {
@@ -332,7 +343,76 @@
       throw Error('Дайте показателям в рейтинге разные названия.');
     for (const m of x.ms) metricPlan(m, true);
   }
+  // A column with a per-pupil result must never be treated as a count of grades.
+  function averageGrades(name) {
+    const s = norm(name).replace(/ё/g, 'е');
+    return (
+      /(?:оцен(?:ок|ки)|отмет(?:ок|ки))/.test(s) &&
+      /(?:на|\/)\s*(?:(?:1|одного|каждого)\s+)?(?:ученик|учащ|обучающ|школьник)/.test(s)
+    );
+  }
+  function gradeInputMode(x, m) {
+    if (![0, 5].includes(x.type) || m.key === 'orders') return '';
+    if (!calculated(m)) return averageGrades(m.name) ? 'ready' : '';
+    if (m.method !== 'per' || multiplier(m) !== 1 || !m.args?.[0] || m.args[0].key === 'orders') return '';
+    return (gradeColumn(m.name) === 'grades' || averageGrades(m.name)) &&
+      gradeColumn(m.args[0].name) === 'students'
+      ? 'totals'
+      : '';
+  }
+  const inputTitle = (m) => (m.method === 'per' && averageGrades(m.name) ? 'Количество оценок' : m.name);
+  // Switching between totals and ready averages must not reinterpret entered values.
+  const gradeAlternates = new Map(),
+    calculationOpen = new Set();
+  function switchGradeInputs(x, index, target) {
+    const m = x.ms[index],
+      current = m && gradeInputMode(x, m);
+    if (!current || target === current || !['ready', 'totals'].includes(target)) return;
+    const excel = sourceOf(m) === 'excel';
+    let alternate = gradeAlternates.get(m.id);
+    if (!alternate || gradeInputMode(x, alternate) !== target) {
+      if (target === 'ready') {
+        alternate = { ...manualMetric('Оценок на ученика', m.w, excel), readyAverage: true };
+      } else {
+        const pupils = argumentsOf(m)
+          .concat(x.ms.filter((other) => other !== m).flatMap(argumentsOf))
+          .find((f) => gradeColumn(f.name) === 'students' && f.key !== 'orders');
+        alternate = gradeRatio([
+          manualMetric('Количество оценок', m.w, excel),
+          pupils || manualMetric('Количество учеников', 0, excel),
+        ]);
+        if (pupils) alternate.args = [pupils];
+      }
+    }
+    alternate.w = m.w;
+    alternate.dir = m.dir;
+    gradeAlternates.delete(m.id);
+    gradeAlternates.set(alternate.id, m);
+    if (wExpanded.has(m.id)) wExpanded.set(alternate.id, wExpanded.get(m.id));
+    x.ms[index] = alternate;
+    x.source = origin(x);
+    paint();
+    $('[data-r="grade-mode"][data-v="' + index + ':' + target + '"]')?.focus({ preventScroll: true });
+  }
+  function setCalculation(x, m, i, value) {
+    if (value === 'grade-ready' || value === 'grade-totals') return switchGradeInputs(x, i, value.slice(6));
+    if (value === 'per' && gradeInputMode(x, m) === 'ready') return switchGradeInputs(x, i, 'totals');
+    const before = gradeInputMode(x, m);
+    if (before === 'totals' && value === 'absolute' && averageGrades(m.name)) m.name = 'Количество оценок';
+    changeMethod(x, m, value);
+    if (before === 'totals' && value === 'absolute') {
+      for (const p of x.people) {
+        const raw = x.values[p.id]?.[m.id];
+        if (raw != null) m.max = Math.max(m.max, raw);
+      }
+    }
+    if (value === 'per' && gradeInputMode(x, m) === 'totals' && !m.output?.trim()) m.output = 'Оценок на ученика';
+    if (gradeInputMode(x, m)) calculationOpen.delete(m.id);
+    paint();
+  }
+
   function gradeColumn(name) {
+    if (averageGrades(name)) return 'average';
     const s = norm(name).replace(/ё/g, 'е');
     if (/оцен(ок|ки)|отмет(ок|ки)/.test(s) && !/средн|доля|процент|на (одного|1)/.test(s)) return 'grades';
     if (
@@ -1530,6 +1610,7 @@
     if (!x.title.trim()) throw Error('Введите название рейтинга');
     if (s === 0 && x.ms.some((m) => ![m.min, m.max, m.w].every(Number.isFinite)))
       throw Error('Заполните числовые поля показателей.');
+    if (s === 0 && x.ms.some(readyAverage)) fitScales(x);
     if (record && s !== 0) {
       validateSchedule(x, old);
       checkScope(x);
@@ -2097,7 +2178,7 @@
       'Участник',
       'Организация',
       'Класс',
-      ...inputs.map((m) => m.name),
+      ...inputs.map(inputTitle),
       ...(template ? [] : x.ms.map(metricLabel)),
     ];
     if (!template) headers.push('Балл', 'Место');
@@ -2201,6 +2282,7 @@
       ms = idx.map((j, i) => ({
         id: uid(),
         name: h[j].slice(0, 70),
+        ...([0, 5].includes(edit.type) && averageGrades(h[j]) ? { readyAverage: true } : {}),
         key: 'manual',
         source: sourceNames.excel,
         min: 0,
@@ -2209,9 +2291,19 @@
         w: i ? w : round(100 - w * (idx.length - 1)),
       }));
     }
+    imp.averages = null;
+    if (
+      imp.auto &&
+      ms.length === 2 &&
+      ms.some(readyAverage) &&
+      ms.some((m) => gradeColumn(m.name) === 'students')
+    ) {
+      imp.averages = ms;
+      ms = ms.filter(readyAverage).map((m) => ({ ...m, w: 100 }));
+    }
     const map = ms.map((m) => {
-      let j = h.findIndex((a, j) => !skip.includes(j) && norm(m.name) === norm(a));
-      const role = gradeColumn(m.name);
+      let j = h.findIndex((a, j) => !skip.includes(j) && norm(inputTitle(m)) === norm(a));
+      const role = gradeColumn(inputTitle(m));
       if (j === -1 && role) j = h.findIndex((a, k) => !skip.includes(k) && gradeColumn(a) === role);
       return j;
     });
@@ -2220,7 +2312,7 @@
     if (imp.auto) {
       const schoolPool = people(0);
       imp.gradeSchools =
-        imp.gradeMode &&
+        (imp.gradeMode || ms.some(readyAverage)) &&
         rows.every(({ r }) =>
           schoolPool.some((p) =>
             idcol >= 0 && norm(r[idcol]) ? norm(p.id) === norm(r[idcol]) : norm(p.name) === norm(r[key]),
@@ -2242,7 +2334,18 @@
       columns = [idcol, key, orgcol, classcol, ...mapped].filter((j) => j >= 0);
     const fail = (n, why) => errors.push([n, why]);
     if (key < 0 && idcol < 0) fail(0, 'Выберите столбец ID или участника.');
-    if (!mapped.length) fail(0, 'Сопоставьте хотя бы один показатель.');
+    if (!mapped.length) fail(0, 'Выберите столбец с данными.');
+    if (!imp.auto && edit.ms.length === 1 && gradeInputMode(edit, edit.ms[0])) {
+      const mode = gradeInputMode(edit, edit.ms[0]);
+      const first = map[0] >= 0 ? gradeColumn(imp.h[map[0]]) : '';
+      if (mode === 'totals' && (first === 'average' || (map[0] < 0 && imp.h.some((h) => averageGrades(h)))))
+        fail(0, 'В этом столбце уже есть среднее. Вернитесь и выберите «Готовое среднее на ученика».');
+      if (
+        mode === 'ready' &&
+        (first === 'grades' || (map[0] < 0 && imp.h.some((h) => gradeColumn(h) === 'grades')))
+      )
+        fail(0, 'Похоже, в этом столбце общее число оценок. Для расчёта выберите вариант с числом учеников.');
+    }
     if (new Set(columns).size !== columns.length) fail(0, 'Укажите разные столбцы для каждого поля.');
     if (new Set(ms.map((m) => norm(m.name))).size !== ms.length)
       fail(0, 'В листе есть повторяющиеся названия показателей. Исправьте заголовки.');
@@ -2337,29 +2440,42 @@
     return result;
   }
   function importUI() {
+    const gradeMode = !imp.auto && edit.ms.length === 1 && gradeInputMode(edit, edit.ms[0]);
     const head = [
-      sm(
-        'Загрузите XLSX, XLS или CSV (UTF-8). Укажите ID из шаблона либо имя и школу. Повторяющиеся имена уточняются перед применением.',
-      ),
+      gradeMode
+        ? sm(
+            gradeMode === 'totals'
+              ? 'Для каждой школы нужна одна строка с названием школы, общим числом оценок и числом учеников. Можно заполнить готовый шаблон.'
+              : 'Для каждой школы укажите её название и среднее число оценок на ученика. Можно заполнить готовый шаблон.',
+          )
+        : sm(
+            'Загрузите XLSX, XLS или CSV (UTF-8). Укажите ID из шаблона либо имя и школу. Повторяющиеся имена уточняются перед применением.',
+          ),
       row(
         can('export') && btn('template', '↓ Шаблон Excel'),
         '<input type="file" id="rfile" accept=".xlsx,.xls,.csv">',
       ),
-      imp.book && grid(sm(imp.filename), field('Лист', sel('sheet', imp.book.SheetNames, imp.sheet))),
+      imp.book &&
+        (!gradeMode || imp.book.SheetNames.length > 1) &&
+        grid(sm(imp.filename), field('Лист', sel('sheet', imp.book.SheetNames, imp.sheet))),
     ];
     if (!imp.rows) return box(...head);
     const result = fdInspect(),
       opts = [[-1, 'Пропустить'], ...imp.h.map((t, j) => [j, XLSX.utils.encode_col(j) + ' · ' + t])];
     const autoCols = imp.ms.filter((m) => result.cols.has(m.id) && m.key !== 'manual');
     const ambiguous = result.choices.filter((t) => !imp.replacements.has(t.n)).slice(0, 5);
-    return box(
-      ...head,
+    const mapping = box(
       grid(
         field('ID участника', sel('idcol', opts, imp.idcol)),
         field('Участник', sel('key', opts, imp.key)),
         field('Организация', sel('orgcol', opts, imp.orgcol)),
         field('Класс', sel('classcol', opts, imp.classcol)),
       ),
+      imp.averages &&
+        box(
+          sm('В таблице уже есть среднее на ученика. Айлам возьмёт его без повторного деления.'),
+          tick('weight-pupils', 'Учитывать число учеников как отдельный показатель', imp.ms.length === 2),
+        ),
       imp.gradePair &&
         box(
           tick('grade-import', 'Рассчитать оценки на ученика', imp.gradeMode),
@@ -2373,6 +2489,20 @@
       '<b>Показатели</b>',
       grid(...imp.ms.map((m, k) => field(imp.auto ? m.name : entryLabel(m), sel('map' + k, opts, imp.map[k])))),
       tick('fileclear', 'Очищать значения для пустых ячеек', imp.clear),
+    );
+    const compact = gradeMode && !result.errors.length && imp.map.every((k) => k >= 0);
+    return box(
+      ...head,
+      compact
+        ? box(
+            sm('Столбцы с данными — ' + imp.map.map((k) => '«' + imp.h[k] + '»').join(', ') + '.'),
+            '<details class="simple-options" ' +
+              (imp.columnsOpen ? 'open' : '') +
+              '><summary>Изменить выбор столбцов</summary>' +
+              mapping +
+              '</details>',
+          )
+        : mapping,
       sm(
         'Первые ' +
           Math.min(5, imp.rows.length) +
@@ -2429,9 +2559,7 @@
           ),
       pair(
         btn('close', 'Отмена'),
-        result.errors.length
-          ? btn('fix', 'К настройке показателей')
-          : btn('applyfile', 'Применить к форме', 'primary'),
+        result.errors.length ? btn('fix', 'К настройке показателей') : btn('applyfile', 'Применить', 'primary'),
       ),
     );
   }
@@ -2446,15 +2574,42 @@
             e(names.join('», «')) +
             '» сменится на ручной ввод для всех участников. Автообновление этих показателей остановится.',
         )
-      : sm('Пустая ячейка означает отсутствие данных. Значение 0 учитывается при расчёте.');
+      : sm(
+          edit.ms.length === 1 && gradeInputMode(edit, edit.ms[0]) === 'totals'
+            ? 'Введите общее число оценок и число учеников. Среднее появится справа. Если данных нет, оставьте ячейку пустой.'
+            : 'Пустая ячейка означает отсутствие данных. Значение 0 учитывается при расчёте.',
+        );
+  }
+  function gradeRowResult(i) {
+    const p = edit.people[i],
+      m = edit.ms[0];
+    const raw = Object.fromEntries(
+      work.fields.map((a, j) => [
+        a.id,
+        fdNumber(work.dirty.get('v' + i + '_' + j)?.raw ?? edit.values[p.id]?.[a.id]),
+      ]),
+    );
+    const divisor = raw[m.args[0].id];
+    if (divisor != null && divisor <= 0) return '<small class="bad">Укажите число учеников больше нуля</small>';
+    if (Object.values(raw).some((v) => v != null && !Number.isFinite(v)))
+      return '<small class="bad">Нужно число</small>';
+    const result = metricPlan(m)(raw);
+    return result == null ? '—' : '<b>' + num(result) + '</b>';
   }
   function valuesUI() {
+    const perPupil = edit.ms.length === 1 && gradeInputMode(edit, edit.ms[0]) === 'totals';
     const found = work.ix,
       offset = work.page * 30,
       idx = found.slice(offset, offset + 30);
     return box(
       pair(
-        input('fileSearch', work.search, 'type="search" placeholder="Имя, школа, класс или ID"'),
+        input(
+          'fileSearch',
+          work.search,
+          perPupil
+            ? 'type="search" placeholder="Найти школу"'
+            : 'type="search" placeholder="Имя, школа, класс или ID"',
+        ),
         row(
           offset > 0 && btn('file-prev', '←'),
           sm(found.length ? offset + 1 + '–' + (offset + idx.length) + ' из ' + found.length : 'Нет совпадений'),
@@ -2463,7 +2618,11 @@
       ),
       '<div id="filehint">' + fdManualHeader() + '</div>',
       table(
-        ['Участник', ...work.fields.map(entryLabel)],
+        [
+          perPupil ? 'Школа' : 'Участник',
+          ...work.fields.map(entryLabel),
+          ...(perPupil ? ['Оценок на ученика'] : []),
+        ],
         idx.map((i) => {
           const p = edit.people[i];
           return tr([
@@ -2474,13 +2633,16 @@
               return input(
                 k,
                 raw,
-                'class="score" inputmode="decimal" aria-label="' + e(m.name + ' · ' + p.name) + '"',
+                'class="score" inputmode="decimal" aria-label="' + e(inputTitle(m) + ' · ' + p.name) + '"',
               );
             }),
+            ...(perPupil
+              ? ['<span aria-live="polite" id="row-average-' + i + '">' + gradeRowResult(i) + '</span>']
+              : []),
           ]);
         }),
       ),
-      pair(btn('close', 'Отмена'), btn('applyvalues', 'Применить к форме', 'primary')),
+      pair(btn('close', 'Отмена'), btn('applyvalues', 'Применить', 'primary')),
     );
   }
   function dataAct(a, v) {
@@ -2583,7 +2745,7 @@
           edit.source = 'Excel · ' + imp.sheet + ' · ' + now();
           markData(edit);
         }
-        toast('Строк загружено — ' + res.updates.length + '. Проверьте форму и сохраните рейтинг.');
+        toast('Загружено строк — ' + res.updates.length);
         panel = null;
         imp = null;
         break;
@@ -2622,11 +2784,14 @@
       if (val === (edit.values[p.id]?.[m.id] ?? null)) work.dirty.delete(k);
       else work.dirty.set(k, { p, m, raw: v });
       el.style.borderColor = dataError(m, val) ? '#c33e37' : '';
+      const live = $('#row-average-' + match[1]);
+      if (live) live.innerHTML = gradeRowResult(+match[1]);
       const hint = $('#filehint');
       if (hint) hint.innerHTML = fdManualHeader();
       return;
     }
     if (panel !== 'import') return;
+    if (el.closest('.simple-options')) imp.columnsOpen = true;
     if (k === 'sheet') {
       imp.sheet = v;
       try {
@@ -2639,7 +2804,10 @@
       imp[k] = +v;
       imp.replacements.clear();
     } else if (k.startsWith('map')) imp.map[+k.slice(3)] = +v;
-    else if (k === 'grade-import') imp.gradeMode = el.checked;
+    else if (k === 'weight-pupils' && imp.averages) {
+      imp.ms = el.checked ? imp.averages : imp.averages.filter(readyAverage).map((m) => ({ ...m, w: 100 }));
+      imp.map = imp.ms.map((m) => imp.h.findIndex((h) => norm(h.slice(0, 70)) === norm(m.name)));
+    } else if (k === 'grade-import') imp.gradeMode = el.checked;
     else if (k === 'fileclear') imp.clear = el.checked;
     else if (k.startsWith('resolve')) imp.replacements.set(+k.slice(7), v);
     else return;
@@ -2919,9 +3087,11 @@
       if (v !== m && !calculated(v)) options.push(['move-' + k, 'Перенести из показателей · ' + v.name]);
     });
     const kind =
-      letter(j + 1) +
-      ' · ' +
-      (m.method === 'per' ? 'Делитель' : m.method === 'percent' ? 'Общее количество' : 'Исходное значение');
+      m.method === 'per'
+        ? 'Название второго столбца'
+        : m.method === 'percent'
+          ? 'Что принимаем за 100%'
+          : letter(j + 1) + ' · Исходное значение';
     return box(
       grid(
         field(
@@ -2931,7 +3101,7 @@
             : input(prefix + 'name', a.name, 'maxlength="70"'),
         ),
         field(
-          'Источник ' + letter(j + 1),
+          m.method === 'formula' ? 'Источник ' + letter(j + 1) : 'Откуда взять это число',
           sel(prefix + 'source', options, shared ? 'share-' + a.id : sourceOf(a)),
         ),
       ),
@@ -2948,77 +3118,201 @@
       shared && sm('Одно поле используется в нескольких расчётах.'),
     );
   }
-  function calculationFields(x, m, i, direction) {
-    const selected = m.method || 'absolute';
-    const mode = field('Метод расчёта', sel('m' + i + 'method', calculationModes, selected));
-    if (!calculated(m)) return mode;
-    const prefix = 'm' + i;
+  function simpleMethod(x, m, i) {
+    const grades = gradeColumn(m.name) === 'grades' || averageGrades(m.name);
+    const per = x.type === 0 || grades ? 'В среднем на одного ученика' : 'В среднем на одного участника';
+    const opts = [
+      ['absolute', grades && !averageGrades(m.name) ? 'Общее число оценок' : 'Значение без пересчёта'],
+      ['per', per],
+      ['percent', 'Доля в процентах'],
+      ['formula', 'Своя формула'],
+    ];
+    return field('Что сравниваем', sel('m' + i + 'method', opts, m.method || 'absolute'));
+  }
+  function gradeChoice(mode, i) {
+    const choices = [
+      ['totals', 'Общее число оценок и число учеников', 'Айлам посчитает среднее'],
+      ['ready', 'Готовое среднее на ученика', 'Введу одно число по каждой школе'],
+    ];
     return (
-      '<div class="rc-block">' +
-      box(
-        grid(mode, direction),
-        ...argumentsOf(m).map((a, j) => argFields(x, m, i, a, j)),
-        selected === 'formula' &&
-          box(
-            row(
-              m.args.length < 25 && btn('arg-add', '＋ Добавить поле', 'bare', i),
-              m.args.length > 0 && btn('arg-remove', 'Убрать ' + letter(m.args.length), 'bare', i),
-            ),
-            field(
-              'Формула',
-              input(
-                prefix + 'expr',
-                m.expr,
-                'maxlength="512" placeholder="Например, A / B × 100" autocomplete="off"',
-              ),
-            ),
-            sm('Используйте буквы полей, числа, скобки и знаки +, −, ×, ÷.'),
-          ),
-        '<div class="wz-choices">' +
-          [
-            selected === 'per'
-              ? field(
-                  'Рассчитать',
-                  sel(
-                    prefix + 'unit',
-                    [
-                      [1, 'На одного'],
-                      [100, 'На 100'],
-                      [1000, 'На 1 000'],
-                    ],
-                    m.unit || 1,
-                  ),
-                )
-              : null,
-            field(
-              'Название в рейтинге',
-              input(
-                prefix + 'output',
-                m.output || '',
-                'maxlength="90" placeholder="' + e(metricLabel({ ...m, output: '' })) + '"',
-              ),
-            ),
-            field(
-              'Шкала баллов',
-              sel(
-                prefix + 'fixed',
-                [
-                  [0, 'Автоматически'],
-                  [1, 'Задать границы'],
-                ],
-                m.fixed ? 1 : 0,
-              ),
-            ),
-          ]
-            .filter(Boolean)
-            .join('') +
-          '</div>',
-        '<div class="rc-example" id="rc-example-' + i + '" aria-live="polite">' + exampleLine(x, m) + '</div>',
-        !m.fixed && sm('Шкала охватывает ноль и результаты участников. Для долей она включает 100%.'),
+      '<div class="simple-choice" role="group" aria-label="Какие данные у вас есть?"><h3>Какие данные у вас есть?</h3>' +
+      grid(
+        ...choices.map(
+          ([value, title, hint]) =>
+            '<button type="button" class="simple-card" data-r="grade-mode" data-v="' +
+            i +
+            ':' +
+            value +
+            '" aria-pressed="' +
+            (value === mode) +
+            '"><b>' +
+            title +
+            '</b>' +
+            sm(hint) +
+            '</button>',
+        ),
       ) +
       '</div>'
     );
   }
+  function simpleExample(x, m, mode) {
+    try {
+      const read = metricPlan(m, true);
+      let label = 'Пример',
+        raw,
+        answer;
+      for (const p of x.people) {
+        const values = x.values[p.id] || {};
+        const value = read(values);
+        if (Number.isFinite(value)) {
+          label = p.name;
+          raw = values;
+          answer = value;
+          break;
+        }
+      }
+      const a = raw ? raw[m.id] : 1200,
+        b = raw ? raw[m.args?.[0]?.id] : 300;
+      const grades = (n) =>
+        num(n) + ' ' + (!Number.isInteger(n) ? 'оценки' : plural(n, ['оценка', 'оценки', 'оценок']));
+      const pupils = (n) =>
+        num(n) + ' ' + (!Number.isInteger(n) ? 'ученика' : plural(n, ['ученик', 'ученика', 'учеников']));
+      let example = '';
+      if (mode === 'totals')
+        example = grades(a) + ' ÷ ' + pupils(b) + ' = <b>' + grades(answer ?? 4) + ' на ученика</b>';
+      else if (mode === 'ready')
+        example = 'Готовый результат — <b>' + grades(answer ?? 4) + ' на ученика</b>. Повторно делить не нужно.';
+      else if (m.method === 'per' || m.method === 'percent') {
+        const ratio = m.method === 'percent';
+        const first = raw ? a : ratio ? 18 : 1200,
+          second = raw ? b : ratio ? 20 : 300;
+        const line = raw ? answer : (first / second) * multiplier(m);
+        if (ratio) example = num(first) + ' из ' + num(second) + ' = <b>' + num(line) + '%</b>';
+        else
+          example =
+            num(first) +
+            ' ÷ ' +
+            num(second) +
+            (multiplier(m) === 1 ? '' : ' × ' + num(multiplier(m))) +
+            ' = <b>' +
+            num(line) +
+            '</b>';
+      } else if (m.method === 'formula') return exampleLine(x, m);
+      if (!example) return '';
+      return '<div class="simple-example"><small>' + e(label) + '</small><div>' + example + '</div></div>';
+    } catch (error) {
+      return '<span class="bad">' + e(error.message) + '</span>';
+    }
+  }
+  function calculationFields(x, m, i) {
+    const mode = gradeInputMode(x, m),
+      type = m.method || 'absolute',
+      prefix = 'm' + i;
+    const details = calculationOpen.has(m.id);
+    const direction = field(
+      'Как распределить места',
+      sel(
+        prefix + 'dir',
+        [
+          [1, 'Больше — лучше'],
+          [-1, 'Меньше — лучше'],
+        ],
+        m.dir,
+      ),
+    );
+    const args = argumentsOf(m).map((a, j) => argFields(x, m, i, a, j));
+    const formula =
+      type === 'formula' &&
+      box(
+        sm('A — ' + m.name),
+        ...args,
+        row(
+          m.args.length < 25 && btn('arg-add', '＋ Добавить поле', 'bare', i),
+          m.args.length > 0 && btn('arg-remove', 'Убрать ' + letter(m.args.length), 'bare', i),
+        ),
+        field(
+          'Формула',
+          input(prefix + 'expr', m.expr, 'maxlength="512" placeholder="Например, A / B × 100" autocomplete="off"'),
+        ),
+        sm('Используйте буквы полей, числа, скобки и знаки +, −, ×, ÷.'),
+      );
+    const controls = [
+      direction,
+      type === 'per' &&
+        field(
+          'На сколько человек',
+          sel(
+            prefix + 'unit',
+            [
+              [1, 'На одного'],
+              [100, 'На 100'],
+              [1000, 'На 1 000'],
+            ],
+            m.unit || 1,
+          ),
+        ),
+      calculated(m) &&
+        field(
+          'Название в рейтинге',
+          input(
+            prefix + 'output',
+            m.output || '',
+            'maxlength="90" placeholder="' + e(metricLabel({ ...m, output: '' })) + '"',
+          ),
+        ),
+      (calculated(m) || readyAverage(m)) &&
+        field(
+          'Шкала баллов',
+          sel(
+            prefix + 'fixed',
+            [
+              [0, 'Автоматически'],
+              [1, 'Задать границы'],
+            ],
+            m.fixed ? 1 : 0,
+          ),
+        ),
+    ].filter(Boolean);
+    const scale = !automaticScale(m);
+    const more = box(
+      mode && simpleMethod(x, m, i),
+      mode === 'totals' && args.join(''),
+      grid(...controls),
+      scale &&
+        grid(
+          field('Минимум', input(prefix + 'min', m.min, 'type="number" step="any"')),
+          field('Максимум', input(prefix + 'max', m.max, 'type="number" step="any"')),
+        ),
+      sm(
+        scale
+          ? 'Для перевода в баллы используются эти две границы. При выборе «Меньше — лучше» шкала обратная.'
+          : 'Айлам рассчитает границы шкалы по результатам участников.',
+      ),
+    );
+    const main = box(
+      mode ? gradeChoice(mode, i) : simpleMethod(x, m, i),
+      !mode && ['per', 'percent'].includes(type) && args.join(''),
+      formula,
+      calculated(m) || mode
+        ? '<div id="rc-example-' + i + '" aria-live="polite">' + simpleExample(x, m, mode) + '</div>'
+        : '',
+      !mode &&
+        sm(
+          (m.dir === 1 ? 'Чем больше значение, тем выше ' : 'Чем меньше значение, тем выше ') +
+            (x.ms.length === 1 ? 'место в рейтинге.' : 'балл за этот показатель.'),
+        ),
+    );
+    const options =
+      '<details class="simple-options" data-metric="' +
+      e(m.id) +
+      '" ' +
+      (details ? 'open' : '') +
+      '><summary>Дополнительные настройки</summary>' +
+      more +
+      '</details>';
+    return { main, options };
+  }
+
   function changeArgument(x, m, j, field, v) {
     let a = m.args[j];
     if (field === 'name') {
@@ -3086,7 +3380,7 @@
   }
   function refreshExample(i, m) {
     const line = $('#rc-example-' + i);
-    if (line) line.innerHTML = exampleLine(edit, m);
+    if (line) line.innerHTML = simpleExample(edit, m, gradeInputMode(edit, m));
   }
 
   function sourceFields(x, m, i) {
@@ -3237,7 +3531,7 @@
       'Показатели',
       'Если показателей несколько, укажите, как каждый из них влияет на итоговый балл.',
     ],
-    ['Расчёт', 'Способ расчёта', 'Выберите метод расчёта и проверьте исходные данные.'],
+    ['Расчёт', 'Как считать результат?', 'Выберите, что сравнивать, и проверьте данные участников.'],
     ['Правила', 'Правила и публикация', 'Укажите, как распределять места и когда сохранять результаты.'],
     ['Проверка', 'Проверка рейтинга', 'Проверьте места и баллы. Чтобы что-то изменить, выберите шаг вверху.'],
   ];
@@ -3246,6 +3540,8 @@
     wReached = 1;
   function startWizard(step = 1, ready = false) {
     wExpanded.clear();
+    gradeAlternates.clear();
+    calculationOpen.clear();
     wStep = step;
     wReached = ready ? 6 : step;
     delete sorts.preview;
@@ -3389,7 +3685,8 @@
     const sum = weightSum(x),
       many = x.ms.length > 1;
     const preset =
-      (x.type === 0 || x.type === 5) && !x.ms.some((m) => calculated(m) && gradeColumn(m.name) === 'grades');
+      (x.type === 0 || x.type === 5) &&
+      !x.ms.some((m) => gradeInputMode(x, m) || (calculated(m) && gradeColumn(m.name) === 'grades'));
     return box(
       ...x.ms.map(
         (m, i) =>
@@ -3399,7 +3696,11 @@
             sourceFields(x, m, i),
             '<div class="wz-name">' +
               field(
-                calculated(m) ? 'A · Исходный показатель' : 'Название в рейтинге',
+                calculated(m)
+                  ? m.method === 'formula'
+                    ? 'A · Исходный показатель'
+                    : 'Название исходного столбца'
+                  : 'Название в рейтинге',
                 input('m' + i + 'name', m.name, 'maxlength="70"'),
               ) +
               (many || m.w !== 100
@@ -3407,7 +3708,8 @@
                 : '') +
               '</div>',
             m.key === 'orders' && sm(orderMeasures[m.kind][1]),
-            calculated(m) && sm('Результат — ' + metricLabel(m) + '. Формулу можно изменить на следующем шаге.'),
+            calculated(m) &&
+              sm('Результат — ' + metricLabel(m) + '. Способ расчёта можно изменить на следующем шаге.'),
           ) +
           '</div>',
       ),
@@ -3424,37 +3726,16 @@
   }
   function wizardCalculation(x) {
     const fields = dataFields(x),
-      local = fields.filter((m) => m.key !== 'orders');
-    const filled = local.length
-      ? x.people.filter((p) => local.every((m) => x.values[p.id]?.[m.id] != null)).length
-      : 0;
-    const many = x.ms.length > 1;
+      local = fields.filter((m) => m.key !== 'orders'),
+      many = x.ms.length > 1;
+    let singleOptions = '';
     const blocks = x.ms.map((m, i) => {
-      const direction = field(
-        'Лучший результат',
-        sel(
-          'm' + i + 'dir',
-          [
-            [1, 'Больше — лучше'],
-            [-1, 'Меньше — лучше'],
-          ],
-          m.dir,
-        ),
-      );
-      const scale =
-        (!calculated(m) || m.fixed) &&
-        grid(
-          field('Минимум', input('m' + i + 'min', m.min, 'type="number" step="any"')),
-          field('Максимум', input('m' + i + 'max', m.max, 'type="number" step="any"')),
-        );
-      const settings = box(
-        calculated(m) ? calculationFields(x, m, i, direction) : grid(calculationFields(x, m, i), direction),
-        scale,
-        scale && sm('Границы шкалы соответствуют 0 и 100 баллам. Для «Меньше — лучше» шкала обратная.'),
-      );
-      const name = (calculated(m) ? 'A · ' : '') + e(m.name);
-      if (!many) return box('<b>' + name + '</b>', settings);
-      const mode = calculationModes.find(([k]) => k === (m.method || 'absolute'))?.[1];
+      const mode = gradeInputMode(x, m),
+        settings = calculationFields(x, m, i);
+      if (!many) {
+        singleOptions = settings.options;
+        return mode ? settings.main : box('<h3>' + e(inputTitle(m)) + '</h3>', settings.main);
+      }
       const expanded = wExpanded.get(m.id) ?? i === 0;
       return (
         '<details class="wz-calc" data-metric="' +
@@ -3462,51 +3743,94 @@
         '" ' +
         (expanded ? 'open' : '') +
         '><summary><b>' +
-        name +
+        e(metricLabel(m)) +
         '</b>' +
-        sm(mode + ' · ' + num(m.w) + '%') +
+        sm('Вес ' + num(m.w) + '%') +
         '</summary>' +
-        settings +
+        settings.main +
+        settings.options +
         '</details>'
       );
     });
-    const dataButtons = row(
-      btn('values', 'Ввести данные'),
-      btn('import', 'Импорт Excel'),
-      can('export') && btn('template', '↓ Шаблон', 'bare'),
-    );
-    const autoInfo =
-      usesOrders(x) &&
-      '<details class="wz-order-help"><summary>Как учитываются поручения</summary>' + orderHelp(x) + '</details>';
+    const dataButtons = () => {
+      const manual = btn('values', 'Ввести вручную', 'simple-action');
+      const upload = btn('import', 'Загрузить Excel', 'simple-action');
+      const preferFile = local.some((m) => sourceOf(m) === 'excel');
+      return row(
+        ...(preferFile ? [upload, manual] : [manual, upload]),
+        can('export') && btn('template', '↓ Скачать шаблон Excel', 'bare'),
+      );
+    };
+    const mode = !many && gradeInputMode(x, x.ms[0]);
+    const plans = x.ms.filter((m) => fieldsOf(m).every((f) => f.key !== 'orders')).map((m) => metricPlan(m));
+    let count = 0,
+      zeros = 0,
+      partial = 0,
+      firstIssue = '';
+    for (const p of x.people) {
+      const raw = x.values[p.id] || {};
+      const usable = local.every((m) => raw[m.id] != null) && plans.every((read) => Number.isFinite(read(raw)));
+      if (usable) {
+        count++;
+        continue;
+      }
+      if (mode === 'totals') {
+        const m = x.ms[0],
+          divisor = raw[m.args[0].id];
+        if (divisor != null && divisor <= 0) {
+          zeros++;
+          firstIssue = firstIssue || p.name;
+        } else if (raw[m.id] != null || divisor != null) partial++;
+      }
+    }
+    const status = local.length
+      ? (usesOrders(x) ? 'Заполнено ' : 'Рассчитано ') + num(count) + ' из ' + num(x.people.length)
+      : 'Из модуля «Поручения»';
+    const prompt =
+      local.length === 1
+        ? 'Для каждого участника укажите значение «' + inputTitle(local[0]) + '».'
+        : 'Укажите данные для каждого участника. В шаблоне уже есть нужные столбцы.';
     return box(
       ...blocks,
-      '<div class="wz-data">' +
+      '<div class="wz-data simple-data">' +
         box(
-          pair(
-            '<h3>Данные участников</h3>',
-            local.length
-              ? sm('Заполнено полностью — ' + num(filled) + ' из ' + num(x.people.length))
-              : sm('Из модуля «Поручения»'),
-          ),
-          local.some((m) => m.pendingImport) && sm('Загрузите таблицу и выберите столбцы для импорта.'),
+          pair('<h3>' + (x.type === 0 ? 'Данные школ' : 'Данные участников') + '</h3>', sm(status)),
+          !mode && local.length > 0 && count < x.people.length && sm(prompt),
+          zeros > 0 &&
+            '<div class="simple-note">' +
+              e(
+                (zeros === 1 ? firstIssue : 'Школ с ошибкой — ' + zeros) +
+                  '. Число учеников должно быть больше нуля. Без него среднее не посчитать.',
+              ) +
+              '</div>',
+          partial > 0 && sm('Школы с неполными данными — ' + num(partial) + '. Для расчёта нужны оба числа.'),
           usesOrders(x) &&
             pair(
               sm('Поручения пересчитаются автоматически перед проверкой.'),
               btn('journal', 'Обновить из поручений'),
             ),
           local.length
-            ? dataButtons
-            : '<details class="wz-other"><summary>Ввести другие значения</summary>' + dataButtons + '</details>',
-          autoInfo,
+            ? dataButtons()
+            : '<details class="wz-other"><summary>Ввести другие значения</summary>' + dataButtons() + '</details>',
+          usesOrders(x) &&
+            '<details class="wz-order-help"><summary>Как учитываются поручения</summary>' +
+              orderHelp(x) +
+              '</details>',
         ) +
         '</div>',
+      singleOptions,
     );
   }
+
   document.addEventListener(
     'toggle',
     (event) => {
       const row = event.target;
       if (row.matches?.('#rr .wz-calc')) wExpanded.set(row.dataset.metric, row.open);
+      if (row.matches?.('#rr .simple-options')) {
+        if (row.open) calculationOpen.add(row.dataset.metric);
+        else calculationOpen.delete(row.dataset.metric);
+      }
     },
     true,
   );
@@ -3567,7 +3891,14 @@
   }
   function editor(x) {
     const screens = [wizardBasics, wizardRoster, wizardMetrics, wizardCalculation, wizardRules, wizardReview];
-    const [, heading, hint] = wizardSteps[wStep - 1];
+    let [, heading, hint] = wizardSteps[wStep - 1];
+    if (wStep === 4 && x.ms.length === 1 && gradeInputMode(x, x.ms[0])) {
+      heading = 'Оценки на ученика';
+      hint =
+        x.ms[0].dir === 1
+          ? 'Чем больше оценок на ученика, тем выше место школы.'
+          : 'Чем меньше оценок на ученика, тем выше место школы.';
+    }
     return (
       '<div class="wz" data-step="' +
       wStep +
@@ -3625,6 +3956,17 @@
     if (n === 4) {
       if (x.ms.some((m) => ![m.min, m.max].every(Number.isFinite) || m.min >= m.max))
         throw Error('Укажите границы шкалы. Максимум должен быть больше минимума.');
+      if (x.ms.length === 1 && gradeInputMode(x, x.ms[0])) {
+        const mode = gradeInputMode(x, x.ms[0]);
+        const read = metricPlan(x.ms[0]);
+        if (!x.people.some((p) => Number.isFinite(read(x.values[p.id] || {})))) {
+          throw Error(
+            mode === 'totals'
+              ? 'Укажите общее число оценок и число учеников хотя бы для одной школы. Учеников должно быть больше нуля.'
+              : 'Введите готовое среднее хотя бы для одной школы или загрузите Excel.',
+          );
+        }
+      }
       validate(x, false);
       const inputs = dataFields(x);
       if (!usesOrders(x) && !x.people.some((p) => inputs.some((m) => x.values[p.id]?.[m.id] != null)))
@@ -3658,7 +4000,17 @@
         try {
           checkStep(edit, i);
         } catch (err) {
-          if (i === 4) for (const m of edit.ms) wExpanded.set(m.id, true);
+          if (i === 4)
+            for (const m of edit.ms) {
+              wExpanded.set(m.id, true);
+              if (
+                !Number.isFinite(m.min) ||
+                !Number.isFinite(m.max) ||
+                m.min >= m.max ||
+                (!isRaw(m) && edit.people.some((p) => dataError(m, edit.values[p.id]?.[m.id])))
+              )
+                calculationOpen.add(m.id);
+            }
           if (wStep !== i || i === 4) revealStep(i);
           throw err;
         }
@@ -4205,7 +4557,7 @@
             ]),
           ),
         ),
-        x.ms.some((m) => calculated(m) && !m.fixed) &&
+        x.ms.some(automaticScale) &&
           sm('Для автоматической шкалы границы определяются по всему рейтингу на выбранную дату.'),
         usesOrders(x) && orderHelp(x),
         ...dataFields(x)
@@ -4601,6 +4953,13 @@
         startWizard();
         panel = null;
         break;
+      case 'grade-mode': {
+        if (edit && wStep === 4) {
+          const [i, mode] = v.split(':');
+          switchGradeInputs(edit, +i, mode);
+        }
+        return;
+      }
       case 'w-step':
         if (+v <= wReached) return goWizard(+v);
         return;
@@ -4826,6 +5185,10 @@
         filter[k] = v;
         return repaintInput(k, el);
       }
+      const block = el.closest('.wz-calc');
+      if (block) wExpanded.set(block.dataset.metric, block.open);
+      const extras = el.closest('.simple-options');
+      if (extras?.open) calculationOpen.add(extras.dataset.metric);
       const notice = $('#wz-error');
       if (notice?.firstChild) notice.replaceChildren();
       if (k.startsWith('fix-')) return scheduleInput(k, v, el);
@@ -4845,7 +5208,10 @@
           return paint();
         }
         if (key === 'method') {
-          changeMethod(edit, m, v);
+          return setCalculation(edit, m, +match[1], v);
+        }
+        if (key === 'dir') {
+          m.dir = +v;
           return paint();
         }
         if (key === 'unit') {
@@ -4864,6 +5230,10 @@
         }
         if (key === 'max' && m.key === 'orders') m.customMax = true;
         m[key] = key === 'name' ? v : v === '' ? NaN : +v;
+        if (key === 'name' && !edit.status && !calculated(m) && [0, 5].includes(edit.type)) {
+          if (averageGrades(m.name)) m.readyAverage = true;
+          else delete m.readyAverage;
+        }
         let s = round(edit.ms.reduce((sum, z) => sum + z.w, 0)),
           out = $('#rsum');
         if (!out) return;
