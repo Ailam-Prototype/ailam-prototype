@@ -2158,8 +2158,12 @@
     if (history.at(-1)?.on !== x.includeOverall) history.push({ day, on: x.includeOverall });
     x.membership = history;
   }
+  const availableOn = (r, day) =>
+    r.availability?.findLast((rule) => rule.day <= day)?.on ?? (r.availability ? true : r.status !== 2);
   const membershipDates = (r) =>
-    (r.membership || []).filter((rule) => rule.day && rule.day <= date()).map((rule) => rule.day);
+    [...(r.membership || []), ...(r.availability || []).filter((rule) => includedOn(r, rule.day))]
+      .filter((rule) => rule.day && rule.day <= date())
+      .map((rule) => rule.day);
 
   const activeSchools = () =>
     db.items
@@ -2358,7 +2362,10 @@
     };
     const sources = [...db.items, ...(db.retired || [])];
     const order = new Map(sources.map((source, index) => [source.id, index]));
-    for (const source of sources) {
+    for (const record of sources) {
+      // Only a published snapshot from before the pause may contribute to a past composite.
+      // Keep regular scope checks and apply the dated availability rule when choosing links.
+      const source = record.status === 2 && record.availability ? { ...record, status: 1 } : record;
       if (
         !source.status ||
         !overallScope(source) ||
@@ -2385,7 +2392,10 @@
         else recent.set(link.source.id, link);
       }
       const links = [...recent.values()].filter(
-        (l) => includedOn(l.source, day) && (!l.source.retiredOn || l.source.retiredOn > day),
+        (l) =>
+          availableOn(l.source, day) &&
+          includedOn(l.source, day) &&
+          (!l.source.retiredOn || l.source.retiredOn > day),
       );
       // Retain the same column order for current and historical results with staggered first submissions.
       links.sort((a, b) => order.get(a.source.id) - order.get(b.source.id));
@@ -2546,6 +2556,10 @@
       low: 'M20 6a9 9 0 1 0 1 10m-9-9v7m-3-3 3 3 3-3m-3 6h.01',
       history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
       clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
+      trash: 'M3 6h18M9 6V3h6v3m-10 0 1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1L19 6M10 10v7m4-7v7',
+      lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',
+      folder: 'M3 5h7l2 2h9v12H3zM3 10h18',
+      entry: 'M4 3h16v18H4zM4 9h16M4 15h16M10 9v12',
       author: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1',
       plus: 'M5 12h14M12 5v14',
       chevron: 'm9 6 6 6-6 6',
@@ -2657,7 +2671,7 @@
   const schoolOrdersId = 'demo4';
   function rdRatings() {
     if (student()) return [];
-    const choices = db.items.filter((x) => x.type === 0 && visible(x) && lifecycle(x) !== 5);
+    const choices = db.items.filter((x) => x.type === 0 && visible(x) && ![2, 5].includes(lifecycle(x)));
     // Keep the default and the first dropdown option in sync without reordering saved ratings.
     const activeOrders = (x) => lifecycle(x) === 1 && usesOrders(x);
     const preferred =
@@ -2670,7 +2684,8 @@
     return choices.find((x) => lifecycle(x) === 1) || choices.find((x) => x.status !== 0) || choices[0];
   }
   function rdOpen(key) {
-    const target = key === overallId ? overallLive() : db.items.find((t) => t.id === key && visible(t));
+    const target =
+      key === overallId ? overallLive() : db.items.find((t) => t.id === key && visible(t) && lifecycle(t) !== 2);
     if (!target) return;
     const selectedDay = asofDay,
       selectedRange = windowDates;
@@ -3496,16 +3511,137 @@
     }
   }
   function managementMenu() {
+    const manage = canManageRatings();
+    const weights = canSeeWeights() && activeSchools().length;
+    if (!manage && !weights) return '';
+    const option = (action, icon, text) => btn(action, rdIcon(icon, 16) + text);
     return (
-      '<div class="rd-manage"><button type="button" class="primary" data-r="manage" aria-expanded="false" aria-controls="rd-actions">Управление рейтингами<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+      '<div class="rd-manage"><button type="button" class="primary" data-r="manage" aria-expanded="false" aria-controls="rd-actions">Управление рейтингами' +
+      rdIcon('chevron', 16) +
+      '</button>' +
       '<div id="rd-actions" hidden>' +
-      btn('new', 'Создать') +
-      (canUpdate(get()) ? btn('update', 'Внести данные') : '') +
-      (can('delete') ? btn('rd-delete', 'Удалить') : '') +
-      (can('edit') ? btn('rd-edit', 'Редактировать') : '') +
-      (fileAdmin() ? btn('rf-files', rdIcon('list') + 'Файлы рейтингов') : '') +
+      (create() ? option('new', 'plus', 'Создать') : '') +
+      (manage ? option('rd-list', 'list', 'Список рейтингов') : '') +
+      (weights
+        ? option('weights', 'settings', 'Веса рейтингов')
+        : canSetWeights()
+          ? '<button type="button" disabled title="Нет активных рейтингов с данными">' +
+            rdIcon('settings', 16) +
+            'Веса рейтингов</button>'
+          : '') +
+      (canUpdate(get()) ? option('update', 'entry', 'Внести данные') : '') +
+      (manage && can('edit') ? option('rd-edit', 'edit', 'Редактировать') : '') +
+      (fileAdmin() ? option('rf-files', 'folder', 'Файлы рейтингов') : '') +
+      (manage && can('delete') ? option('rd-delete', 'trash', 'Удалить') : '') +
       '</div></div>'
     );
+  }
+  const canManageRatings = () => admin() && (can('create') || can('edit') || can('delete'));
+  let listRemoval = '',
+    listEditing = false;
+
+  function ratingListDialog() {
+    if (!canManageRatings()) return '';
+    const rows = db.items.filter((r) => r.type === 0 && (own(r) || visible(r)));
+    const renderRow = (r) => {
+      const state = lifecycle(r),
+        on = state === 1,
+        allowed = own(r);
+      const editable = allowed && ![3, 5].includes(state);
+      const removable = allowed && can('delete');
+      const switching = allowed && [1, 2].includes(state);
+      const title = e(r.title),
+        key = e(r.id);
+      const toggle = switching
+        ? `<button type="button" class="rd-switch" role="switch" aria-checked="${on}" aria-label="Активность рейтинга «${title}»" title="${on ? 'Приостановить' : 'Возобновить'}" data-r="rd-toggle" data-v="${key}">
+          <i aria-hidden="true"></i><span>${on ? 'Активен' : 'Приостановлен'}</span>
+        </button>`
+        : `<span class="rd-list-status">${e(states[state])}</span>`;
+      const control = (action, icon, label) =>
+        `<button type="button" data-r="${action}" data-v="${key}" aria-label="${label} «${title}»" title="${label}">${rdIcon(icon, 16)}<span>${label}</span></button>`;
+      const ask = removable && listRemoval === r.id;
+      const tools = ask
+        ? `<div class="rd-list-ask"><strong>Удалить рейтинг?</strong>${btn('rd-keep', 'Отмена', '', r.id)}${btn('rd-destroy', 'Удалить', '', r.id)}</div>`
+        : toggle +
+          '<div class="rd-list-tools">' +
+          (editable ? control('rd-target', 'edit', 'Редактировать') : '') +
+          (removable ? control('rd-remove', 'trash', 'Удалить') : '') +
+          (!editable && !removable ? rdIcon('lock', 16) : '') +
+          '</div>';
+      return `<div class="rd-list-row" role="listitem"><b>${title}</b>${tools}</div>`;
+    };
+    return `<div class="shade rd-overlay rd-card-shade"><section class="drawer rd-modal rd-list-dialog" role="dialog" aria-modal="true" aria-labelledby="rd-list-title">
+      <header class="rd-modal-header"><span class="rd-symbol">${rdIcon('list', 21)}</span>
+        <h2 tabindex="-1" id="rd-list-title">Список рейтингов</h2>
+        <button type="button" class="bare" data-r="close" aria-label="Закрыть">${rdIcon('close', 19)}</button>
+      </header>
+      <div class="rd-content">
+        <div id="rerror" role="alert"></div>
+        <div class="rd-list-items" role="list">
+          <div class="rd-list-row rd-list-main" role="listitem"><b>${overallTitle}</b><span>${rdIcon('lock', 15)}По умолчанию</span></div>
+          ${rows.map(renderRow).join('')}
+        </div>
+      </div>
+    </section></div>`;
+  }
+  function focusRatingList(action, key, top = 0) {
+    const content = $('.rd-list-dialog .rd-content');
+    if (!content) return;
+    content.scrollTop = top;
+    const target = [...content.querySelectorAll('button')].find(
+      (b) => b.dataset.r === action && b.dataset.v === key,
+    );
+    (target || $('#rd-list-title'))?.focus({ preventScroll: true });
+  }
+  function redrawRatingList(action, key) {
+    const dialog = $('.rd-list-dialog');
+    if (!dialog) return;
+    const top = dialog.querySelector('.rd-content').scrollTop;
+    dialog.parentElement.outerHTML = ratingListDialog();
+    focusRatingList(action, key, top);
+  }
+  async function toggleRating(key) {
+    const source = db.items.find((r) => r.id === key && r.type === 0 && own(r));
+    if (!source || !canManageRatings() || ![1, 2].includes(lifecycle(source))) return;
+    const day = date(),
+      enable = lifecycle(source) === 2;
+    const updated = copy(source),
+      writes = [];
+    inheritDates(source, updated, writes, day);
+    delete updated.epoch;
+    updated.status = enable ? 1 : 2;
+    // Activation is independent of the administrator's inclusion checkbox and stored weight.
+    const history = (source.availability || (enable ? [{ day: '', on: false }] : [])).filter(
+      (rule) => rule.day < day,
+    );
+    if ((history.at(-1)?.on ?? true) !== enable) history.push({ day, on: enable });
+    updated.availability = history;
+    if (enable && r2Automatic(updated)) {
+      refresh(updated);
+      updated.at = now();
+    }
+    busy = true;
+    try {
+      await store({ ...db, items: db.items.map((r) => (r === source ? updated : r)) }, writes, [], key);
+    } finally {
+      busy = false;
+    }
+    if (panel === 'actions') {
+      reset();
+      paint();
+      return;
+    }
+    if (panel !== 'rd-list' || !own(updated)) return;
+    if (id === key && !enable) {
+      id = overallId;
+      rdFilters = {};
+      find = '';
+      clearDay();
+    }
+    page = 0;
+    listRemoval = '';
+    redrawRatingList('rd-toggle', key);
+    paint();
   }
   let marked = new Set();
   function manageable(action) {
@@ -3547,12 +3683,7 @@
       '</label>';
     const heading = pair(
       '<div><h1>Рейтинги</h1>' + sm(D.orgs[me().org]?.name || D.orgs[me().org]?.short || 'Школы') + '</div>',
-      !x._frame &&
-        row(
-          canUpdate(get()) && btn('update', '＋ Внести данные', 'primary'),
-          canSeeWeights() && activeSchools().length && btn('weights', rdIcon('settings') + 'Веса'),
-          create() && managementMenu(),
-        ),
+      !x._frame && row(canUpdate(get()) && btn('update', '＋ Внести данные', 'primary'), managementMenu()),
     );
     const sub = pair(
       '<span class="rd-only">' + rdIcon('school') + 'Школы</span>',
@@ -4254,6 +4385,8 @@
 
   function reset() {
     r2Revision = null;
+    listRemoval = '';
+    listEditing = false;
     updateSession = null;
     filePreview = '';
     rdInList = false;
@@ -4484,7 +4617,19 @@
   const updates =
     typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ailam-ratings-14-edition2') : null;
   if (updates)
-    updates.onmessage = () => {
+    updates.onmessage = ({ data }) => {
+      if (
+        data?.activation &&
+        !edit &&
+        !busy &&
+        (id === data.activation || id === overallId) &&
+        ['person', 'explain', 'rd-filters', 'rd-favorites', 'method', 'r2-history', 'history', 'weights'].includes(
+          panel,
+        )
+      ) {
+        panel = pid = null;
+        dateView = null;
+      }
       if (edit || panel || busy) {
         changed = true;
         if (edit) toast('Изменения в другой вкладке. Перед сохранением проверьте актуальность данных.');
@@ -4493,7 +4638,7 @@
       db = null;
       if (document.querySelector('#rr')) paint();
     };
-  function store(next, writes = [], remove = '') {
+  function store(next, writes = [], remove = '', activation = null) {
     return new Promise((ok, no) => {
       let tx = storage.transaction('records', 'readwrite'),
         st = tx.objectStore('records'),
@@ -4519,7 +4664,7 @@
       };
       tx.oncomplete = () => {
         db = next;
-        updates?.postMessage(next.rev);
+        updates?.postMessage(activation ? { rev: next.rev, activation } : next.rev);
         ok();
       };
       tx.onabort = () =>
@@ -4545,7 +4690,7 @@
     if (!can('view') || x.type !== 0) return false;
     if (isAuthor(x)) return true;
     if (!x._overall && x.frames && !x.latestDay && localFields(x).length && !x.retiredOn) return false;
-    if ([0, 4].includes(lifecycle(x)) || x.type === 5) return false;
+    if ([0, 2, 4].includes(lifecycle(x)) || x.type === 5) return false;
     if (student() || x.vis === 'Только свой результат' || !leader()) return x.people.some(current);
     let scope = reg.scope(me());
     return x.people.some((p) => scope.includes(p.org));
@@ -4773,8 +4918,13 @@
     } finally {
       busy = false;
     }
+    const backToList = listEditing || x.status === 2;
+    const previous = rdReturn;
     reset();
-    id = x.id;
+    if (backToList) {
+      id = previous && previous !== x.id ? previous : overallId;
+      panel = 'rd-list';
+    } else id = x.id;
     paint();
     toast(s === 0 ? 'Черновик сохранён' : old?.status ? 'Настройки сохранены' : 'Рейтинг создан');
   }
@@ -7124,6 +7274,7 @@
       t = 'Файлы рейтингов';
       v = panel === 'rf-files' ? fileLibrary() : filePreview;
     }
+    if (panel === 'rd-list') return ratingListDialog();
     if (panel === 'weights') {
       if (canSetWeights()) return weightsDialog(weightRows);
       t = 'Веса рейтингов';
@@ -7381,10 +7532,10 @@
     }
     if (!edit && !id && !rdInList) id = student() ? rdFirst()?.id || null : overallId;
     let x = get();
-    if (id && !x) {
-      id = null;
-      clearDay();
-      panel = pid = null;
+    if (id && (!x || (!edit && lifecycle(x) === 2))) {
+      reset();
+      id = student() ? rdFirst()?.id || null : overallId;
+      x = get();
     }
     if (x && !edit) {
       x = viewAt(x);
@@ -7419,11 +7570,18 @@
     }
     let root = document.getElementById('rr');
     if (root) {
+      const list = panel === 'rd-list' && root.querySelector('.rd-list-dialog');
+      const focus = list && list.contains(document.activeElement) ? document.activeElement.dataset : null;
+      const listTop = list ? list.querySelector('.rd-content').scrollTop : 0;
+      // Keep the dialog in place while the underlying ranking is recalculated.
+      const pendingView = list && db && !edit && get();
+      if (pendingView && !viewAt(pendingView) && !dateView?.problem) return;
       const oldBoard = root.querySelector('.rd-board');
       const table = oldBoard?.querySelector('.rd-table .tbl');
       const keep = table && (panel || root.querySelector('.shade'));
       const [top, left] = keep ? [table.scrollTop, table.scrollLeft] : [0, 0];
       root.outerHTML = render();
+      if (panel === 'rd-list') focusRatingList(focus?.r, focus?.v, listTop);
       if (keep && oldBoard.dataset.view === $('.rd-board')?.dataset.view) {
         const currentTable = $('.rd-table .tbl');
         if (currentTable) {
@@ -7690,8 +7848,25 @@
         return fileAction(a, v);
       case 'manage':
         return toggleManagement();
+      case 'rd-list':
+        if (!canManageRatings() || edit || panel) return;
+        listRemoval = '';
+        panel = 'rd-list';
+        paint();
+        focusRatingList();
+        return;
+      case 'rd-toggle':
+        if (panel === 'rd-list') return toggleRating(v);
+        return;
+      case 'rd-remove':
+      case 'rd-keep':
+        if (panel !== 'rd-list' || !manageable('rd-delete').some((r) => r.id === v)) return;
+        listRemoval = a === 'rd-remove' ? v : '';
+        return redrawRatingList(listRemoval ? 'rd-keep' : 'rd-remove', v);
       case 'rd-target': {
-        if (panel !== 'rd-edit' || !manageable(panel).some((r) => r.id === v)) return;
+        if (!['rd-edit', 'rd-list'].includes(panel) || !manageable('rd-edit').some((r) => r.id === v)) return;
+        listEditing = panel === 'rd-list';
+        listRemoval = '';
         rdReturn = id;
         id = v;
         return act('edit');
@@ -7770,6 +7945,10 @@
       case 'cancel':
         if (confirm('Выйти без сохранения изменений?')) {
           edit = panel = null;
+          if (listEditing) {
+            listEditing = false;
+            panel = 'rd-list';
+          }
           if (rdReturn) {
             id = rdReturn;
             rdReturn = null;
@@ -7778,6 +7957,18 @@
         }
         break;
       case 'close':
+        if (panel === 'rd-list') {
+          if (listRemoval) {
+            const key = listRemoval;
+            listRemoval = '';
+            return redrawRatingList('rd-remove', key);
+          }
+          panel = null;
+          paint();
+          $('[data-r="manage"]')?.focus({ preventScroll: true });
+          scheduleRefresh();
+          return;
+        }
         if (panel === 'r2-history' || panel === 'r2-version') {
           panel = pid = r2Revision = null;
           paint();
@@ -7810,6 +8001,7 @@
         edit.origins = {};
         delete edit.latestDay;
         delete edit.membership;
+        delete edit.availability;
         delete edit.demo30;
         delete edit.day;
         delete edit.dataPeriod;
@@ -7845,8 +8037,9 @@
       case 'destroy': {
         if (!can('delete')) return;
         const batch = a === 'rd-destroy';
-        if (batch ? panel !== 'rd-confirm' : panel !== 'delete') return;
-        const keys = batch ? marked : new Set([x.id]),
+        const single = batch && panel === 'rd-list' && listRemoval && listRemoval === v;
+        if (!single && (batch ? panel !== 'rd-confirm' : panel !== 'delete')) return;
+        const keys = single ? new Set([v]) : batch ? marked : new Set([x.id]),
           targets = manageable('rd-delete').filter((r) => keys.has(r.id));
         if (!targets.length || targets.length !== keys.size) return;
         const writes = [],
@@ -7873,27 +8066,30 @@
           remove,
         );
         marked.clear();
+        if (single) {
+          listRemoval = '';
+          if (keys.has(id)) {
+            id = overallId;
+            rdFilters = {};
+            find = '';
+            clearDay();
+          }
+          page = 0;
+          redrawRatingList();
+          paint();
+          return;
+        }
         reset();
         break;
       }
       case 'pause':
       case 'resume':
+        if (panel === 'actions' && lifecycle(x) === (a === 'pause' ? 1 : 2)) return toggleRating(x.id);
+        return;
       case 'finish':
       case 'archive':
       case 'restore': {
-        let y = copy(x);
-        if (a === 'resume') {
-          if (
-            y.dynamic &&
-            resolveRoster(y)
-              .map((p) => p.id)
-              .join('|') !== y.people.map((p) => p.id).join('|')
-          )
-            throw Error('Состав изменился. Подтвердите изменения в редакторе перед возобновлением.');
-          refresh(y);
-          track(y, x);
-        }
-        await save(y, { pause: 2, resume: 1, finish: 3, archive: 5, restore: 3 }[a], false);
+        await save(copy(x), { finish: 3, archive: 5, restore: 3 }[a], false);
         break;
       }
       case 'manual':
@@ -8031,7 +8227,7 @@
             delete y.carriedValues;
             delete y.entryDay;
             delete y.chooseSource;
-            await save(y, 1);
+            await save(y, y.status === 2 ? 2 : 1);
           } else if (a === 'preview') {
             panel = null;
             // Do not replace the live edit model with stale values during review.
@@ -8109,8 +8305,8 @@
       document.querySelector('#rr [data-r=manage]').focus();
       return;
     }
-    if (ev.key === 'Tab' && (panel === 'r2-history' || panel === 'r2-version')) {
-      const dialog = $('.r2-history-dialog');
+    if (ev.key === 'Tab' && ['r2-history', 'r2-version', 'rd-list'].includes(panel)) {
+      const dialog = $(panel === 'rd-list' ? '.rd-list-dialog' : '.r2-history-dialog');
       if (dialog) {
         const focusable = [...dialog.querySelectorAll('button:not(:disabled),summary')].filter(
           (el) => el.getClientRects().length,
@@ -8119,7 +8315,8 @@
           last = focusable.at(-1);
         if (
           first &&
-          ((ev.shiftKey && (ev.target === first || ev.target.id === 'r2-history-heading')) ||
+          ((ev.shiftKey &&
+            (ev.target === first || ev.target.id === 'r2-history-heading' || ev.target.id === 'rd-list-title')) ||
             (!ev.shiftKey && ev.target === last))
         ) {
           ev.preventDefault();
