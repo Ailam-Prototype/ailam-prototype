@@ -2396,11 +2396,7 @@
         ),
     );
     const sub = pair(
-      row(
-        '<span class="rd-only">' + rdIcon('school') + 'Школы</span>',
-        active !== 1 && status(x),
-        '<div class="rd-selected" title="' + e(x.title) + '">' + e(x.title) + '</div>',
-      ),
+      '<span class="rd-only">' + rdIcon('school') + 'Школы</span>',
       writable && !x.status && btn('edit', 'Продолжить', 'primary'),
     );
     const controls = row(
@@ -2473,7 +2469,6 @@
       (x._overall && !x.ms.length && !x._frame
         ? info('Нет рейтингов с положительным весом и результатами.')
         : '') +
-      (x.desc ? sm(x.desc) : '') +
       (leaders.length
         ? '<div class="rd-leaders">' + leaders.map((p, i) => rdLeader(x, p, i)).join('') + '</div>'
         : matched.length
