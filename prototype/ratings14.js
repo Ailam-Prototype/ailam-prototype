@@ -5832,7 +5832,10 @@
         input('title', x.title, 'placeholder="Например, выполнение поручений школами" maxlength="120" required'),
       ),
       field('Описание · необязательно', input('desc', x.desc, 'placeholder="Что показывает этот рейтинг"')),
-      field('Период данных', sel('period', periodOptions, x.period)),
+      grid(
+        field('Кого сравниваем', sel('type', [[0, types[0]]], 0)),
+        field('Период данных', sel('period', periodOptions, x.period)),
+      ),
       grid(
         field('Начало периода', input('start', x.start, 'type="date" required')),
         field('Конец периода', input('end', x.end, 'type="date"')),
