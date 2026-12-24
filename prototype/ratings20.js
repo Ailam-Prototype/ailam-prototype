@@ -6070,19 +6070,11 @@
     return box(
       ...x.ms.map((m, i) => {
         wzMetric(m);
-        const local = m.key !== 'orders';
         return (
           '<div class="wz-metric">' +
           box(
             many && pair('<h3>Показатель ' + (i + 1) + '</h3>', btn('remove', 'Удалить', 'bare', i)),
             sourceFields(x, m, i),
-            local &&
-              '<div class="wz-choices">' +
-                wzPatterns
-                  .slice(0, 3)
-                  .map(([name], j) => btn('w-preset', e(name), '', i + '-' + j))
-                  .join('') +
-                '</div>',
             '<div class="wz-name">' +
               field('Название показателя', input('m' + i + 'name', m.name, 'maxlength="70" required')) +
               field(
@@ -7751,17 +7743,6 @@
         return goWizard(wStep + 1);
       case 'w-back':
         return goWizard(wStep - 1);
-      case 'w-preset': {
-        const [i, j] = v.split('-').map(Number);
-        const m = edit.ms[i],
-          [name, u] = wzPatterns[j];
-        if (!m || m.key === 'orders') return;
-        m.name = name;
-        m.dir = 1;
-        delete m.explicitUnit;
-        wzUnit(m, u);
-        break;
-      }
       case 'w-source':
       case 'add': {
         const wasLocal = !!localFields(edit).length && !edit.chooseSource;

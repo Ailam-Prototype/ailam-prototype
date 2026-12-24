@@ -10,20 +10,6 @@
 .rr .wz .wz-scale label {
   min-width: 0;
 }
-.rr .wz .wz-choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.rr .wz .wz-choices button {
-  padding: 6px 10px;
-  min-height: 31px;
-  height: auto;
-  white-space: normal;
-  font-weight: 500;
-  font-size: 13px;
-  border-radius: 9px;
-}
 .rr .wz .wz-options button::before {
   border-radius: 5px;
 }
