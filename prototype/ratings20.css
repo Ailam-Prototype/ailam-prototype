@@ -109,8 +109,7 @@
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.rr .r2-methods,
-.rr .r2-versions {
+.rr .r2-methods {
   display: grid;
   gap: 10px;
 }
@@ -149,31 +148,7 @@
   font-size: 22px;
   font-weight: 400;
 }
-.rr .r2-versions article {
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 12px 15px;
-}
-.rr .r2-versions article small {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.rr .r2-versions summary {
-  cursor: pointer;
-  margin-top: 8px;
-  font-weight: 600;
-}
-.rr .r2-versions details .pair {
-  margin-top: 7px;
-}
-.rr .r2-versions .r2-link {
-  padding: 0;
-  min-height: 25px;
-  border: 0;
-  font-size: 16px;
-  font-weight: 650;
-}
-.rr .drawer:has(.r2-grid, .r2-stats, .r2-versions, .r2-methods) {
+.rr .drawer:has(.r2-grid, .r2-stats, .r2-methods) {
   color: #172e28;
 }
 .rr .drawer.wide:has(.r2-grid, .r2-stats) {
@@ -424,4 +399,358 @@
   .rr .rd-tools:has([data-r='rd-favorites']) > .flex {width:100%;flex-basis:100%}
   .rr .rd-tools:has([data-r='rd-favorites']) .rd-search {flex:1}
   .rr .rd-tools:has([data-r='rd-favorites']) .rd-search input {width:100%}
+}
+
+/* Ratings history uses the same modal shell and spacing as the school card. */
+.rr .drawer.r2-history-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(820px, 100%);
+  max-height: min(90dvh, 900px);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.rr .drawer.r2-history-detail {
+  width: min(940px, 100%);
+}
+.rr .r2-history-dialog .rd-modal-header {
+  padding: 18px 22px;
+}
+.rr .r2-history-dialog .rd-identity {
+  margin: 0;
+}
+.rr .r2-history-name {
+  min-width: 0;
+}
+.rr #r2-history-heading {
+  outline: 0;
+}
+.rr .r2-history-name small {
+  line-height: 1.4;
+}
+.rr .r2-history-dialog [data-r='close'] {
+  grid-column: -2;
+}
+.rr .r2-history-dialog button.primary:hover {
+  background: #ffcb36;
+  color: #242100;
+}
+.rr .r2-history-dialog .rd-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px 22px;
+}
+.rr .r2-history-dialog #rerror:empty {
+  display: none;
+}
+.rr .r2-versions {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.rr .r2-versions article {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: #fff;
+}
+.rr .r2-date-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 145px auto;
+  align-items: center;
+  gap: 14px 32px;
+  padding: 15px 18px 13px;
+}
+.rr .r2-date-heading,
+.rr .r2-version-actions,
+.rr .r2-detail-title,
+.rr .r2-byline,
+.rr .r2-history-files {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.rr .r2-date-heading .r2-link {
+  padding: 0;
+  min-height: 24px;
+  border: 0;
+  font-weight: 650;
+  font-size: 16px;
+  background: transparent;
+  border-radius: 4px;
+}
+.rr .r2-date-heading .r2-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rr .r2-date-info small {
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.rr .r2-latest {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 550;
+  color: #067453;
+  background: #e8f7ef;
+}
+.rr .r2-latest::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0e976b;
+}
+.rr .r2-coverage {
+  color: var(--mute);
+  font-size: 13px;
+}
+.rr .r2-coverage b {
+  color: var(--ink);
+  font-weight: 650;
+}
+.rr .r2-coverage div {
+  height: 5px;
+  border-radius: 8px;
+  margin-top: 7px;
+  background: #eef0f3;
+}
+.rr .r2-coverage i {
+  display: block;
+  border-radius: inherit;
+  background: #ffbc00;
+  height: 100%;
+}
+.rr .r2-coverage i.full {
+  background: #229370;
+}
+.rr .r2-version-actions {
+  grid-column: -2;
+  flex-wrap: nowrap;
+}
+.rr .r2-version-actions button {
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 550;
+  border-radius: 8px;
+  padding: 7px 11px;
+}
+.rr .r2-date-footer {
+  display: grid;
+  align-items: center;
+  gap: 0 15px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 18px;
+  min-height: 42px;
+  border-top: 1px solid #edf0f3;
+}
+.rr .r2-byline {
+  gap: 5px 16px;
+  color: var(--mute);
+  font-size: 12px;
+}
+.rr .r2-byline > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.rr .r2-byline svg {
+  color: #828b99;
+}
+.rr .r2-history-files {
+  padding: 0 18px 10px;
+}
+.rr .r2-history-files .bare {
+  text-align: left;
+  min-height: 27px;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: #f5f6f8;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rr .r2-history-files button:hover {
+  background: #fff4d8;
+}
+.rr .r2-versions details {
+  display: contents;
+}
+.rr .r2-versions summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-height: 26px;
+  font-weight: 550;
+  list-style: none;
+}
+.rr .r2-versions summary::-webkit-details-marker {
+  display: none;
+}
+.rr .r2-versions summary .rd-icon {
+  transform: rotate(90deg);
+}
+.rr .r2-versions details[open] summary .rd-icon {
+  transform: rotate(-90deg);
+}
+.rr .r2-versions summary span {
+  padding: 1px 7px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 12px;
+  background: #f0f2f5;
+}
+.rr .r2-versions summary:hover span,
+.rr .r2-versions details[open] summary span {
+  background: #fff0c8;
+}
+.rr .r2-versions details::details-content {
+  grid-column: 1 / -1;
+}
+.rr .r2-change-list {
+  grid-column: 1 / -1;
+  background: #f7f8fa;
+  border-radius: 9px;
+  padding: 1px 12px;
+  margin-top: 10px;
+}
+.rr .r2-change {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 9px 16px;
+  align-items: start;
+  padding: 9px 0;
+}
+.rr .r2-change + .r2-change {
+  border-top: 1px solid var(--edge);
+}
+.rr .r2-change button.bare {
+  font-size: 13px;
+  padding: 4px 6px;
+  min-height: 26px;
+  border-radius: 6px;
+  justify-self: start;
+}
+.rr .r2-change .r2-byline {
+  min-height: 26px;
+}
+.rr .r2-change p,
+.rr .r2-detail-meta p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.rr .r2-detail-title {
+  gap: 8px 18px;
+  justify-content: space-between;
+}
+.rr .r2-detail-title b {
+  font-size: 15px;
+}
+.rr .r2-version-back .rd-icon {
+  transform: rotate(180deg);
+}
+.rr .r2-history-detail .tbl {
+  max-height: 56dvh;
+  border-radius: 12px;
+}
+.rr .r2-history-detail .tbl :is(th, td) {
+  font-size: 13px;
+  padding: 10px 14px;
+  height: 44px;
+}
+.rr .r2-history-detail .tbl th {
+  color: var(--mute);
+  background: #f6f7f9;
+  font-weight: 550;
+}
+.rr .r2-history-detail .tbl :is(th, td):not(:first-child) {
+  text-align: right;
+}
+.rr .r2-history-detail tr:last-child td {
+  border-bottom: 0;
+}
+@media (max-width: 740px) {
+  .rr .r2-history-dialog .rd-modal-header,
+  .rr .r2-history-dialog .rd-content {
+    padding: 14px;
+  }
+  .rr .r2-history-dialog .rd-identity {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .rr .r2-history-dialog .rd-identity [data-r='close'] {
+    grid-column: -2;
+  }
+  .rr .r2-date-row {
+    grid-template-columns: minmax(0, 1fr) 124px;
+    gap: 12px;
+    padding: 13px;
+  }
+  .rr .r2-version-actions {
+    grid-column: 1/-1;
+  }
+  .rr .r2-version-actions button {
+    flex: 1;
+  }
+  .rr .r2-date-footer {
+    padding-inline: 13px;
+  }
+  .rr .r2-byline {
+    gap: 4px 12px;
+  }
+  .rr .r2-change {
+    gap: 2px 6px;
+  }
+}
+@media (max-width: 520px) {
+  .rr .r2-history-dialog .rd-identity {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rr .r2-history-dialog .rd-identity [data-r='close'] {
+    grid-row: 1;
+  }
+  .rr .r2-history-dialog .rd-identity :is([data-r='update'], .r2-version-back) {
+    grid-column: 1/-1;
+  }
+  .rr .r2-date-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rr .r2-coverage {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .rr .r2-coverage div {
+    flex: 1;
+    margin-top: 0;
+  }
+  .rr .r2-date-footer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .rr .r2-change {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rr .r2-change button.bare {
+    padding-left: 0;
+  }
+  .rr .r2-versions summary {
+    justify-self: start;
+  }
+  .rr .r2-change-list {
+    margin-top: 0;
+  }
+  .rr .r2-version-actions button {
+    padding-inline: 6px;
+  }
 }

@@ -1602,92 +1602,160 @@
     else paint();
     toast('Опубликовано за ' + pretty(s.day));
   }
+  function versionDialog(x, title, action, content, detail = false) {
+    return `<div class="shade rd-overlay rd-card-shade">
+      <section class="drawer rd-modal rd-card r2-history-dialog${detail ? ' r2-history-detail' : ''}" role="dialog" aria-modal="true" aria-labelledby="r2-history-heading">
+        <header class="rd-modal-header">
+          <div class="rd-identity">
+            <span class="rd-symbol">${rdIcon('history', 23)}</span>
+            <div class="r2-history-name">
+              <h2 id="r2-history-heading" tabindex="-1">${e(title)}</h2>
+              <small>Рейтинг «${e(x.title)}»</small>
+            </div>
+            ${action || ''}
+            <button type="button" class="bare" data-r="close" aria-label="Закрыть">${rdIcon('close', 19)}</button>
+          </div>
+        </header>
+        <div class="rd-content"><div id="rerror" role="alert"></div>${content}</div>
+      </section>
+    </div>`;
+  }
+  function versionByline(f) {
+    return `<div class="r2-byline">
+      <span>${rdIcon('author', 15)}${e(D.people[f.by]?.name || 'Администратор')}</span>
+      <span>${rdIcon('clock', 15)}${e(f.at)}</span>
+    </div>`;
+  }
+  function versionCoverage(f) {
+    if (!Number.isFinite(f.complete) || !f.total) return '';
+    const share = Math.min(100, Math.max(0, (100 * f.complete) / f.total));
+    return `<div class="r2-coverage">
+      <span><b>${num(f.complete)}</b> из ${num(f.total)} ${plural(f.total, ['школы', 'школ', 'школ'])}</span>
+      <div aria-hidden="true"><i class="${share === 100 ? 'full' : ''}" style="width:${share}%"></i></div>
+    </div>`;
+  }
+  function versionFiles(x, f, catalog) {
+    if (!catalog.size) return '';
+    const ids = new Set(f.fileIds || []);
+    for (const row of Object.values(x.epochs[f.epoch]?.origins || {}))
+      for (const value of Object.values(row)) if (value?.file) ids.add(value.file);
+    const links = [...ids]
+      .map((id) => catalog.get(id))
+      .filter(Boolean)
+      .map((file) =>
+        btn('r2-file', rdIcon('download', 15) + '<span>' + e(file.name) + '</span>', 'bare', file.id),
+      );
+    return links.length ? '<div class="r2-history-files">' + links.join('') + '</div>' : '';
+  }
+  function versionRevisions(f) {
+    if (!f.revisions?.length) return '';
+    const rows = [...f.revisions, f];
+    return `<details data-day="${e(f.day)}">
+      <summary>${rdIcon('chevron', 16)}Редакции <span>${rows.length}</span></summary>
+      <div class="r2-change-list">${rows
+        .map(
+          (r, i) => `<div class="r2-change">
+        ${btn('r2-version', 'Редакция ' + (i + 1) + rdIcon('chevron', 14), 'bare', f.day + '|' + i)}
+        <div>${versionByline(r)}${r.reason ? '<p>' + e(r.reason) + '</p>' : ''}</div>
+      </div>`,
+        )
+        .reverse()
+        .join('')}</div>
+    </details>`;
+  }
   function versionsPanel(x) {
     if (!x || !visible(x)) return '';
     const frames = accessibleFrames(x)
-        .filter((f) => f.kind === 'entry')
-        .reverse(),
-      owner = canUpdate(x);
-    return box(
-      pair('<b>' + e(x.title) + '</b>', owner && btn('update', '＋ Внести данные', 'primary')),
-      frames.length
-        ? '<div class="r2-versions">' +
-            frames
-              .map((f) => {
-                const rev = (f.revisions || []).length;
-                const names = [
-                  ...new Set([
-                    ...(f.fileIds || []),
-                    ...Object.values(x.epochs[f.epoch].origins || {})
-                      .flatMap((r) => Object.values(r).map((o) => o.file))
-                      .filter(Boolean),
-                  ]),
-                ]
-                  .map((k) => fileCatalog().find((t) => t.id === k))
-                  .filter(Boolean);
-                return (
-                  '<article>' +
-                  pair(
-                    '<div>' +
-                      btn('entry-show', pretty(f.day), 'r2-link', f.day) +
-                      sm(f.method + ' · ' + f.complete + ' из ' + f.total + ' школ') +
-                      '</div>',
-                    row(
-                      owner && btn('r2-correct', 'Исправить', '', f.day),
-                      btn('entry-show', 'Открыть', '', f.day),
-                    ),
-                  ) +
-                  (owner
-                    ? sm((D.people[f.by]?.name || 'Администратор') + ' · ' + f.at) +
-                      (names.length
-                        ? row(...names.map((file) => btn('r2-file', '↓ ' + e(file.name), 'bare', file.id)))
-                        : '') +
-                      (rev
-                        ? '<details><summary>Редакции · ' +
-                          (rev + 1) +
-                          '</summary>' +
-                          [...f.revisions, f]
-                            .map((r, i) =>
-                              pair(
-                                '<div>' +
-                                  sm((D.people[r.by]?.name || 'Администратор') + ' · ' + r.at) +
-                                  (r.reason ? e(r.reason) : '') +
-                                  '</div>',
-                                btn('r2-version', 'Редакция ' + (i + 1), '', f.day + '|' + i),
-                              ),
-                            )
-                            .join('') +
-                          '</details>'
-                        : '')
-                    : '') +
-                  '</article>'
-                );
-              })
-              .join('') +
+      .filter((f) => f.kind === 'entry')
+      .reverse();
+    const owner = canUpdate(x);
+    const catalog = new Map(
+      owner && fileAdmin() && can('export') ? fileCatalog().map((file) => [file.id, file]) : [],
+    );
+    const items = frames
+      .map(
+        (f) => `<article>
+      <div class="r2-date-row">
+        <div class="r2-date-info">
+          <div class="r2-date-heading">
+            ${btn('entry-show', pretty(f.day), 'r2-link', f.day)}
+            ${f.day === x.latestDay ? '<span class="r2-latest">Актуальная</span>' : ''}
+          </div>
+          <small>${e(f.method)}</small>
+        </div>
+        ${versionCoverage(f)}
+        <div class="r2-version-actions">
+          ${owner ? btn('r2-correct', rdIcon('edit', 15) + 'Исправить', '', f.day) : ''}
+          ${btn('entry-show', 'Открыть' + rdIcon('chevron', 15), '', f.day)}
+        </div>
+      </div>
+      ${
+        owner
+          ? versionFiles(x, f, catalog) +
+            '<div class="r2-date-footer">' +
+            versionByline(f) +
+            versionRevisions(f) +
             '</div>'
-        : info('Нет опубликованных версий.'),
+          : ''
+      }
+    </article>`,
+      )
+      .join('');
+    return versionDialog(
+      x,
+      'История версий',
+      owner && btn('update', rdIcon('plus', 17) + 'Внести данные', 'primary'),
+      items ? '<div class="r2-versions">' + items + '</div>' : sm('Нет опубликованных версий.'),
     );
   }
-  let r2Revision = '';
+  let r2Revision = null;
   async function revisionPanel(key) {
     const x = get(),
       [d, k] = key.split('|');
     if (!canUpdate(x) || panel !== 'r2-history') return;
-    const f = frameFor(x, d),
-      r = [...f.revisions, f][+k],
-      old = await readFrame(x, r);
+    const f = frameFor(x, d);
+    if (!f?.revisions?.length) return;
+    const r = [...f.revisions, f][+k];
+    if (!r) return;
+    const old = await readFrame(x, r);
     if (panel !== 'r2-history' || x !== get() || !canUpdate(x)) return;
-    r2Revision = box(
-      pair(btn('r2-history', '← Версии', 'bare'), '<b>' + pretty(d) + ' · Редакция ' + (+k + 1) + '</b>'),
-      sm(r.at),
-      e(r.reason || ''),
+    const content =
+      `<div class="r2-detail-meta">
+      <div class="r2-detail-title"><b>${pretty(d)} · Редакция ${+k + 1}</b>${versionByline(r)}</div>
+      ${r.reason ? '<p>' + e(r.reason) + '</p>' : ''}
+      </div>` +
       table(
         ['Школа', ...old.ms.map(metricLabel), 'Балл', 'Место'],
         shown(old).map((p) => tr([e(p.name), ...p.vals.map(num), num(p.score), num(p.place)])),
-      ),
-    );
+      );
+    r2Revision = {
+      owner: me().id,
+      id: x.id,
+      key,
+      content,
+      top: $('.r2-history-dialog .rd-content')?.scrollTop || 0,
+      opened: [...document.querySelectorAll('#rr .r2-versions details[open]')].map((el) => el.dataset.day),
+    };
     panel = 'r2-version';
     paint();
+    $('#r2-history-heading')?.focus({ preventScroll: true });
+  }
+  function showVersions() {
+    const previous = panel === 'r2-version' ? r2Revision : null;
+    updateSession = null;
+    r2Revision = null;
+    panel = 'r2-history';
+    paint();
+    if (previous && previous.id === id && previous.owner === me().id) {
+      const content = $('.r2-history-dialog .rd-content');
+      if (!content) return;
+      for (const entry of content.querySelectorAll('details'))
+        entry.open = previous.opened.includes(entry.dataset.day);
+      content.scrollTop = previous.top;
+      content
+        .querySelector('[data-r="r2-version"][data-v="' + previous.key + '"]')
+        ?.focus({ preventScroll: true });
+    } else $('#r2-history-heading')?.focus({ preventScroll: true });
   }
   function cancelEntry(back = false) {
     const s = updateSession;
@@ -2457,6 +2525,12 @@
       down: 'm2 7 7 7 4-4 8 9m-6 0h6v-6',
       diff: 'M3 12h4l3-7 4 14 3-7h4',
       low: 'M20 6a9 9 0 1 0 1 10m-9-9v7m-3-3 3 3 3-3m-3 6h.01',
+      history: 'M3 5v5h5M3 10a9 9 0 1 1 1 7M12 7v5l3 2',
+      clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',
+      author: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1',
+      plus: 'M5 12h14M12 5v14',
+      chevron: 'm9 6 6 6-6 6',
+      close: 'M6 6l12 12M18 6 6 18',
       filter: 'M3 6h18M6 12h12m-9 6h6',
       columns: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16m6-16v16',
       download: 'M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5',
@@ -4145,6 +4219,7 @@
   }
 
   function reset() {
+    r2Revision = null;
     updateSession = null;
     filePreview = '';
     rdInList = false;
@@ -6969,15 +7044,17 @@
       wide = panel === 'update-review';
       v = updatePanel();
     }
-    if (panel === 'r2-history') {
-      t = 'История версий';
-      v = versionsPanel(get());
-      wide = true;
-    }
+    if (panel === 'r2-history') return versionsPanel(get());
     if (panel === 'r2-version') {
-      t = 'Опубликованная редакция';
-      v = r2Revision;
-      wide = true;
+      if (!r2Revision || r2Revision.id !== id || r2Revision.owner !== me().id || !canUpdate(get()))
+        return versionsPanel(get());
+      return versionDialog(
+        get(),
+        'Опубликованная редакция',
+        btn('r2-history', rdIcon('chevron', 16) + 'К версиям', 'r2-version-back'),
+        r2Revision.content,
+        true,
+      );
     }
     if (panel === 'r2-pick') {
       t = 'Выберите рейтинг';
@@ -7383,9 +7460,7 @@
       case 'r2-correct':
         return selectUpdate(get()?.id, null, v);
       case 'r2-history':
-        updateSession = null;
-        panel = 'r2-history';
-        break;
+        return showVersions();
       case 'r2-version':
         return revisionPanel(v);
       case 'r2-file':
@@ -7575,6 +7650,13 @@
         }
         break;
       case 'close':
+        if (panel === 'r2-history' || panel === 'r2-version') {
+          panel = pid = r2Revision = null;
+          paint();
+          $('[data-r="r2-history"]')?.focus({ preventScroll: true });
+          scheduleRefresh();
+          return;
+        }
         if (updateSession) return cancelEntry();
         if (panel === 'import' && imp?.direct) {
           id = rdReturn;
@@ -7894,6 +7976,24 @@
       toggleManagement(false);
       document.querySelector('#rr [data-r=manage]').focus();
       return;
+    }
+    if (ev.key === 'Tab' && (panel === 'r2-history' || panel === 'r2-version')) {
+      const dialog = $('.r2-history-dialog');
+      if (dialog) {
+        const focusable = [...dialog.querySelectorAll('button:not(:disabled),summary')].filter(
+          (el) => el.getClientRects().length,
+        );
+        const first = focusable[0],
+          last = focusable.at(-1);
+        if (
+          first &&
+          ((ev.shiftKey && (ev.target === first || ev.target.id === 'r2-history-heading')) ||
+            (!ev.shiftKey && ev.target === last))
+        ) {
+          ev.preventDefault();
+          (ev.shiftKey ? last : first).focus();
+        }
+      }
     }
     if (ev.key === 'Escape' && panel) act('close').catch(error);
     if (ev.key === 'Enter' && ev.target.matches('#rr tr[data-r]')) ev.target.click();
