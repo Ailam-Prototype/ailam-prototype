@@ -325,3 +325,117 @@
   color: #333a41;
   background: #f1f3f5;
 }
+
+/* Table view settings, scoped to Ratings 2.0. */
+.rr .rd-tools .rd-column-toggle[aria-expanded='true'],
+.rr .rd-tools .rd-column-toggle.chosen {
+  background: #fff3d4;
+  border-color: #efc24a;
+}
+.rr #rd-columns-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  box-sizing: border-box;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 30px #132a211c, 0 2px 6px #132a210a;
+  border-radius: 14px;
+  padding: 0;
+  overflow: auto;
+}
+.rr #rd-columns-popup:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.rr #rd-columns-heading {
+  font-size: 15px;
+  font-weight: 650;
+  padding: 16px 18px 12px;
+}
+.rr .rd-column-options {
+  padding: 0 7px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.rr .rd-column-options label.tick {
+  min-height: 38px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  padding: 8px 11px;
+  font-size: 14px;
+  gap: 11px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.rr .rd-column-options input[type='checkbox'] {
+  flex: none;
+  padding: 0;
+  cursor: pointer;
+}
+.rr .rd-column-options label.tick:hover {
+  background: #f6f8f6;
+}
+.rr .rd-column-options label.tick:has(:disabled),
+.rr .rd-column-options input:disabled {
+  color: var(--mute);
+  cursor: default;
+}
+.rr .rd-column-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px 10px 8px;
+  border-top: 1px solid var(--edge);
+}
+.rr .rd-column-actions button {
+  min-height: 34px;
+  padding-block: 7px;
+}
+.rr .rd-board .rd-table:has(th:first-child [data-v='name']) :is(td, th):first-child {
+  text-align: left;
+  width: auto;
+}
+.rr .rd-board[data-view='overall'] .rd-table th:first-child:has([data-v='name']) + th {
+  width: auto;
+}
+@container (min-width:1001px) {
+  .rr .rd-tools > .flex:last-child {
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .rr .rd-tools .rd-search input {
+    width: clamp(132px, calc(100cqw - 930px), 205px);
+  }
+  .rr .rd-tools > .flex:first-child {
+    flex-basis: 490px;
+  }
+}
+@container (min-width:1001px) and (max-width:1180px) {
+  .rr .rd-tools {padding-inline: 15px;gap: 8px}
+  .rr .rd-tools > .flex:first-child {gap: 8px}
+  .rr .rd-tools .rd-period:not(.r2period-long) select {width: 220px}
+  .rr .rd-tools > .flex:last-child button {padding-inline: 10px}
+}
+@container (max-width:520px) {
+  .rr .rd-tools > .flex:last-child {gap: 7px}
+  .rr .rd-tools .rd-search {flex: 1 1 100%}
+  .rr .rd-tools > .flex:last-child > button {padding-inline: 7px;flex: 1}
+}
+@container (max-width:338px) {
+  .rr .rd-tools > .flex:last-child > button .rd-icon {display:none}
+}
+
+.rr #rd-columns-popup.rd-columns-compact {
+  transform: translate(-50%, -50%);
+}
+.rr #rd-columns-popup.rd-columns-compact::backdrop {
+  background: #14281e38;
+}
+@container (min-width:1001px) and (max-width:1260px) {
+  .rr .rd-tools:has([data-r='rd-favorites']) > .flex {width:100%;flex-basis:100%}
+  .rr .rd-tools:has([data-r='rd-favorites']) .rd-search {flex:1}
+  .rr .rd-tools:has([data-r='rd-favorites']) .rd-search input {width:100%}
+}

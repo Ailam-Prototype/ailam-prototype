@@ -2458,6 +2458,7 @@
       diff: 'M3 12h4l3-7 4 14 3-7h4',
       low: 'M20 6a9 9 0 1 0 1 10m-9-9v7m-3-3 3 3 3-3m-3 6h.01',
       filter: 'M3 6h18M6 12h12m-9 6h6',
+      columns: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16m6-16v16',
       download: 'M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4M12 3v12m-5-5 5 5 5-5',
       search: 'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5',
       list: 'M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2',
@@ -2772,7 +2773,141 @@
       '</div>'
     );
   }
-  function rdTableRow(x, p) {
+  // View preferences are local to the viewer and shared by all dates of this rating.
+  const rdColumnPrefs = new Map();
+  const rdColumnKey = (x) => K + '.columns.' + me().id + '.' + x.id;
+  function rdHiddenColumns(x) {
+    const key = rdColumnKey(x);
+    if (!rdColumnPrefs.has(key)) {
+      let saved;
+      try {
+        saved = JSON.parse(localStorage.getItem(key));
+      } catch {}
+      const hidden = new Set(Array.isArray(saved) ? saved : []);
+      hidden.delete('name');
+      rdColumnPrefs.set(key, hidden);
+    }
+    return rdColumnPrefs.get(key);
+  }
+  function rdColumnMenu(x) {
+    const hidden = rdHiddenColumns(x);
+    const cols = rankingColumns(x, 'results');
+    const changed = cols.some(([key]) => hidden.has(key));
+    return (
+      '<button type="button" class="rd-column-toggle' +
+      (changed ? ' chosen' : '') +
+      '" data-r="rd-columns" aria-controls="rd-columns-popup" aria-expanded="false" popovertarget="rd-columns-popup">' +
+      rdIcon('columns') +
+      'Столбцы</button>' +
+      '<section id="rd-columns-popup" popover="auto" aria-labelledby="rd-columns-heading">' +
+      '<h3 id="rd-columns-heading">Столбцы таблицы</h3>' +
+      '<div class="rd-column-options">' +
+      cols
+        .map(
+          ([key, title]) =>
+            '<label class="tick">' +
+            '<input type="checkbox" data-f="rd-column" value="' +
+            e(key) +
+            '"' +
+            (hidden.has(key) ? '' : ' checked') +
+            (key === 'name' ? ' disabled' : '') +
+            '>' +
+            '<span>' +
+            e(title) +
+            '</span></label>',
+        )
+        .join('') +
+      '</div><div class="rd-column-actions">' +
+      '<button type="button" data-r="rd-columns-all" class="bare"' +
+      (changed ? '' : ' disabled') +
+      '>Показать все</button>' +
+      '<button type="button" class="primary" popovertarget="rd-columns-popup" popovertargetaction="hide">Готово</button></div></section>'
+    );
+  }
+  function positionColumns(menu) {
+    const button = $('[data-r="rd-columns"]');
+    if (!button || !menu) return;
+    const rect = button.getBoundingClientRect();
+    const below = innerHeight - rect.bottom - 16,
+      above = rect.top - 16;
+    const flip = below < 395 && above > below;
+    const width = Math.min(325, document.documentElement.clientWidth - 24);
+    const centered = Math.max(above, below) < 310;
+    menu.classList.toggle('rd-columns-compact', centered);
+    if (centered) {
+      Object.assign(menu.style, {
+        width: width + 'px',
+        left: '50%',
+        top: '50%',
+        bottom: 'auto',
+        maxHeight: Math.max(0, innerHeight - 24) + 'px',
+      });
+      return;
+    }
+    Object.assign(menu.style, {
+      width: width + 'px',
+      left: Math.max(12, Math.min(rect.right - width, document.documentElement.clientWidth - width - 12)) + 'px',
+      top: flip ? 'auto' : rect.bottom + 6 + 'px',
+      bottom: flip ? innerHeight - rect.top + 6 + 'px' : 'auto',
+      maxHeight: Math.max(0, flip ? above : below) + 'px',
+    });
+  }
+  document.addEventListener(
+    'beforetoggle',
+    (ev) => {
+      if (ev.target.id !== 'rd-columns-popup') return;
+      const open = ev.newState === 'open';
+      $('[data-r="rd-columns"]')?.setAttribute('aria-expanded', String(open));
+      if (open) positionColumns(ev.target);
+    },
+    true,
+  );
+  function repositionColumns(ev) {
+    const menu = document.getElementById('rd-columns-popup');
+    if (!menu || !menu.matches(':popover-open') || (ev.target instanceof Node && menu.contains(ev.target))) return;
+    const rect = $('[data-r="rd-columns"]').getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > innerHeight) menu.hidePopover();
+    else positionColumns(menu);
+  }
+  window.addEventListener('resize', repositionColumns);
+  document.addEventListener('scroll', repositionColumns, true);
+  function changeColumns(control) {
+    const x = viewAt(get());
+    const menu = $('#rd-columns-popup');
+    if (!x || !menu) return;
+    const hidden = rdHiddenColumns(x);
+    if (control) {
+      if (control.disabled || control.value === 'name') return;
+      if (control.checked) hidden.delete(control.value);
+      else hidden.add(control.value);
+    } else {
+      hidden.clear();
+      for (const field of menu.querySelectorAll('input')) field.checked = true;
+    }
+    const key = rdColumnKey(x);
+    try {
+      if (hidden.size) localStorage.setItem(key, JSON.stringify([...hidden]));
+      else localStorage.removeItem(key);
+    } catch {
+      toast('Настройки столбцов действуют до перезагрузки страницы.');
+    }
+    const changed = !!menu.querySelector('input:not(:checked)');
+    $('[data-r="rd-columns"]').classList.toggle('chosen', changed);
+    menu.querySelector('[data-r="rd-columns-all"]').disabled = !changed;
+    if (hidden.has(sorts.results?.key)) delete sorts.results;
+    const table = $('.rd-table .tbl');
+    if (!table) return;
+    const { scrollTop, scrollLeft } = table;
+    table.outerHTML = rdResultsTable(x, rdRows(x));
+    const updated = $('.rd-table .tbl');
+    updated.scrollTop = scrollTop;
+    updated.scrollLeft = scrollLeft;
+  }
+  function rdResultsTable(x, rows) {
+    const hidden = rdHiddenColumns(x);
+    return rankingTable(x, rows, page, 'results', ([p], mask) => rdTableRow(x, p, mask), hidden);
+  }
+  function rdTableRow(x, p, mask) {
     const s = rdSchool(p),
       c = p.place && p.place <= 3 ? ' rd-color-' + (p.place - 1) : '',
       n = p.score;
@@ -2821,7 +2956,7 @@
               : ''),
         ),
         '<span class="rd-more">›</span>',
-      ],
+      ].filter((cell, index) => !mask.has(index)),
       'person',
       p.id,
       current(p) ? 'hl' : '',
@@ -3341,6 +3476,7 @@
           rdIcon('filter') + 'Фильтры' + (chips ? ' · ' + Object.values(rdFilters).filter(Boolean).length : ''),
           chips ? 'chosen' : '',
         ),
+        rdColumnMenu(x),
         can('export') && btn('export', rdIcon('download') + 'Excel'),
       ) +
       '</div>';
@@ -3380,7 +3516,7 @@
       toolbar +
       (filtered ? '<div class="rd-chips">' + chips + btn('rd-reset', 'Сбросить всё', 'bare') + '</div>' : '') +
       (list.length
-        ? rankingTable(x, list, page, 'results', ([p]) => rdTableRow(x, p))
+        ? rdResultsTable(x, list)
         : '<div class="rd-blank">' +
           box(
             '<b>' +
@@ -6260,7 +6396,7 @@
     const previous = prev(x, p)?.place;
     return previous && p.place ? previous - p.place : null;
   }
-  function rankingOrder(x, rows, scope) {
+  function rankingColumns(x, scope) {
     const history = scope === 'history';
     const cols = [
       ['place', 'Место', ([p]) => p.place],
@@ -6275,6 +6411,11 @@
       delta[1] = 'Динамика';
       cols.splice(2, 0, score, delta);
     }
+    return cols;
+  }
+  function rankingOrder(x, rows, scope) {
+    const history = scope === 'history';
+    const cols = rankingColumns(x, scope);
     const order = sorts[scope];
     const column = cols.find(([key]) => order?.key === key);
     const active = column ? order : { key: 'score', asc: false };
@@ -6290,39 +6431,51 @@
     }
     return { cols, active, history };
   }
-  function rankingTable(x, rows, offset, scope, draw) {
+  function rankingTable(x, rows, offset, scope, draw, hidden) {
     const { cols, active, history } = rankingOrder(x, rows, scope);
-    const headings = cols.map(([key, title]) => {
-      const selected = key === active.key;
-      const asc = selected ? !active.asc : key === 'place' || key === 'name';
-      const text = 'Сортировать по ' + (asc ? 'возрастанию' : 'убыванию');
-      const aria = selected ? ' aria-sort="' + (active.asc ? 'ascending' : 'descending') + '"' : '';
-      const path = selected
-        ? active.asc
-          ? 'M7 12V2m-4 4 4-4 4 4'
-          : 'M7 2v10m-4-4 4 4 4-4'
-        : 'M4 5l3-3 3 3M4 9l3 3 3-3';
-      return (
-        '<th data-rating-action scope="col" class="rr-sort"' +
-        aria +
-        '>' +
-        '<button type="button" data-r="sort" data-v="' +
-        e(key) +
-        '" data-scope="' +
-        scope +
-        '" data-asc="' +
-        +asc +
-        '" title="' +
-        text +
-        '">' +
-        e(title) +
-        '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="' +
-        path +
-        '"/></svg></button></th>'
-      );
-    });
+    // Match body cells to the very same column indices as their headers, leaving the row opener intact.
+    const mask = new Set();
+    if (hidden)
+      cols.forEach(([key], j) => {
+        if (hidden.has(key)) mask.add(j);
+      });
+    const headings = cols
+      .filter((col, j) => !mask.has(j))
+      .map(([key, title]) => {
+        const selected = key === active.key;
+        const asc = selected ? !active.asc : key === 'place' || key === 'name';
+        const text = 'Сортировать по ' + (asc ? 'возрастанию' : 'убыванию');
+        const aria = selected ? ' aria-sort="' + (active.asc ? 'ascending' : 'descending') + '"' : '';
+        const path = selected
+          ? active.asc
+            ? 'M7 12V2m-4 4 4-4 4 4'
+            : 'M7 2v10m-4-4 4 4 4-4'
+          : 'M4 5l3-3 3 3M4 9l3 3 3-3';
+        return (
+          '<th data-rating-action scope="col" class="rr-sort"' +
+          aria +
+          '>' +
+          '<button type="button" data-r="sort" data-v="' +
+          e(key) +
+          '" data-scope="' +
+          scope +
+          '" data-asc="' +
+          +asc +
+          '" title="' +
+          text +
+          '">' +
+          e(title) +
+          '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+          path +
+          '"/></svg></button></th>'
+        );
+      });
     if (!history) headings.push('<th data-rating-action></th>');
-    return table(headings, rows.slice(offset * 40, offset * 40 + 40).map(draw), true);
+    return table(
+      headings,
+      rows.slice(offset * 40, offset * 40 + 40).map((row) => draw(row, mask)),
+      true,
+    );
   }
   function sortRows(button) {
     const { scope, v: key, asc } = button.dataset;
@@ -7721,6 +7874,8 @@
     }
     let el = ev.target.closest('#rr [data-r]');
     if (!el) return;
+    if (el.dataset.r === 'rd-columns') return;
+    if (el.dataset.r === 'rd-columns-all') return changeColumns();
     if (el.dataset.r === 'sort') {
       if (db && !busy) sortRows(el);
       return;
@@ -7778,6 +7933,7 @@
     if (!k || !el.closest('#rr') || busy) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     try {
+      if (k === 'rd-column' && el.closest('#rd-columns-popup')) return changeColumns(el);
       if (panel === 'update' && k === 'r2-mode') {
         updateSession.mode = v;
         updateSession.choseMode = true;
