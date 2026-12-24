@@ -2,7 +2,7 @@
 h=h.replace('<head>', '<head>'+scriptTag('history-atlas.js?v=2')+scriptTag('history-practice.js?v=2')+scriptTag('pupil-lessons.js?v=3'));
 if(new URL(location.href).searchParams.get('ratings')==='1.4'){
  h=h.replace('</head>','<link rel="stylesheet" href="ratings14.css?v=16"><link rel="stylesheet" href="ratings20.css?v=10"></head>')
-    .replace(anchor,scriptTag('vendor/xlsx.full.min.js?v=0.20.3')+scriptTag('registry20.js?v=2')+scriptTag('assignments20.js?v=1')+scriptTag('ratings20.js?v=11')+anchor);
+    .replace(anchor,scriptTag('vendor/xlsx.full.min.js?v=0.20.3')+scriptTag('registry20.js?v=2')+scriptTag('assignments20.js?v=1')+scriptTag('ratings20.js?v=12')+anchor);
 }
 if(new URL(location.href).searchParams.get('theme')==='ali'){
  h=h.replace('<html lang="ru">','<html lang="ru" data-ailam-theme="ali">')

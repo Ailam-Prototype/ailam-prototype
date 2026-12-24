@@ -6593,7 +6593,7 @@
       row(
         ...sources
           .filter((s) => s !== 'orders' || x.ms.filter((m) => m.key === 'orders').length < availableKinds.length)
-          .map((s) => btn('add', '＋ ' + sourceNames[s], '', s)),
+          .map((s) => btn('add', '＋ Добавить показатель' + (sources.length > 1 ? ' · ' + sourceNames[s] : ''), '', s)),
       ),
     );
   }
