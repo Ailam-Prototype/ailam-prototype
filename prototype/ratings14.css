@@ -3111,3 +3111,57 @@ body:has(.rd-board) .p-workspace {
   width: 100%;
   min-width: 0;
 }
+.rr .rs-size {
+  padding: 10px 8px;
+  font-size: 14px;
+}
+.rr .rs-track {
+  position: relative;
+  margin: 16px 8px 8px;
+  height: 5px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #eee var(--a), #ffb901 var(--a) var(--b), #eee var(--b));
+}
+.rr .rs-track input[type='range'] {
+  position: absolute;
+  inset: -10px -9px;
+  width: calc(100% + 18px);
+  height: 25px;
+  min-height: 0;
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  pointer-events: none;
+}
+.rr .rs-track input::-webkit-slider-thumb {
+  pointer-events: auto;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #e8ab00;
+  background: white;
+  border-radius: 50%;
+  cursor: grab;
+}
+.rr .rs-track input::-moz-range-thumb {
+  pointer-events: auto;
+  border: 2px solid #e8ab00;
+  background: white;
+  border-radius: 50%;
+  cursor: grab;
+}
+.rr .wz-options button::before {
+  border-radius: 5px;
+}
+.rr .wz-options button[aria-pressed='true']::before {
+  content: '✓';
+  background: #ffbc00;
+  color: #241e0e;
+  border: none;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}

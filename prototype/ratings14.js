@@ -18,7 +18,7 @@
     teacher = () => me().role === 'teacher',
     student = () => P.student() || isParent(),
     can = (a) => window.AilamPreviewPermissions?.allowed('rankings', a) !== false,
-    create = () => can('create') && (admin() || teacher()),
+    create = () => can('create') && admin(),
     own = (x) => x && can('edit') && (admin() || teacher()) && x.owner === me().id;
   for (let [id, org, name, title] of [
     ['rankadmin', 'ministry', 'Демо · Министерство', 'Администратор министерства'],
@@ -87,8 +87,9 @@
   };
   // Manual entry and Excel share editable numeric cells. Keep their distinct provenance.
   const sourceNames = { orders: 'Айлам / Поручения', manual: 'Ручной ввод', excel: 'Импорт из таблицы' };
+  const availableKinds = ['done', 'share', 'late', 'ontime', 'failed'];
   const orderMeasures = {
-    done: ['Исполнено поручений', 'Количество принятых результатов.', 1, 10],
+    done: ['Исполнено', 'Количество принятых результатов.', 1, 10],
     hours: [
       'Среднее время исполнения, ч',
       'Среднее число часов от назначения до сдачи принятого результата. Если сдача не зафиксирована, учитывается время приёмки.',
@@ -103,7 +104,7 @@
       100,
     ],
     late: [
-      'Просрочено поручений',
+      'Просрочено',
       'Срок истёк, результат не принят и не ожидает проверки либо принят после опоздания. Учитывается дата сдачи.',
       -1,
       10,
@@ -1215,7 +1216,7 @@
       if (!orders && !demo) continue;
       const stop = [today, x.captureFrom, x.frames[0]?.day].filter(Boolean).sort()[0];
       const dates = [];
-      for (let d = x.start; d < stop && dates.length < 24; ) {
+      for (let d = x.start; d < stop && dates.length < 24;) {
         const y = +d.slice(0, 4),
           m = +d.slice(5, 7);
         const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
@@ -1889,19 +1890,30 @@
     return (
       (!find || norm([p.name, s.town, p.id, s.district, s.uo, s.headName].join(' ')).includes(norm(find))) &&
       (!f.town || s.town === f.town) &&
-      (!f.kind || s.schoolType === f.kind) &&
-      (!f.size || (s.size != null && (s.size < 500 ? 'small' : s.size < 1000 ? 'medium' : 'large') === f.size)) &&
+      (!f.sizeFrom || (s.size != null && s.size >= +f.sizeFrom)) &&
+      (!f.sizeTo || (s.size != null && s.size <= +f.sizeTo)) &&
       (!f.trend || (d != null && String(Math.sign(d)) === f.trend)) &&
       (!f.min || (p.score != null && p.score >= +f.min)) &&
-      (!f.max || (p.score != null && p.score <= +f.max)) &&
-      (!f.low || (p.score != null && p.score < 75))
+      (!f.max || (p.score != null && p.score <= +f.max))
     );
   }
-  const rdSizeOpts = [
-    ['small', 'До 500'],
-    ['medium', '500–999'],
-    ['large', 'От 1 000'],
-  ];
+  function sizeRange(all, f) {
+    const max = Math.max(1, ...all.map((s) => +s.size || 0)),
+      a = +f.sizeFrom || 0,
+      b = +(f.sizeTo || max);
+    return (
+      '<div class="rs-size">' +
+      pair('Количество учеников', '<b id="rs-bounds">' + num(a) + ' – ' + num(b) + '</b>') +
+      '<div class="rs-track" style="--a:' +
+      (100 * a) / max +
+      '%;--b:' +
+      (100 * b) / max +
+      '%">' +
+      input('rd-sizeFrom', a, 'aria-label="Учеников от" type="range" min="0" max="' + max + '"') +
+      input('rd-sizeTo', b, 'aria-label="Учеников до" type="range" min="0" max="' + max + '"') +
+      '</div></div>'
+    );
+  }
   const rdTrendOpts = [
     ['1', 'Рост'],
     ['-1', 'Снижение'],
@@ -1917,8 +1929,6 @@
     return box(
       grid(
         field('Населённый пункт', sel('rd-town', options('town'), f.town)),
-        field('Тип организации', sel('rd-kind', options('schoolType'), f.kind)),
-        field('Количество учеников', sel('rd-size', [['', 'Любое'], ...rdSizeOpts], f.size)),
         field('Динамика места', sel('rd-trend', [['', 'Любая'], ...rdTrendOpts], f.trend)),
         field(
           'Балл от',
@@ -1929,7 +1939,7 @@
           input('rd-max', f.max ?? '', 'type="number" step="any" min="0" max="100" placeholder="100"'),
         ),
       ),
-      tick('rd-low', 'Только школы с результатом ниже 75%', f.low),
+      sizeRange(all, f),
       sm('Места остаются такими же, как в полном рейтинге. ' + comparisonLabel(x) + '.'),
       pair(btn('rd-reset', 'Сбросить'), btn('rd-apply', 'Показать', 'primary')),
     );
@@ -1938,12 +1948,11 @@
     const f = rdFilters;
     const items = [
       ['town', f.town],
-      ['kind', f.kind],
-      ['size', rdSizeOpts.find((o) => o[0] === f.size)?.[1] + ' учеников'],
+      ['sizeFrom', 'От ' + f.sizeFrom + ' учеников'],
+      ['sizeTo', 'До ' + f.sizeTo + ' учеников'],
       ['trend', rdTrendOpts.find((o) => o[0] === f.trend)?.[1]],
       ['min', 'От ' + f.min + ' баллов'],
       ['max', 'До ' + f.max + ' баллов'],
-      ['low', 'Ниже 75%'],
     ];
     return items
       .filter(([key]) => f[key])
@@ -2501,9 +2510,10 @@
       '</div></div>'
     );
   }
+  let marked = new Set();
   function manageable(action) {
     return db.items.filter(
-      (r) => own(r) && (action === 'rd-edit' ? ![3, 5].includes(lifecycle(r)) : can('delete')),
+      (r) => r.type === 0 && own(r) && (action === 'rd-edit' ? ![3, 5].includes(lifecycle(r)) : can('delete')),
     );
   }
   function toggleManagement(open) {
@@ -3500,7 +3510,14 @@
       req.onsuccess = () => {
         try {
           db = req.result || migrate();
-          const upgraded = migrateSources(db);
+          let upgraded = migrateSources(db);
+          for (const rating of db.items)
+            if (rating.type === 0 && rating.dynamic) {
+              rating.dynamic = false;
+              delete rating.selection;
+              delete rating.reviewRoster;
+              upgraded = true;
+            }
           const initialized = initDates(db, st);
           if (exampleMonths(db, st) || initialized || upgraded || !req.result) st.put(db, 'db');
         } catch (err) {
@@ -3546,8 +3563,8 @@
         next.rev = db.rev + 1;
         try {
           for (const { key, buffer } of writes) st.add(buffer, key);
-          if (remove) {
-            const prefix = framePrefix(remove);
+          for (const deleted of [remove].flat().filter(Boolean)) {
+            const prefix = framePrefix(deleted);
             st.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'));
           }
           st.put(next, 'db');
@@ -3580,7 +3597,7 @@
     return (x.publishFrom || x.start) > date() ? 4 : 1;
   }
   function visible(x) {
-    if (!can('view')) return false;
+    if (!can('view') || x.type !== 0) return false;
     if (isAuthor(x)) return true;
     if ([0, 4].includes(lifecycle(x)) || x.type === 5) return false;
     if (student() || x.vis === 'Только свой результат' || !leader()) return x.people.some(current);
@@ -3878,6 +3895,7 @@
     const revision = orderRevision();
     let pending = db.items.filter(
       (x) =>
+        x.type === 0 &&
         own(x) &&
         (lifecycle(x) !== x.status ||
           dueDates(x, today).length > 0 ||
@@ -4019,7 +4037,7 @@
   }
   // Fixed membership stores the selected roster. Dynamic membership stores a scoped rule and exclusions.
   const pickerFields = [
-    ['uoId', 'district', 'town', 'schoolType'],
+    ['uoId', 'district', 'town'],
     ['uoId', 'org', 'grade', 'className'],
     ['uoId', 'org', 'grade', 'className'],
     ['uoId', 'org', 'subject', 'category'],
@@ -4216,18 +4234,7 @@
           btn('addperson', '＋ Добавить'),
         )
       : box(
-          pair(
-            row(
-              btn('pick-fixed', 'Фиксированный', w.dynamic ? '' : 'chosen'),
-              btn('pick-dynamic', 'Динамический', w.dynamic ? 'chosen' : ''),
-            ),
-            tag(types[edit.type] + ' · ' + w.all.length),
-          ),
-          sm(
-            w.dynamic
-              ? 'Состав обновляется по фильтрам при пересчёте. Снимите галочку, чтобы исключить участника. Поиск только помогает найти строку.'
-              : 'Состав фиксируется при сохранении. Фильтры и поиск сужают список без изменения выбора.',
-          ),
+          sm('Состав фиксируется при сохранении. Фильтры и поиск сужают список без изменения выбора.'),
           '<div class="rr-picker-fields">' + pickerFields[edit.type].map(pickerOptions).join('') + '</div>',
         );
     const search = row(
@@ -4402,7 +4409,7 @@
   function excel(x, template) {
     if (!x || student() || !can('export')) throw Error('Для этой роли выгрузка недоступна.');
     const source = template ? x.people : shown(x);
-    const inputs = template ? dataFields(x) : derivedInputs(x);
+    const inputs = template ? dataFields(x).filter((m) => sourceOf(m) === 'excel') : derivedInputs(x);
     const headers = [
       'ID участника',
       'Участник',
@@ -4513,7 +4520,7 @@
       // use the raw columns that follow the participant ID.
       if (imp.auto) for (let j = idcol + 1; j < h.length - 3; j++) skip.push(j);
     }
-    let ms = dataFields(edit);
+    let ms = dataFields(edit).filter((m) => sourceOf(m) === 'excel');
     if (imp.auto) {
       const idx = h
         .map((a, j) => j)
@@ -4540,36 +4547,26 @@
       }));
     }
     imp.averages = null;
-    if (
-      imp.auto &&
-      ms.length === 2 &&
-      ms.some(readyAverage) &&
-      ms.some((m) => gradeColumn(m.name) === 'students')
-    ) {
-      imp.averages = ms;
-      ms = ms.filter(readyAverage).map((m) => ({ ...m, w: 100 }));
-    }
     const map = ms.map((m) => {
       let j = h.findIndex((a, j) => !skip.includes(j) && norm(inputTitle(m)) === norm(a));
       const role = gradeColumn(inputTitle(m));
       if (j === -1 && role) j = h.findIndex((a, k) => !skip.includes(k) && gradeColumn(a) === role);
       return j;
     });
-    imp.gradePair = imp.auto && [0, 5].includes(edit.type) && ms.length === 2 ? gradePair(ms) : null;
-    imp.gradeMode = !!imp.gradePair;
-    if (imp.auto) {
-      const schoolPool = people(0);
-      imp.gradeSchools =
-        (schoolExport || imp.gradeMode || ms.some(readyAverage)) &&
-        rows.every(({ r }) =>
-          schoolPool.some((p) =>
-            idcol >= 0 && norm(r[idcol]) ? norm(p.id) === norm(r[idcol]) : norm(p.name) === norm(r[key]),
-          ),
-        );
-      if (!imp.keepType) edit.type = imp.gradeSchools ? 0 : 5;
-      for (const m of ms) if (imp.gradePair) m.aux = true;
-    }
-    Object.assign(imp, { h, rows, idcol, key, orgcol, classcol, ms, map, replacements: new Map(), clear: false });
+    imp.gradePair = null;
+    imp.gradeMode = false;
+    Object.assign(imp, {
+      h,
+      rows,
+      idcol,
+      key,
+      orgcol: -1,
+      classcol: -1,
+      ms,
+      map,
+      replacements: new Map(),
+      clear: false,
+    });
   }
   function fdInspect() {
     const { idcol, key, orgcol, classcol, ms, map, rows } = imp;
@@ -4665,7 +4662,13 @@
         continue;
       }
       seen.add(p.id);
-      if (!selected.has(String(p.id))) adds.push(p);
+      if (!selected.has(String(p.id))) {
+        if (!imp.direct) {
+          fail(n, 'Школа не выбрана на шаге «Участники».');
+          continue;
+        }
+        adds.push(p);
+      }
       const cells = [];
       for (let k = 0; k < ms.length; k++) {
         if (map[k] < 0) continue;
@@ -4696,19 +4699,8 @@
               ? 'Для каждой школы нужна одна строка с названием школы, общим числом оценок и числом учеников. Можно заполнить готовый шаблон.'
               : 'Для каждой школы укажите её название и среднее число оценок на ученика. Можно заполнить готовый шаблон.',
           )
-        : sm(
-            'Загрузите XLSX, XLS или CSV (UTF-8). Укажите ID из шаблона либо имя и школу. Повторяющиеся имена уточняются перед применением.',
-          ),
+        : sm('Загрузите XLSX, XLS или CSV (UTF-8). Укажите ID из шаблона или название школы.'),
       savedSelector(),
-      imp.direct &&
-        field(
-          'Кого сравниваем',
-          sel(
-            'source-type',
-            types.map((t, i) => [i, t]),
-            edit.type,
-          ),
-        ),
       row(
         can('export') && btn('template', '↓ Шаблон Excel'),
         '<input type="file" id="rfile" accept=".xlsx,.xls,.csv">',
@@ -4723,25 +4715,8 @@
     const mapping = box(
       grid(
         field('ID участника', sel('idcol', opts, imp.idcol)),
-        field('Участник', sel('key', opts, imp.key)),
-        field('Организация', sel('orgcol', opts, imp.orgcol)),
-        field('Класс', sel('classcol', opts, imp.classcol)),
+        field('Название школы', sel('key', opts, imp.key)),
       ),
-      imp.averages &&
-        box(
-          sm('В таблице уже есть среднее на ученика. Айлам возьмёт его без повторного деления.'),
-          tick('weight-pupils', 'Учитывать число учеников как отдельный показатель', imp.ms.length === 2),
-        ),
-      imp.gradePair &&
-        box(
-          tick('grade-import', 'Рассчитать оценки на ученика', imp.gradeMode),
-          sm(
-            (edit.type === 0 ? 'Школы из реестра. ' : 'Свой список. ') +
-              (imp.gradeMode
-                ? 'Количество оценок ÷ количество учеников. Вес результата — 100%.'
-                : 'Каждый столбец станет отдельным показателем.'),
-          ),
-        ),
       '<b>Показатели</b>',
       grid(...imp.ms.map((m, k) => field(imp.auto ? m.name : entryLabel(m), sel('map' + k, opts, imp.map[k])))),
       tick('fileclear', 'Очищать значения для пустых ячеек', imp.clear),
@@ -4976,7 +4951,7 @@
         if (imp.gradeMode && imp.gradePair?.some((m) => !res.cols.has(m.id)))
           throw Error('Выберите оба столбца с исходными данными.');
         if (!res.cols.size) throw Error('Нет значений для импорта.');
-        if (imp.auto && imp.savedId && !edit.status && !Object.keys(edit.values).length) {
+        if (imp.direct) {
           const matched = new Set(res.updates.map((r) => r.id));
           edit.people = edit.people.filter((p) => matched.has(p.id));
           edit.dynamic = false;
@@ -5006,7 +4981,7 @@
             edit.ms = [gradeRatio(imp.gradePair)];
             edit.title = edit.title || 'Школы · оценки на ученика';
           } else {
-            edit.ms = imp.ms;
+            edit.ms = [...edit.ms.filter((m) => sourceOf(m) !== 'excel'), ...imp.ms];
             equal(edit);
           }
         }
@@ -5170,16 +5145,6 @@
         row(
           input('q', filter.q, 'type="search" placeholder="Поиск рейтинга"'),
           sel(
-            'rd-kind-list',
-            [
-              [-1, 'Все объекты'],
-              ...types
-                .map((t, i) => [i, t])
-                .filter(([i]) => (student() ? [1, 2].includes(i) : create() || i !== 5)),
-            ],
-            filter.type,
-          ),
-          sel(
             'status',
             [
               [-1, 'Все статусы'],
@@ -5251,7 +5216,7 @@
       sm('Демонстрационная база · идентификаторы используются в шаблонах Excel'),
       '<div class="tabs">' +
         types
-          .slice(0, 5)
+          .slice(0, 1)
           .map((s, j) => btn('directory', s + ' · ' + num(counts[j]), j === dt ? 'chosen' : '', j))
           .join('') +
         '</div>',
@@ -5408,7 +5373,7 @@
           'Показатель поручений',
           sel(
             prefix + 'kind',
-            Object.entries(orderMeasures).map(([v, d]) => [v, d[0]]),
+            availableKinds.map((k) => [k, orderMeasures[k]]).map(([v, d]) => [v, d[0]]),
             a.kind,
           ),
         ),
@@ -5639,9 +5604,7 @@
       x.ms.splice(k, 1);
     } else if (v === 'orders' || field === 'kind') {
       const kind =
-        field === 'kind'
-          ? v
-          : Object.keys(orderMeasures).find((k) => !dataFields(x).some((f) => f.kind === k)) || 'assigned';
+        field === 'kind' ? v : availableKinds.find((k) => !dataFields(x).some((f) => f.kind === k)) || 'assigned';
       m.args[j] = { ...orderMetric(kind, 0), aux: true };
     } else {
       if (shared) {
@@ -5682,21 +5645,7 @@
 
   function sourceFields(x, m, i) {
     const pick = sourceOf(m),
-      allowed = supportedOrders(x.type);
-    const options = Object.entries(sourceNames)
-      .map(
-        ([v, title]) =>
-          '<option value="' +
-          v +
-          '"' +
-          (pick === v ? ' selected' : '') +
-          (!allowed && v === 'orders' ? ' disabled' : '') +
-          '>' +
-          e(title) +
-          '</option>',
-      )
-      .join('');
-    const source = field('Источник', '<select data-f="m' + i + 'key">' + options + '</select>');
+      source = tag(sourceNames[pick]);
     if (pick === 'orders')
       return grid(
         source,
@@ -5704,7 +5653,9 @@
           'Показатель',
           sel(
             'm' + i + 'kind',
-            Object.entries(orderMeasures).map(([k, a]) => [k, a[0]]),
+            availableKinds
+              .filter((k) => k === m.kind || !x.ms.some((a) => a.kind === k))
+              .map((k) => [k, orderMeasures[k][0]]),
             m.kind,
           ),
         ),
@@ -5718,8 +5669,7 @@
       const kind =
         key === 'kind'
           ? value
-          : Object.keys(orderMeasures).find((k) => !x.ms.some((v) => v.key === 'orders' && v.kind === k)) ||
-            'done';
+          : availableKinds.find((k) => !x.ms.some((v) => v.key === 'orders' && v.kind === k)) || 'done';
       if (!orderMeasures[kind]) return;
       const next = orderMetric(kind, m.w);
       if (m.key === 'orders' && m.name !== orderMeasures[m.kind][0]) next.name = m.name;
@@ -5746,7 +5696,7 @@
     const kind =
       supportedOrders(x.type) &&
       x.ms.some((m) => m.key === 'orders') &&
-      Object.keys(orderMeasures).find((k) => !x.ms.some((m) => m.kind === k));
+      availableKinds.find((k) => !x.ms.some((m) => m.kind === k));
     let n = x.ms.length + 1;
     const m = kind ? orderMetric(kind, 0) : manualMetric('Показатель ' + n, 0);
     while (x.ms.some((a) => norm(a.name) === norm(m.name))) m.name = 'Показатель ' + ++n;
@@ -5755,20 +5705,9 @@
   }
   function proposedMetrics(q, t) {
     const excel = /excel|xlsx|csv|таблиц|импорт/.test(q);
-    if ((t === 0 || t === 5) && /оцен|отмет/.test(q) && /учен|учащ|обуча/.test(q)) {
-      aiNote = 'Количество оценок делится на число учеников. Введите оба значения или импортируйте таблицу.';
-      const m = gradeRatio([
-        manualMetric('Количество оценок', 100, excel),
-        manualMetric('Количество учеников', 0, excel),
-      ]);
-      if (/на 1000|на 1 000/.test(q)) {
-        m.unit = 1000;
-        m.output = 'Оценок на 1 000 учеников';
-      } else if (/на 100/.test(q)) {
-        m.unit = 100;
-        m.output = 'Оценок на 100 учеников';
-      }
-      return [m];
+    if (/оцен|отмет/.test(q) && /учен|учащ/.test(q)) {
+      aiNote = 'Укажите готовое значение на ученика.';
+      return [manualMetric('Оценок на ученика', 100, excel)];
     }
     const manual = excel || /вручную|ручн/.test(q);
     const source = /поручен|просроч|срок|скорост|время исполн|доработ/.test(q);
@@ -5791,6 +5730,7 @@
         ['done', /(?:количеств\S*|число) (?:исполн|выполн)|(?:исполнено|выполнено) поручен/],
       ];
       const chosen = rules
+        .filter(([k]) => availableKinds.includes(k))
         .map(([k, re]) => [k, q.search(re)])
         .filter((a) => a[1] >= 0)
         .sort((a, b) => a[1] - b[1]);
@@ -5822,21 +5762,31 @@
   }
   // A single editable model is shared by the six screens. Only the last one can publish.
   const wizardSteps = [
-    ['Основное', 'Основная информация', 'Укажите, кого и за какой период вы хотите сравнить.'],
-    ['Участники', 'Участники и данные', 'Выберите участников и источник значений для рейтинга.'],
+    ['Основное', 'Основная информация', 'Введите название рейтинга школ и выберите период.'],
+    ['Участники', 'Школы', 'Выберите школы для сравнения. Состав сохраняется вместе с рейтингом.'],
+    ['Источники', 'Источники данных', 'Можно выбрать несколько источников.'],
     [
       'Показатели',
       'Показатели',
       'Если показателей несколько, укажите, как каждый из них влияет на итоговый балл.',
     ],
-    ['Расчёт', 'Как считать результат?', 'Выберите, что сравнивать, и проверьте данные участников.'],
-    ['Правила', 'Правила и публикация', 'Укажите, как распределять места и когда сохранять результаты.'],
+
+    ['Правила', 'Правила', 'Настройте оценивание и сохранение результатов.'],
     ['Проверка', 'Проверка рейтинга', 'Проверьте места и баллы. Чтобы что-то изменить, выберите шаг вверху.'],
   ];
   const wExpanded = new Map();
   let wStep = 1,
     wReached = 1;
   function startWizard(step = 1, ready = false) {
+    if (edit)
+      Object.assign(edit, {
+        dynamic: false,
+        selection: null,
+        tie: 'Одинаковое место',
+        vis: 'Все участники',
+        publishFrom: '',
+        publishTo: '',
+      });
     wExpanded.clear();
     gradeAlternates.clear();
     calculationOpen.clear();
@@ -5876,20 +5826,13 @@
     );
   }
   function wizardBasics(x) {
-    const choices = (teacher() ? [1, 2] : [0, 1, 2, 3, 4, 5]).map((t) => [t, types[t]]);
     return box(
       field(
         'Название рейтинга',
         input('title', x.title, 'placeholder="Например, выполнение поручений школами" maxlength="120" required'),
       ),
       field('Описание · необязательно', input('desc', x.desc, 'placeholder="Что показывает этот рейтинг"')),
-      grid(
-        field('Кого сравниваем', sel('type', choices, x.type)),
-        teacher()
-          ? field('Предмет', sel('subject', subjects(x), x.subject))
-          : field('Период данных', sel('period', periodOptions, x.period)),
-      ),
-      teacher() && field('Период данных', sel('period', periodOptions, x.period)),
+      field('Период данных', sel('period', periodOptions, x.period)),
       grid(
         field('Начало периода', input('start', x.start, 'type="date" required')),
         field('Конец периода', input('end', x.end, 'type="date"')),
@@ -5904,7 +5847,11 @@
           .map((p) => p.name)
           .join(', ') + (size > 3 ? ' и ещё ' + num(size - 3) : '')
       : 'Добавьте участников вручную или загрузите список из таблицы.';
-    const current = sourceOf(x.ms[0]);
+    return box(
+      pair('<div><b>Выбрано школ — ' + size + '</b>' + sm(people) + '</div>', btn('people', 'Выбрать школы')),
+    );
+  }
+  function wizardSources(x) {
     const choices = [
       [
         'orders',
@@ -5918,73 +5865,45 @@
       ],
       [
         'excel',
-        'Загрузите файл с участниками и показателями',
+        'Выберите файл с показателями школ',
         '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M10 9v11"/>',
       ],
     ].filter(([key]) => key !== 'orders' || supportedOrders(x.type));
-    const single = x.ms.length === 1 && !calculated(x.ms[0]);
-    const files = dataFields(x).some((m) => sourceOf(m) === 'excel');
+    const current = new Set(x.chooseSource ? [] : x.ms.map(sourceOf));
     return box(
-      '<div class="wz-roster">' +
-        pair(
-          '<div><b>' + types[x.type] + ' · ' + num(size) + '</b>' + sm(people) + '</div>',
-          btn('people', size ? 'Выбрать участников' : 'Добавить участников'),
-        ) +
+      '<div class="wz-options" role="group" aria-label="Источник данных">' +
+        choices
+          .map(
+            ([key, hint, icon]) =>
+              '<button type="button" data-r="w-source" data-v="' +
+              key +
+              '" aria-pressed="' +
+              current.has(key) +
+              '">' +
+              '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+              icon +
+              '</svg>' +
+              '<strong>' +
+              sourceNames[key] +
+              '</strong>' +
+              sm(hint) +
+              '</button>',
+          )
+          .join('') +
         '</div>',
-      x.type === 5
-        ? sm('Свой список доступен только автору рейтинга.')
-        : x.dynamic && sm('Состав будет обновляться автоматически по выбранным фильтрам.'),
-      single ? '<h3>Источник данных</h3>' : '<h3>Источники данных</h3>',
-      single
-        ? '<div class="wz-options" role="group" aria-label="Источник данных">' +
-            choices
-              .map(
-                ([key, hint, icon]) =>
-                  '<button type="button" data-r="w-source" data-v="' +
-                  key +
-                  '" aria-pressed="' +
-                  (current === key) +
-                  '">' +
-                  '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-                  icon +
-                  '</svg>' +
-                  '<strong>' +
-                  sourceNames[key] +
-                  '</strong>' +
-                  sm(hint) +
-                  '</button>',
-              )
-              .join('') +
-            '</div>'
-        : box(
-            '<b>' + e(origin(x)) + '</b>',
-            sm(
-              'Источники каждого показателя можно изменить на следующем шаге. Дополнительные поля формулы настраиваются на шаге «Расчёт».',
-            ),
-          ),
-      (files || x.type === 5) &&
+      current.has('excel') &&
         row(
           btn('w-import', fileAdmin() ? 'Выбрать таблицу' : 'Загрузить таблицу'),
           can('export') && btn('template', '↓ Шаблон', 'bare'),
-          files && !dataFields(x).some((m) => m.pendingImport) && sm('Данные из таблицы загружены'),
+          !x.ms.some((m) => m.pendingImport) && sm('Данные загружены'),
         ),
-      single &&
-        current === 'manual' &&
-        sm('После выбора показателей вы сможете ввести значения на шаге «Расчёт».'),
-      single &&
-        current === 'orders' &&
-        sm('Дальше выберите, что сравнивать, например количество исполненных поручений или время исполнения.'),
-      x.carriedValues && sm('Предыдущие значения сохранены для ручного редактирования.'),
-      staleManual(x) && info('Период изменился. Для ручных данных потребуется подтвердить перенос значений.'),
     );
   }
   const weightSum = (x) => round(x.ms.reduce((sum, m) => sum + m.w, 0));
   function wizardMetrics(x) {
     const sum = weightSum(x),
       many = x.ms.length > 1;
-    const preset =
-      (x.type === 0 || x.type === 5) &&
-      !x.ms.some((m) => gradeInputMode(x, m) || (calculated(m) && gradeColumn(m.name) === 'grades'));
+    const sources = [...new Set(x.ms.map(sourceOf))];
     return box(
       ...x.ms.map(
         (m, i) =>
@@ -6016,137 +5935,20 @@
           btn('equal', 'Распределить поровну', 'bare'),
           '<b id="rsum" class="' + (sum === 100 ? 'good' : 'bad') + '">Итого ' + num(sum) + '%</b>',
         ),
-      pair(
-        btn('add', '＋ Добавить показатель'),
-        preset && row(sm('Готовый шаблон'), btn('grades', 'Оценки на ученика', 'rc-grade')),
+      row(
+        ...sources
+          .filter((s) => s !== 'orders' || x.ms.filter((m) => m.key === 'orders').length < availableKinds.length)
+          .map((s) => btn('add', '＋ ' + sourceNames[s], '', s)),
       ),
+      sources.includes('excel') &&
+        row(btn('w-import', 'Выбрать таблицу'), can('export') && btn('template', '↓ Шаблон', 'bare')),
+      sm('Способ расчёта — значение без пересчёта.'),
     );
   }
-  function wizardCalculation(x) {
-    const fields = dataFields(x),
-      local = fields.filter((m) => m.key !== 'orders'),
-      many = x.ms.length > 1;
-    let singleOptions = '';
-    const blocks = x.ms.map((m, i) => {
-      const mode = gradeInputMode(x, m),
-        settings = calculationFields(x, m, i);
-      if (!many) {
-        singleOptions = settings.options;
-        return mode ? settings.main : box('<h3>' + e(inputTitle(m)) + '</h3>', settings.main);
-      }
-      const expanded = wExpanded.get(m.id) ?? i === 0;
-      return (
-        '<details class="wz-calc" data-metric="' +
-        e(m.id) +
-        '" ' +
-        (expanded ? 'open' : '') +
-        '><summary><b>' +
-        e(metricLabel(m)) +
-        '</b>' +
-        sm('Вес ' + num(m.w) + '%') +
-        '</summary>' +
-        settings.main +
-        settings.options +
-        '</details>'
-      );
-    });
-    const dataButtons = () => {
-      const manual = btn('values', 'Ввести вручную', 'simple-action');
-      const upload = btn('import', fileAdmin() ? 'Выбрать таблицу' : 'Загрузить Excel', 'simple-action');
-      const preferFile = local.some((m) => sourceOf(m) === 'excel');
-      return row(
-        ...(preferFile ? [upload, manual] : [manual, upload]),
-        can('export') && btn('template', '↓ Скачать шаблон Excel', 'bare'),
-      );
-    };
-    const mode = !many && gradeInputMode(x, x.ms[0]);
-    const plans = x.ms.filter((m) => fieldsOf(m).every((f) => f.key !== 'orders')).map((m) => metricPlan(m));
-    let count = 0,
-      zeros = 0,
-      partial = 0,
-      firstIssue = '';
-    for (const p of x.people) {
-      const raw = x.values[p.id] || {};
-      const usable = local.every((m) => raw[m.id] != null) && plans.every((read) => Number.isFinite(read(raw)));
-      if (usable) {
-        count++;
-        continue;
-      }
-      if (mode === 'totals') {
-        const m = x.ms[0],
-          divisor = raw[m.args[0].id];
-        if (divisor != null && divisor <= 0) {
-          zeros++;
-          firstIssue = firstIssue || p.name;
-        } else if (raw[m.id] != null || divisor != null) partial++;
-      }
-    }
-    const status = local.length
-      ? (usesOrders(x) ? 'Заполнено ' : 'Рассчитано ') + num(count) + ' из ' + num(x.people.length)
-      : 'Из модуля «Поручения»';
-    const prompt =
-      local.length === 1
-        ? 'Для каждого участника укажите значение «' + inputTitle(local[0]) + '».'
-        : 'Укажите данные для каждого участника. В шаблоне уже есть нужные столбцы.';
-    return box(
-      ...blocks,
-      '<div class="wz-data simple-data">' +
-        box(
-          pair('<h3>' + (x.type === 0 ? 'Данные школ' : 'Данные участников') + '</h3>', sm(status)),
-          !mode && local.length > 0 && count < x.people.length && sm(prompt),
-          zeros > 0 &&
-            '<div class="simple-note">' +
-              e(
-                (zeros === 1 ? firstIssue : 'Школ с ошибкой — ' + zeros) +
-                  '. Число учеников должно быть больше нуля. Без него среднее не посчитать.',
-              ) +
-              '</div>',
-          partial > 0 && sm('Школы с неполными данными — ' + num(partial) + '. Для расчёта нужны оба числа.'),
-          usesOrders(x) &&
-            pair(
-              sm('Поручения пересчитаются автоматически перед проверкой.'),
-              btn('journal', 'Обновить из поручений'),
-            ),
-          local.length
-            ? dataButtons()
-            : '<details class="wz-other"><summary>Ввести другие значения</summary>' + dataButtons() + '</details>',
-          usesOrders(x) &&
-            '<details class="wz-order-help"><summary>Как учитываются поручения</summary>' +
-              orderHelp(x) +
-              '</details>',
-        ) +
-        '</div>',
-      singleOptions,
-    );
-  }
-
-  document.addEventListener(
-    'toggle',
-    (event) => {
-      const row = event.target;
-      if (row.matches?.('#rr .wz-calc')) wExpanded.set(row.dataset.metric, row.open);
-      if (row.matches?.('#rr .simple-options')) {
-        if (row.open) calculationOpen.add(row.dataset.metric);
-        else calculationOpen.delete(row.dataset.metric);
-      }
-    },
-    true,
-  );
-
   function wizardRules(x) {
     return box(
-      grid(
-        field('Если нет значения', sel('miss', ['Без места', 'Ноль за показатель'], x.miss)),
-        field('При равных баллах', sel('tie', ['Одинаковое место', 'Первый показатель', 'По алфавиту'], x.tie)),
-      ),
-      x.type !== 5
-        ? field('Видимость результатов', sel('vis', ['Все участники', 'Только свой результат'], x.vis))
-        : sm('Рейтинг со своим списком доступен только автору.'),
-      grid(
-        field('Показать с', input('publishFrom', x.publishFrom, 'type="date"')),
-        field('Завершить после', input('publishTo', x.publishTo, 'type="date"')),
-      ),
-      sm('Оставьте даты пустыми, чтобы показывать рейтинг с начала периода до ручного завершения.'),
+      field('Если нет значения', sel('miss', ['Без места', 'Ноль за показатель'], x.miss)),
+      sm('При равных баллах школы занимают одинаковое место. Результаты видны всем участникам.'),
       scheduleUI(x),
     );
   }
@@ -6171,16 +5973,7 @@
               sm('При равенстве — ' + x.tie.toLowerCase()) +
               sm('Пропуски — ' + x.miss.toLowerCase()) +
               '</div>',
-            '<div><b>' +
-              e(x.type === 5 ? 'Только автор' : x.vis) +
-              '</b>' +
-              sm(
-                'Показ с ' +
-                  pretty(x.publishFrom || x.start) +
-                  (x.publishTo ? ' по ' + pretty(x.publishTo) : ' до ручного завершения'),
-              ) +
-              sm('Фиксация · ' + mode) +
-              '</div>',
+            '<div><b>' + e(x.type === 5 ? 'Только автор' : x.vis) + '</b>' + sm('Фиксация · ' + mode) + '</div>',
           ),
         ) +
         '</div>',
@@ -6189,15 +5982,8 @@
     );
   }
   function editor(x) {
-    const screens = [wizardBasics, wizardRoster, wizardMetrics, wizardCalculation, wizardRules, wizardReview];
+    const screens = [wizardBasics, wizardRoster, wizardSources, wizardMetrics, wizardRules, wizardReview];
     let [, heading, hint] = wizardSteps[wStep - 1];
-    if (wStep === 4 && x.ms.length === 1 && gradeInputMode(x, x.ms[0])) {
-      heading = 'Оценки на ученика';
-      hint =
-        x.ms[0].dir === 1
-          ? 'Чем больше оценок на ученика, тем выше место школы.'
-          : 'Чем меньше оценок на ученика, тем выше место школы.';
-    }
     return (
       '<div class="wz" data-step="' +
       wStep +
@@ -6246,7 +6032,10 @@
       if (!x.people.length) throw Error('Добавьте хотя бы одного участника или загрузите список из таблицы.');
       checkScope(x);
     }
-    if (n === 3) {
+    if (n === 3 && (x.chooseSource || !x.ms.length)) throw Error('Выберите источник данных.');
+    if (n === 4) {
+      if (x.ms.some((m) => m.key === 'orders' && !availableKinds.includes(m.kind)) || x.ms.some(calculated))
+        throw Error('Проверьте показатели рейтинга.');
       if (x.ms.some((m) => !m.name.trim())) throw Error('Укажите название для каждого показателя.');
       if (new Set(x.ms.map((m) => norm(m.name))).size !== x.ms.length)
         throw Error('Дайте показателям разные названия.');
@@ -6256,17 +6045,6 @@
     if (n === 4) {
       if (x.ms.some((m) => ![m.min, m.max].every(Number.isFinite) || m.min >= m.max))
         throw Error('Укажите границы шкалы. Максимум должен быть больше минимума.');
-      if (x.ms.length === 1 && gradeInputMode(x, x.ms[0])) {
-        const mode = gradeInputMode(x, x.ms[0]);
-        const read = metricPlan(x.ms[0]);
-        if (!x.people.some((p) => Number.isFinite(read(x.values[p.id] || {})))) {
-          throw Error(
-            mode === 'totals'
-              ? 'Укажите общее число оценок и число учеников хотя бы для одной школы. Учеников должно быть больше нуля.'
-              : 'Введите готовое среднее хотя бы для одной школы или загрузите Excel.',
-          );
-        }
-      }
       validate(x, false);
       const inputs = dataFields(x);
       if (!usesOrders(x) && !x.people.some((p) => inputs.some((m) => x.values[p.id]?.[m.id] != null)))
@@ -6339,14 +6117,9 @@
   }
   function uploadRoster(x) {
     if (!manualConsent(x)) return;
-    const m = x.ms[0];
-    const detect =
-      !x.status &&
-      x.ms.length === 1 &&
-      !calculated(m) &&
-      m.key !== 'orders' &&
-      m.name === 'Показатель 1' &&
-      !x.people.some((p) => x.values[p.id]?.[m.id] != null);
+    const excel = x.ms.filter((m) => sourceOf(m) === 'excel'),
+      m = excel[0];
+    const detect = excel.length === 1 && m.pendingImport && /^Показатель \d+$/.test(m.name);
     startFile(detect);
     imp.keepType = true;
     paint();
@@ -6611,26 +6384,8 @@
     proposal = null;
     aiNote = '';
     let q = norm(question);
-    let t = /ученик|учениц|учащ|школьник|детей/.test(q)
-      ? 2
-      : /учител|педагог/.test(q)
-        ? 3
-        : /директор/.test(q)
-          ? 4
-          : /класс/.test(q)
-            ? 1
-            : /школ/.test(q)
-              ? 0
-              : edit.type;
-    if (
-      !teacher() &&
-      /оцен|отмет/.test(q) &&
-      /учен|учащ|обуча/.test(q) &&
-      (/школ(?!ьник)/.test(q) || (/на (?:одного |1 |100 |1000 )?учен/.test(q) && edit.type === 0))
-    )
-      t = 0;
-    let cl = q.match(/(?:^|\s)(1[01]|[1-9])\s*[«"“]?([а-где])[»"”]?(?=\s|$|[.,])/i);
-    if (cl && ![1, 2].includes(t)) t = 2;
+    const t = 0,
+      cl = null;
     if (!q) {
       aiNote = 'Укажите, кого и по каким показателям сравнить.';
       return;
@@ -6935,8 +6690,43 @@
         can('delete') && btn('delete', 'Удалить', 'bad'),
       );
     }
-    if (panel === 'rd-edit' || panel === 'rd-delete') {
-      t = panel === 'rd-edit' ? 'Редактировать рейтинг' : 'Удалить рейтинг';
+    if (panel === 'rd-delete' || panel === 'rd-confirm') {
+      const confirm = panel === 'rd-confirm',
+        choices = manageable('rd-delete').filter((r) => !confirm || marked.has(r.id));
+      t = confirm ? 'Удалить выбранные рейтинги?' : 'Удаление рейтингов';
+      v = choices.length
+        ? box(
+            ...choices.map((r) =>
+              confirm
+                ? '<b>' + e(r.title) + '</b>'
+                : tick(
+                    'mark-' + r.id,
+                    r.title +
+                      (choices.filter((a) => norm(a.title) === norm(r.title)).length > 1
+                        ? ' · ' + period(r) + ' · ' + r.id.slice(-6)
+                        : ''),
+                    marked.has(r.id),
+                  ),
+            ),
+            confirm &&
+              sm(
+                'Рейтинги будут исключены из текущего расчёта. Прошлые фиксации общего рейтинга и исходные файлы сохранятся.',
+              ),
+            row(
+              btn(confirm ? 'rd-backdelete' : 'close', confirm ? 'Назад' : 'Отмена'),
+              '<button type="button" class="bad" data-r="' +
+                (confirm ? 'rd-destroy' : 'rd-nextdelete') +
+                '" ' +
+                (!marked.size ? 'disabled' : '') +
+                '>Удалить (' +
+                marked.size +
+                ')</button>',
+            ),
+          )
+        : sm('Нет доступных рейтингов.');
+    }
+    if (panel === 'rd-edit') {
+      t = 'Редактировать рейтинг';
       const choices = manageable(panel);
       v = choices.length
         ? '<div class="rd-names">' +
@@ -6956,8 +6746,7 @@
           '</div>'
         : sm('Нет доступных рейтингов.');
     }
-    if (panel === 'delete' || panel === 'rd-confirm') {
-      if (panel === 'rd-confirm') x = manageable('rd-delete').find((r) => r.id === pid);
+    if (panel === 'delete') {
       if (!x) return '';
       t = 'Удалить рейтинг?';
       v = box(
@@ -7169,7 +6958,7 @@
   async function act(a, v) {
     if (!db || busy) return;
     let x = get();
-    if (a === 'destroy' && panel === 'rd-confirm') x = manageable('rd-delete').find((r) => r.id === pid);
+
     if (
       asofDay &&
       ![
@@ -7196,7 +6985,7 @@
       ].includes(a)
     )
       return;
-    if (edit && ['grades', 'arg-add', 'arg-remove'].includes(a)) return calculationAction(a, v);
+    if (edit && ['grades', 'arg-add', 'arg-remove', 'pick-dynamic'].includes(a)) return;
     if (edit && a.startsWith('fix-')) return scheduleAct(a, v);
     if (
       [
@@ -7303,16 +7092,10 @@
       case 'manage':
         return toggleManagement();
       case 'rd-target': {
-        if (!['rd-edit', 'rd-delete'].includes(panel) || !manageable(panel).some((r) => r.id === v)) return;
-        if (panel === 'rd-edit') {
-          const previous = id;
-          rdOpen(v);
-          rdReturn = previous;
-          return act('edit');
-        }
-        pid = v;
-        panel = 'rd-confirm';
-        break;
+        if (panel !== 'rd-edit' || !manageable(panel).some((r) => r.id === v)) return;
+        rdReturn = id;
+        id = v;
+        return act('edit');
       }
       case 'rd-select':
         rdOpen(v);
@@ -7354,7 +7137,7 @@
       case 'directory':
         if (!admin()) return;
         panel = a;
-        dt = +v;
+        dt = 0;
         dq = ds = '';
         if (!v || !$('.drawer')) du = '';
         dp = 0;
@@ -7369,7 +7152,8 @@
           if (!pool.length) throw Error('Выберите участников.');
           rdReturn = id;
           id = null;
-          edit = fresh(dt);
+          edit = fresh(0);
+          edit.chooseSource = true;
           startWizard();
           edit.people = pool;
           panel = null;
@@ -7380,9 +7164,18 @@
         if (!create()) return;
         rdReturn = id;
         id = null;
-        edit = fresh(a === 'new' || teacher() ? undefined : 5);
+        edit = fresh(0);
+        if (a === 'new') edit.chooseSource = true;
+        if (a === 'excelnew') {
+          edit.people = [];
+          edit.ms = [manualMetric('Показатель 1', 100, true)];
+        }
         startWizard();
-        if (a === 'excelnew') startFile(!teacher());
+        if (a === 'excelnew') {
+          startFile(true);
+          imp.direct = true;
+          imp.keepType = true;
+        }
         break;
       case 'cancel':
         if (confirm('Выйти без сохранения изменений?')) {
@@ -7431,26 +7224,49 @@
         });
         id = panel = null;
         break;
+      case 'rd-delete':
+        marked.clear();
+        panel = a;
+        break;
+      case 'rd-backdelete':
+        panel = 'rd-delete';
+        break;
+      case 'rd-nextdelete':
+        if (panel !== 'rd-delete' || !marked.size) return;
+        panel = 'rd-confirm';
+        break;
+      case 'rd-destroy':
       case 'destroy': {
-        if (!can('delete') || !own(x)) return;
-        const kept = { ...x },
-          writes = [];
-        inheritDates(x, kept, writes);
-        const retired = [...(db.retired || [])];
-        if (kept.frames.length && x.org === 'ministry' && x.type === 0) {
-          const { values, history, origins, ...archive } = kept;
-          retired.push({ ...archive, status: 3 });
+        if (!can('delete')) return;
+        const batch = a === 'rd-destroy';
+        if (batch ? panel !== 'rd-confirm' : panel !== 'delete') return;
+        const keys = batch ? marked : new Set([x.id]),
+          targets = manageable('rd-delete').filter((r) => keys.has(r.id));
+        if (!targets.length || targets.length !== keys.size) return;
+        const writes = [],
+          retired = [...(db.retired || [])],
+          remove = [];
+        for (const target of targets) {
+          const kept = { ...target };
+          inheritDates(target, kept, writes);
+          if (kept.frames.length && target.org === 'ministry' && target.type === 0) {
+            const { values, history, origins, ...archive } = kept;
+            retired.push({ ...archive, status: 3 });
+          } else remove.push(target.id);
         }
         await store(
           {
             ...db,
             retired,
-            items: db.items.filter((t) => t.id !== x.id),
-            fav: Object.fromEntries(Object.entries(db.fav).map(([k, arr]) => [k, arr.filter((i) => i !== x.id)])),
+            items: db.items.filter((t) => !keys.has(t.id)),
+            fav: Object.fromEntries(
+              Object.entries(db.fav).map(([k, arr]) => [k, arr.filter((i) => !keys.has(i))]),
+            ),
           },
           writes,
-          retired.some((r) => r.id === x.id) ? '' : x.id,
+          remove,
         );
+        marked.clear();
         reset();
         break;
       }
@@ -7499,7 +7315,7 @@
         break;
       case 'ai':
         question = supportedOrders(edit.type)
-          ? 'Количество исполненных поручений 60% и среднее время исполнения 40% за учебный год'
+          ? 'Количество исполненных поручений 60% и доля исполненных поручений 40% за учебный год'
           : edit.type === 5
             ? 'Баллы комиссии за учебный год'
             : 'Посещаемость 60% и успеваемость 40% за II четверть вручную';
@@ -7520,6 +7336,7 @@
           return;
         delete proposal.lostCount;
         edit = proposal;
+        delete edit.chooseSource;
         startWizard();
         panel = null;
         break;
@@ -7538,28 +7355,39 @@
       case 'w-back':
         return goWizard(wStep - 1);
       case 'w-source':
-        if (wStep === 2 && edit.ms.length === 1 && !calculated(edit.ms[0]) && Object.hasOwn(sourceNames, v)) {
-          changeSource(edit, 0, 'key', v);
-          paint();
+      case 'add': {
+        if (!edit || !Object.hasOwn(sourceNames, v)) return;
+        if (edit.chooseSource) {
+          edit.ms = [];
+          delete edit.chooseSource;
         }
-        return;
+        const same = edit.ms.filter((m) => sourceOf(m) === v);
+        if (a === 'w-source' && same.length) {
+          if (
+            same.some((m) => m.key !== 'orders' && edit.people.some((p) => edit.values[p.id]?.[m.id] != null)) &&
+            !confirm('Убрать источник и связанные с ним показатели из рейтинга? Исходный файл сохранится.')
+          )
+            return;
+          edit.ms = edit.ms.filter((m) => sourceOf(m) !== v);
+          if (!edit.ms.length) {
+            edit.chooseSource = true;
+            edit.ms = [orderMetric()];
+          }
+        } else if (v === 'orders') {
+          const kind = availableKinds.find((k) => !same.some((m) => m.kind === k));
+          if (!kind) throw Error('Все показатели поручений уже добавлены.');
+          edit.ms.push(orderMetric(kind));
+        } else {
+          let n = 1;
+          while (edit.ms.some((m) => m.name === 'Показатель ' + n)) n++;
+          edit.ms.push(manualMetric('Показатель ' + n, 100, v === 'excel'));
+        }
+        equal(edit);
+        edit.source = origin(edit);
+        break;
+      }
       case 'w-import':
         return uploadRoster(edit);
-      case 'add': {
-        const auto = autoWeights(edit),
-          excel = edit.ms.every((m) => sourceOf(m) === 'excel');
-        addMetric(edit);
-        if (excel) {
-          const last = edit.ms.at(-1);
-          last.source = sourceNames.excel;
-          last.pendingImport = true;
-          edit.source = origin(edit);
-        }
-        if (auto) equal(edit);
-        paint();
-        $('[data-f=m' + (edit.ms.length - 1) + 'key]')?.focus();
-        return;
-      }
       case 'remove':
         if (edit.ms.length === 1) throw Error('Нужен хотя бы один показатель.');
         {
@@ -7651,6 +7479,7 @@
         break;
       }
       case 'draft':
+        if (edit.chooseSource && wReached > 2) throw Error('Выберите источник перед сохранением черновика.');
         if (!edit.title.trim()) {
           if (wStep !== 1) revealStep(1);
           throw Error('Введите название для черновика.');
@@ -7748,9 +7577,29 @@
         }
         return;
       }
+      if (panel === 'rd-delete' && k.startsWith('mark-')) {
+        const key = k.slice(5);
+        if (!manageable('rd-delete').some((r) => r.id === key)) return;
+        if (v) marked.add(key);
+        else marked.delete(key);
+        const b = $('[data-r=rd-nextdelete]');
+        b.disabled = !marked.size;
+        b.textContent = 'Удалить (' + marked.size + ')';
+        return;
+      }
       if (panel === 'rf-files' && k.startsWith('rf-')) return filterFiles();
       if (panel === 'rd-filters' && k.startsWith('rd-')) {
-        rdPending[k.slice(3)] = v;
+        if (k.startsWith('rd-size')) {
+          const l = $('[data-f=rd-sizeFrom]'),
+            h = $('[data-f=rd-sizeTo]');
+          if (+l.value > +h.value) el.value = el === l ? h.value : l.value;
+          rdPending.sizeFrom = +l.value ? l.value : '';
+          rdPending.sizeTo = h.value === h.max ? '' : h.value;
+          $('#rs-bounds').textContent = num(+l.value) + ' – ' + num(+h.value);
+          const track = l.parentElement.style;
+          track.setProperty('--a', (100 * l.value) / l.max + '%');
+          track.setProperty('--b', (100 * h.value) / h.max + '%');
+        } else rdPending[k.slice(3)] = v;
         $('#rerror')?.replaceChildren();
         return;
       }
