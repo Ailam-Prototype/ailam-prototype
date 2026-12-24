@@ -618,7 +618,7 @@
       title: '',
       desc: '',
       type: t,
-      includeOverall: me().org === 'ministry',
+      includeOverall: false,
       people: people(t).filter((p) => !teacher() || reg.teacherCan(me(), p, subject)),
       start: A.yearNow() + '-09-01',
       end: A.yearNow() + 1 + '-05-31',
@@ -736,6 +736,7 @@
       ms: copy(ms),
       zones: copy(x.zones),
       zoneOrder: x.zoneOrder || 'asc',
+      zoneBasis: x.zoneBasis || 'score',
       origins: x.origins,
       people: x.people.map(({ id, name, sub, org, school, person, classId, className }) => ({
         id,
@@ -1030,8 +1031,7 @@
     const x = {
       ...live,
       ...snap,
-      zones: live.zones,
-      zoneOrder: live.zoneOrder,
+      ...liveZoneSettings(live, snap),
       title: live.title,
       day: last.day,
       latestDay: last.day,
@@ -1130,7 +1130,7 @@
       base,
       listTop: panel === 'rd-list' ? ($('.rd-list-dialog .rd-content')?.scrollTop ?? 0) : updateSession?.listTop,
       day: start,
-      mode: frameFor(base, start) ? 'partial' : 'full',
+      mode: defaultMode(base, start),
       fileId,
       reason: '',
       dirty: false,
@@ -1145,9 +1145,28 @@
     panel = 'r2-pick';
     paint();
   }
-  function dayNotice(s) {
+  function defaultMode(x, day) {
+    return entryFrames(x).some((f) => f.day <= day) ? 'partial' : 'full';
+  }
+  function updateOptions(s) {
     const f = frameFor(s.base, s.day);
-    return f ? info('Уже опубликовано · ' + pretty(f.day) + '. Исправление сохранится отдельной редакцией.') : '';
+    if (defaultMode(s.base, s.day) === 'full') return '';
+    return box(
+      f && info('За ' + pretty(f.day) + ' уже есть данные. Исправление сохранится отдельной редакцией.'),
+      field(
+        'Как обновить данные',
+        sel('r2-mode', [
+          ['partial', 'Обновить указанные школы'],
+          ['full', 'Заменить все данные'],
+        ], s.mode),
+      ),
+      '<small id="r2-mode-help">' + modeHelp(s) + '</small>',
+    );
+  }
+  function modeHelp(s) {
+    return s.mode === 'full'
+      ? 'У школ без новых значений в этой версии не будет данных.'
+      : 'Остальные значения сохранятся с исходными датами.';
   }
   function updatePanel() {
     const s = updateSession,
@@ -1174,29 +1193,18 @@
           row(btn('r2-resume', 'Продолжить'), btn('r2-drop', 'Удалить черновик', 'bare')),
         ),
       dataDayField(x, s.day),
-      '<div id="r2-existing">' + dayNotice(s) + '</div>',
-      field(
-        'Режим обновления',
-        sel(
-          'r2-mode',
-          [
-            ['full', 'Полное · заполнить заново'],
-            ['partial', 'Частичное · сохранить остальные значения'],
-          ],
-          s.mode,
-        ),
-      ),
+      '<div id="r2-existing">' + updateOptions(s) + '</div>',
       s.fileId
         ? box(
             tag(fileCatalog().find((f) => f.id === s.fileId)?.name || ''),
             btn('update-start', 'Открыть таблицу', 'primary', 'excel'),
           )
         : '<div class="r2-methods">' +
-            action('manual', 'Ввести вручную', 'Ввод и вставка из Excel', '✎') +
-            action('excel', 'Импорт из таблицы', 'С компьютера или из файлов рейтингов', rdIcon('download')) +
-            (x.latestDay
-              ? action('same', 'Подтвердить без изменений', 'Повторить данные предыдущей версии', '✓')
-              : '') +
+            action('excel', 'Загрузить Excel', 'С компьютера или из файлов рейтингов', rdIcon('download')) +
+            action('manual', 'Ввести вручную', 'Ввод или вставка значений в таблицу', '✎') +
+            (x.latestDay ? '<div id="r2-repeat"' +
+              (s.mode === 'partial' && !frameFor(x, s.day) ? '' : ' hidden') + '>' +
+              action('same', 'Подтвердить без изменений', 'Повторить данные предыдущей версии', '✓') + '</div>' : '') +
             '</div>',
       pair(
         can('export') && btn('update-template', '↓ Пустой шаблон Excel', 'bare'),
@@ -1220,7 +1228,7 @@
     const historical = exact || (day < x.latestDay ? baseline || all[0] : null);
     const draft = schemaCopy(x);
     if (historical)
-      Object.assign(draft, { zoneOrder: 'asc' }, copy(x.epochs[historical.epoch]), { origins: {}, values: {} });
+      Object.assign(draft, { zoneOrder: 'asc', zoneBasis: 'score' }, copy(x.epochs[historical.epoch]), { origins: {}, values: {} });
     draft.title = x.title;
     draft.day = day;
     requireDay(draft, day);
@@ -1282,7 +1290,7 @@
     if (!s || !canUpdate(s.base)) return;
     if (!resume) s.day = $('[data-f=entryDay]').value;
     s.method = method;
-    if (frameFor(s.base, s.day) && !s.choseMode) s.mode = 'partial';
+    if (!resume && (!s.choseMode || defaultMode(s.base, s.day) === 'full')) s.mode = defaultMode(s.base, s.day);
     const draft = await entryStart(s);
     if (updateSession !== s || panel !== 'update') return;
     edit = draft;
@@ -1386,9 +1394,9 @@
           ? 'Исправление'
           : s.method === 'same'
             ? 'Подтверждение'
-            : s.mode === 'full'
-              ? 'Полное обновление'
-              : 'Частичное обновление',
+            : !s.prior
+              ? 'Первые данные'
+              : s.mode === 'full' ? 'Замена всех данных' : 'Частичное обновление',
       ),
     );
   }
@@ -1459,6 +1467,42 @@
     panel = 'update-review';
     paint();
   }
+  function proposedEntry(s) {
+    if (s.base.latestDay && s.day < s.base.latestDay) return s.base;
+    return {
+      ...s.base,
+      latestDay: s.day,
+      published: { ...framePeriod(edit), day: s.day, values: edit.values },
+    };
+  }
+  function publicationWarnings(s, impact) {
+    const lost = s.before && changeOfPlaces(shown(s.before), calc(edit)).lost;
+    return lost && lost !== impact?.lost ? [lossMessage(lost, false)] : [];
+  }
+  function publicationPreview(s, results, impact) {
+    const before = s.before ? shown(s.before) : [];
+    const changes = changeOfPlaces(before, results);
+    const received = results.filter((p) => localFields(edit).some((m) => {
+      const stamp = edit.origins?.[p.id]?.[m.id];
+      if (stamp?.day !== s.day || readValue(edit, p, m) == null) return false;
+      return !s.exact || readValue(edit, p, m) !== s.orig[p.id]?.[m.id] ||
+        stamp.at !== s.before.origins?.[p.id]?.[m.id]?.at;
+    })).length;
+    const stats = [
+      ['Получат данные', received],
+      ['Изменится балл', changes.changed],
+      ['Получат место', changes.gained],
+      ['Потеряют место', changes.lost],
+    ];
+    return '<section class="r2-consequences"><b>После публикации</b><div class="r2-effect-list">' +
+      stats.map(([title, n]) => '<span>' + title + ' <b>' + n + '</b></span>').join('') +
+      '</div>' + impactPanel(impact, publicationWarnings(s, impact)) +
+      (!impact ? sm('Общий рейтинг не изменится') : '') + '</section>';
+  }
+  function approvePublication(s) {
+    const impact = overallImpact(proposedEntry(s));
+    return approveImpact(impact, 'Опубликовать данные?', publicationWarnings(s, impact));
+  }
   function reviewPanel() {
     const s = updateSession,
       results = calc(edit),
@@ -1491,10 +1535,11 @@
               ? sm('от ' + pretty(edit.origins[p.id][edit.ms[i].id].day))
               : ''),
         ),
-        num(p.score),
+        zoneScore(edit, p),
         rdMove(move),
       ]);
     });
+    const impact = overallImpact(proposedEntry(s));
     const details = [
       ['Актуальные', fresh],
       ['Перенесены', carried],
@@ -1506,6 +1551,7 @@
       '<div class="r2-stats">' +
         details.map(([title, n]) => '<div>' + sm(title) + '<b>' + n + '</b></div>').join('') +
         '</div>',
+      publicationPreview(s, results, impact),
       s.exact &&
         field(
           'Причина исправления',
@@ -1575,6 +1621,7 @@
     requireDay(edit, s.day);
     checkScope(edit);
     validate(edit);
+    if (!approvePublication(s)) return;
     const writes = [],
       y = copy(x),
       frozen = copy(edit);
@@ -1589,6 +1636,7 @@
       s.manual && s.method !== 'manual' ? entryMethods[s.method] + ' и правки' : entryMethods[s.method],
     );
     const f = frameFor(y, s.day);
+    y.lastUpdateKey = f.key;
     f.reason = s.reason.trim();
     f.fileIds = [
       ...new Set([...(s.fileRef ? [s.fileRef] : []), ...(frozen.pendingFiles || []).map((t) => t.meta.id)]),
@@ -1683,12 +1731,92 @@
         .join('')}</div>
     </details>`;
   }
+  function lastUpdate(x) {
+    const frames = entryFrames(x);
+    // Older ratings predate the explicit publication key. Prefer the most recent action.
+    const ordering = (f) => {
+      const m = /^(\d\d)\.(\d\d)\.(\d{4}),?\s+(\d\d:\d\d:\d\d)/.exec(f.at || '');
+      return m ? m[3] + '-' + m[2] + '-' + m[1] + ' ' + m[4] : f.day;
+    };
+    const last = x.lastUpdateKey === undefined
+      ? frames.reduce((prev, item) => !prev || ordering(prev) <= ordering(item) ? item : prev, null)
+      : frames.find((f) => f.key === x.lastUpdateKey);
+    return last && (last.revisions?.length || frames.length > 1) ? last : null;
+  }
+  function cancelledHistory(x) {
+    if (!x.cancelledEntries?.length) return '';
+    return '<details class="r2-undo-log" data-day="cancelled"><summary>Отменённые обновления · ' +
+      x.cancelledEntries.length + '</summary>' + x.cancelledEntries.map((a, i) =>
+        '<div class="r2-change">' + btn('r2-version', pretty(a.entry.day) + rdIcon('chevron', 14), 'bare', 'cancelled|' + i) +
+        '<div>' + versionByline(a) + '<p>' + e(a.description) + '</p></div></div>'
+      ).reverse().join('') + '</details>';
+  }
+  async function undoLatest(x, key) {
+    if (panel !== 'r2-history' || !canUpdate(x) || !db.items.includes(x)) return;
+    const last = lastUpdate(x);
+    if (!last || key !== last.key) throw Error('Обновите историю версий.');
+    const revisions = last.revisions || [];
+    const prior = revisions.at(-1);
+    const restored = prior && { ...prior, revisions: revisions.slice(0, -1) };
+    const y = { ...x, frames: x.frames.flatMap((f) => f !== last ? [f] : restored ? [restored] : []) };
+    const active = entryFrames(y).at(-1);
+    const description = restored
+      ? 'Восстановлена редакция ' + revisions.length + ' за ' + pretty(last.day)
+      : 'Отменена публикация за ' + pretty(last.day) + '. Актуальная версия — ' + pretty(active.day);
+    const question = restored
+      ? 'Восстановить редакцию ' + revisions.length + ' за ' + pretty(last.day) + '?'
+      : 'Отменить публикацию за ' + pretty(last.day) + '? Актуальной будет версия за ' + pretty(active.day) + '.';
+    busy = true;
+    try {
+      if (last.day === x.latestDay) {
+        const previous = await readFrame(x, active);
+        checkScope(previous);
+        // The archived snapshot already has the facts and rules for this date.
+        // Rehydrate the current view without querying live assignments or reimporting a file.
+        const values = {};
+        for (const row of previous._rows) {
+          const cells = { ...row.raw };
+          previous.ms.forEach((m, j) => {
+            if (!calculated(m) && row.vals[j] != null) cells[m.id] = row.vals[j];
+          });
+          values[row.id] = cells;
+        }
+        y.latestDay = y.day = active.day;
+        y.published = { ...x.epochs[active.epoch], day: active.day, values };
+        y.values = copy(values);
+        y.origins = copy(y.published.origins || {});
+        y.nextMethod = entrySchema(y) !== entrySchema(y.published);
+        y.dataPeriod = periodKey(y.published);
+      }
+      if (panel !== 'r2-history' || get() !== x || !canUpdate(x)) return;
+      const impact = overallImpact(y);
+      if (impact?.blocked) throw Error(impact.warning);
+      if (!confirm([question, impact?.summary, impact?.warning, 'Отменённые данные останутся в истории.']
+        .filter(Boolean).join('\n\n'))) return;
+      const { revisions: omitted, ...entry } = last;
+      y.at = now();
+      y.lastUpdateKey = null;
+      y.cancelledEntries = [...(x.cancelledEntries || []), {
+        entry, by: me().id, at: y.at, description, restoredKey: (restored || active).key,
+      }];
+      await store({ ...db, items: db.items.map((item) => item === x ? y : item) });
+      if (id !== y.id || !canUpdate(y)) return;
+      clearDay();
+      page = 0;
+      panel = null;
+      paint();
+      toast(description);
+    } finally {
+      busy = false;
+    }
+  }
   function versionsPanel(x) {
     if (!x || !visible(x)) return '';
     const frames = accessibleFrames(x)
       .filter((f) => f.kind === 'entry')
       .reverse();
     const owner = canUpdate(x);
+    const last = owner && lastUpdate(x);
     const catalog = new Map(
       owner && fileAdmin() && can('export') ? fileCatalog().map((file) => [file.id, file]) : [],
     );
@@ -1725,7 +1853,10 @@
       x,
       'История версий',
       owner && btn('update', rdIcon('plus', 17) + 'Внести данные', 'primary'),
-      items ? '<div class="r2-versions">' + items + '</div>' : sm('Нет опубликованных версий.'),
+      items ? '<div class="r2-versions">' +
+        (last ? '<div class="r2-undo-tools">' + btn('r2-undo', 'Отменить последнее обновление', '', last.key) +
+          sm(pretty(last.day) + ' · ' + last.method) + '</div>' : '') +
+        items + (owner ? cancelledHistory(x) : '') + '</div>' : sm('Нет опубликованных версий.'),
     );
   }
   let r2Revision = null;
@@ -1733,15 +1864,17 @@
     const x = get(),
       [d, k] = key.split('|');
     if (!canUpdate(x) || panel !== 'r2-history') return;
+    const cancelled = d === 'cancelled' && x.cancelledEntries?.[+k];
     const f = frameFor(x, d);
-    if (!f?.revisions?.length) return;
-    const r = [...f.revisions, f][+k];
+    if (!cancelled && !f?.revisions?.length) return;
+    const r = cancelled ? cancelled.entry : [...f.revisions, f][+k];
     if (!r) return;
     const old = await readFrame(x, r);
     if (panel !== 'r2-history' || x !== get() || !canUpdate(x)) return;
     const content =
       `<div class="r2-detail-meta">
-      <div class="r2-detail-title"><b>${pretty(d)} · Редакция ${+k + 1}</b>${versionByline(r)}</div>
+      <div class="r2-detail-title"><b>${pretty(r.day)} · ${cancelled ? 'Отменено' : 'Редакция ' + (+k + 1)}</b>${versionByline(r)}</div>
+      ${cancelled ? '<p>' + e(cancelled.description) + '</p>' + versionByline(cancelled) : ''}
       ${r.reason ? '<p>' + e(r.reason) + '</p>' : ''}
       </div>` +
       table(
@@ -2169,8 +2302,8 @@
       .filter((rule) => rule.day && rule.day <= date())
       .map((rule) => rule.day);
 
-  const activeSchools = () =>
-    db.items
+  const activeSchools = (items = db.items) =>
+    items
       .filter(
         (r) => common(r) && includedOn(r, date()) && lifecycle(r) === 1 && (r.latestDay || !localFields(r).length),
       )
@@ -2188,17 +2321,71 @@
     }
     return ids?.size || 0;
   }
+  const hasScores = (r) => calc(r).some((p) => p.place && p.vals.some(Number.isFinite));
+  function changeOfPlaces(before, after) {
+    const previous = before.filter((p) => p.place);
+    const next = new Map(after.filter((p) => p.place).map((p) => [p.id, p]));
+    const lost = previous.filter((p) => !next.has(p.id)).length;
+    const gained = next.size - (previous.length - lost);
+    const changed = previous.filter((p) => next.has(p.id) && next.get(p.id).score !== p.score).length;
+    const moved = previous.filter((p) => next.has(p.id) && next.get(p.id).place !== p.place).length;
+    return { before: previous.length, totalBefore: before.length, after: next.size, total: after.length, lost, gained, changed, moved };
+  }
+  function lossMessage(count, overall = true) {
+    return count + ' ' + plural(count, ['школа потеряет', 'школы потеряют', 'школ потеряют']) +
+      ' место в ' + (overall ? 'общем' : 'этом') + ' рейтинге.';
+  }
+  // Use the same scores, missing-value rule, visibility and weights as the live dashboard.
+  function overallImpact(x, weights = weightBook(date())) {
+    const current = overallLive();
+    const sources = activeSchools([x, ...db.items.filter((r) => r.id !== x.id)]).filter(hasScores);
+    const on = sources.some((r) => r.id === x.id && (weights[r.id] ?? 1) > 0);
+    if (!on && !current.ms.some((m) => m.id === x.id)) return null;
+    const projected = overallResult(sources, date(), null, weights);
+    const change = changeOfPlaces(shown(current), shown(projected));
+    change.blocked = on && !change.after && (change.before > 0 || projected.ms.length > 1);
+    change.summary = 'Общий рейтинг · школ с местом ' + change.before + ' из ' + change.totalBefore +
+      ' → ' + change.after + ' из ' + change.total;
+    const effects = [];
+    if (change.changed) effects.push('Изменится балл у ' + change.changed);
+    if (change.moved) effects.push('Сменят место ' + change.moved);
+    if (change.gained) effects.push('Получат место ' + change.gained);
+    change.effects = effects.join(' · ');
+    change.warning = change.blocked
+      ? 'Ни у одной школы не будет места в общем рейтинге. Проверьте состав школ и данные или снимите галочку «Учитывается в главном рейтинге».'
+      : change.lost ? lossMessage(change.lost) : '';
+    return change;
+  }
+  function impactPanel(impact, extra = []) {
+    if (!impact && !extra.length) return '';
+    const messages = [impact?.warning, ...extra].filter(Boolean);
+    return '<div class="r2-impact' + (messages.length ? ' warn' : '') + '" role="status">' +
+      (impact ? '<b>' + e(impact.summary) + '</b>' : '') +
+      (impact?.effects ? '<div>' + e(impact.effects) + '</div>' : '') +
+      messages.map((t) => '<div>' + e(t) + '</div>').join('') + '</div>';
+  }
+  function approveImpact(impact, action, extra = []) {
+    if (impact?.blocked) throw Error(impact.warning);
+    const messages = [impact?.warning, ...extra].filter(Boolean);
+    if (!messages.length) return true;
+    return confirm([impact?.summary, ...messages, action].filter(Boolean).join('\n\n'));
+  }
   function previewCoverage(x) {
-    if (!common(x) || !x.includeOverall || (x.publishFrom || x.start) > date()) return '';
-    return coverage([...activeSchools().filter((r) => r.id !== x.id), x])
-      ? ''
-      : info('Нет общих результатов. Вес рейтинга будет равен 0.');
+    const old = db.items.find((r) => r.id === x.id);
+    const candidate = { ...x, status: x.status === 2 ? 2 : 1 };
+    if (lifecycle(candidate) !== 1) return '';
+    if (x.includeOverall && localFields(x).length && !x.latestDay)
+      return info('Влияние на общий рейтинг будет видно при проверке первых данных.');
+    if (localFields(x).length) candidate.published = old?.published;
+    trackMembership(candidate, old);
+    const weights = { ...weightBook(date()) };
+    if (x.includeOverall && !old?.includeOverall && weights[x.id] === 0) weights[x.id] = 1;
+    return impactPanel(overallImpact(candidate, weights));
   }
   const canSetWeights = () => me().id === 'rankadmin' && can('edit');
   const canSeeWeights = () => leader() && !schools.includes(me().org);
   const weightBook = (day) => (db.schoolWeights || []).findLast((entry) => entry.day <= day)?.values || {};
-  function weightedSchools(ratings, day) {
-    const saved = weightBook(day);
+  function weightedSchools(ratings, day, saved = weightBook(day)) {
     return ratings.map((r) => ({ id: r.id, title: r.title, weight: saved[r.id] ?? 1 }));
   }
   let weightRows = null;
@@ -2246,8 +2433,8 @@
       busy = false;
     }
   }
-  function overallColumns(sources, day) {
-    const included = weightedSchools(sources, day).filter((x) => x.weight > 0);
+  function overallColumns(sources, day, weights) {
+    const included = weightedSchools(sources, day, weights).filter((x) => x.weight > 0);
     const total = included.reduce((sum, r) => sum + r.weight, 0);
     return included.map((r) => ({
       id: r.id,
@@ -2261,8 +2448,8 @@
       factor: r.weight,
     }));
   }
-  function overallResult(sources, day, frame) {
-    const ms = overallColumns(sources, day);
+  function overallResult(sources, day, frame, weights) {
+    const ms = overallColumns(sources, day, weights);
     const included = new Set(ms.map((m) => m.id));
     const input = sources.filter((r) => included.has(r.id));
     const participants = new Map(),
@@ -2439,7 +2626,7 @@
     )
       return overallCache.live;
     const candidates = activeSchools();
-    const sources = candidates.filter((x) => calc(x).some((p) => p.place && p.vals.some(Number.isFinite)));
+    const sources = candidates.filter(hasScores);
     const live = overallHistory(overallResult(sources, day));
     live._inputs = candidates;
     overallCache = { db, actor, day, rev, live };
@@ -2831,11 +3018,57 @@
         '<span class="rd-town">' +
         e(s.town) +
         '</span><span class="rd-points">' +
-        zoneScore(x, p.score) +
+        zoneScore(x, p) +
         ' <small>/ 100</small></span>',
       'rd-lead rd-color-' + i,
       p.id,
     );
+  }
+  const rdKpi = (icon, title, value, extra = '') =>
+    '<div class="rd-kpi"><div class="rd-mark">' +
+    rdIcon(icon, 19) +
+    '</div><div>' +
+    sm(title) +
+    '<b>' +
+    value +
+    '</b>' +
+    (extra ? '<small class="r2-hint">' + e(extra) + '</small>' : '') +
+    '</div></div>';
+  function rdDirectorSummary(x, p) {
+    if (!p) return '';
+    // Only the director's own visible row can open a card. Use the full ranked cohort for counts and gaps.
+    const all = calc(x).filter((r) => r.place && Number.isFinite(r.score));
+    const unit = reg.get(p.org || p.id)?.uoId;
+    const local = unit ? all.filter((r) => reg.get(r.org || r.id)?.uoId === unit) : [];
+    const higher = all.filter((r) => r.score > p.score);
+    const localPlace = p.place && local.length ? 1 + local.filter((r) => r.score > p.score).length : null;
+    const gap = p.place && higher.length ? round(Math.min(...higher.map((r) => r.score)) - p.score) : null;
+    const previous = (x._base || x._matchedBase)?.byId.get(p.id);
+    const diff = rdHDiff(p.score, previous?.score);
+    const shift = placeChange(x, p);
+    const school = rdSchool(p);
+    const rank = (place, count) => (place ? num(place) + ' из ' + num(count) : '—');
+    const card = btn(
+      'person',
+      rdLandscape() +
+        '<span class="rd-place">' + rdIcon('school', 16) + 'Моя школа</span>' +
+        '<strong title="' + e(p.name) + '">' + e(rdSchoolName(p, school)) + '</strong>' +
+        '<span class="rd-town">' + e(school.town) + '</span>' +
+        '<span class="rd-own-numbers">' +
+          '<span>Балл школы<span class="rd-points">' + zoneScore(x, p) + '</span></span>' +
+          '<span>Изменение балла<span class="rd-points">' + rdChange(diff) + '</span></span>' +
+        '</span>',
+      'rd-lead rd-color-0', p.id,
+    );
+    return '<section class="rd-director" aria-label="Результаты школы">' + card +
+      '<div class="rd-stats">' +
+      rdKpi('medal', x.org === 'ministry' ? 'Место в республике' : 'Место в рейтинге', rank(p.place, all.length)) +
+      rdKpi('school', 'Место в УО', rank(localPlace, local.length)) +
+      rdKpi('diff', 'Изменение места', rdMove(shift), diff != null ? 'С ' + pretty(x._compareDay) : '') +
+      rdKpi('up', 'До следующего места', gap != null
+        ? num(gap) + ' ' + (Number.isInteger(gap) ? plural(gap, ['балл', 'балла', 'баллов']) : 'балла')
+        : p.place === 1 ? 'Первое место' : '—') +
+      '</div></section>';
   }
   function rdStrip(x, list, filtered) {
     const ranked = list.filter((p) => p.place && Number.isFinite(p.score)),
@@ -2861,16 +3094,6 @@
     }
     const schoolView = schools.includes(me().org),
       changes = schoolView ? ranked.map((p) => placeChange(x, p)).filter(Number.isFinite) : [];
-    const kpi = (icon, title, value, extra = '') =>
-      '<div class="rd-kpi"><div class="rd-mark">' +
-      rdIcon(icon, 19) +
-      '</div><div>' +
-      sm(title) +
-      '<b>' +
-      value +
-      '</b>' +
-      (extra ? '<small class="r2-hint">' + e(extra) + '</small>' : '') +
-      '</div></div>';
     const coverage = [missing ? 'Без данных · ' + num(missing) : '', partial ? 'Частично · ' + num(partial) : '']
       .filter(Boolean)
       .join(' / ');
@@ -2886,14 +3109,14 @@
       '<div class="rd-stats' +
       (schoolView ? ' rd-stats-school' : '') +
       '">' +
-      kpi('group', 'Школ с баллом', num(ranked.length) + ' из ' + num(list.length), coverage) +
-      kpi('avg', 'Средний балл', num(mean), stale ? 'С прошлыми данными · ' + num(stale) : '') +
-      kpi('diff', 'Изменение среднего', rdChange(diff), caption) +
+      rdKpi('group', 'Школ с баллом', num(ranked.length) + ' из ' + num(list.length), coverage) +
+      rdKpi('avg', 'Средний балл', num(mean), stale ? 'С прошлыми данными · ' + num(stale) : '') +
+      rdKpi('diff', 'Изменение среднего', rdChange(diff), caption) +
       (schoolView
-        ? kpi('up', 'Поднялись', changes.length ? num(changes.filter((v) => v > 0).length) : '—') +
-          kpi('down', 'Опустились', changes.length ? num(changes.filter((v) => v < 0).length) : '—')
+        ? rdKpi('up', 'Поднялись', changes.length ? num(changes.filter((v) => v > 0).length) : '—') +
+          rdKpi('down', 'Опустились', changes.length ? num(changes.filter((v) => v < 0).length) : '—')
         : '') +
-      kpi('low', 'Ниже 75 баллов', num(ranked.filter((p) => p.score < 75).length)) +
+      rdKpi('low', 'Ниже 75 баллов', num(ranked.filter((p) => p.score < 75).length)) +
       '</div>'
     );
   }
@@ -3035,20 +3258,20 @@
     const s = rdSchool(p),
       c = p.place && p.place <= 3 ? ' rd-color-' + (p.place - 1) : '',
       n = p.score,
-      z = n == null ? null : zoneAt(x, n);
+      z = zoneAt(x, p);
     const mark =
       n == null
         ? '—'
         : '<div class="rd-score" title="' +
-          zoneNames[z] +
-          ' зона"><b>' +
+          zoneTitle(x, p, z) +
+          '"><b>' +
           num(n) +
           '</b><i><span ' +
           (n === 0 ? 'class="sz-zero" ' : '') +
           'style="width:' +
           Math.min(100, Math.max(0, n)) +
           '%;background:' +
-          zoneColors[z] +
+          (zoneColors[z] || '#b8bec2') +
           '"></span></i></div>';
     return tr(
       [
@@ -3241,7 +3464,7 @@
     const links = new Map();
     for (const x of db.items) {
       if (!mayReadFile(x)) continue;
-      for (const f of entryFrames(x))
+      for (const f of [...entryFrames(x), ...(x.cancelledEntries || []).map((a) => a.entry)])
         for (const r of [f, ...(f.revisions || [])])
           for (const key of r.fileIds || []) {
             if (!links.has(key)) links.set(key, new Set());
@@ -3623,6 +3846,7 @@
       refresh(updated);
       updated.at = now();
     }
+    if (!approveImpact(overallImpact(updated), enable ? 'Возобновить рейтинг?' : 'Приостановить рейтинг?')) return;
     busy = true;
     try {
       await store({ ...db, items: db.items.map((r) => (r === source ? updated : r)) }, writes, [], key);
@@ -3779,18 +4003,9 @@
         !x._overall && star(x),
       ) +
       '</div></section>';
-    return (
-      '<div class="rd-board" data-view="' +
-      e(x.id) +
-      '">' +
-      heading +
-      sub +
-      (dateBanner(x) || '') +
-      (x.reviewRoster && writable
-        ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
-        : '') +
-      (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
-      (leaders.length
+    const summary = me().role === 'school-director'
+      ? rdDirectorSummary(x, matched.find(current))
+      : (leaders.length
         ? '<div class="rd-leaders">' + leaders.map((p, i) => rdLeader(x, p, i)).join('') + '</div>'
         : matched.length
           ? info(
@@ -3805,7 +4020,19 @@
           : '') +
       '<div class="rd-strip">' +
       rdStrip(x, matched, filtered) +
-      '</div>' +
+      '</div>';
+    return (
+      '<div class="rd-board" data-view="' +
+      e(x.id) +
+      '">' +
+      heading +
+      sub +
+      (dateBanner(x) || '') +
+      (x.reviewRoster && writable
+        ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
+        : '') +
+      (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
+      summary +
       board +
       '</div>'
     );
@@ -3838,7 +4065,7 @@
     const shift = change(p.score, old?.score);
     const overview = () =>
       '<div class="rd-kpis">' +
-      kpi('Балл', zoneScore(x, p.score), shift == null ? '—' : rdChange(shift) + ' к прошлому результату') +
+      kpi('Балл', zoneScore(x, p), shift == null ? '—' : rdChange(shift) + ' к прошлому результату') +
       kpi(
         school && x.org === 'ministry' ? 'В республике' : 'Место',
         p.place ? '№' + num(p.place) : '—',
@@ -4757,7 +4984,7 @@
   // An observer sees up-to-date totals without writing to the author's record.
   function liveResults(x) {
     if (x?.published && !x._frame && !x._rows)
-      return { ...x, ...x.published, zones: x.zones, zoneOrder: x.zoneOrder, title: x.title, day: x.latestDay };
+      return { ...x, ...x.published, ...liveZoneSettings(x, x.published), title: x.title, day: x.latestDay };
     if (x && localFields(x).length) return x;
     if (!x || !usesOrders(x) || lifecycle(x) !== 1 || x.reviewRoster || x._frame) return x;
     if (x.day === date() && x.revOrders === orderRevision()) return x;
@@ -4915,6 +5142,9 @@
         { day: date(), values: { ...weightBook(date()), [x.id]: 1 } },
       ];
     }
+    if (s !== 0 && record &&
+      !approveImpact(overallImpact(x, next.schoolWeights?.findLast((r) => r.day <= date())?.values), 'Сохранить настройки?'))
+      return;
     busy = true;
     try {
       await store(next, writes);
@@ -4924,6 +5154,10 @@
     const backToList = listEditing || x.status === 2;
     const previous = rdReturn;
     reset();
+    if (!old?.status && canUpdate(x)) {
+      id = x.id;
+      return selectUpdate(x.id);
+    }
     if (backToList) {
       id = previous && previous !== x.id ? previous : overallId;
       panel = 'rd-list';
@@ -6375,6 +6609,42 @@
   const defaultZones = { 2: [75], 3: [50, 75], 4: [40, 60, 80], 5: [20, 40, 60, 80] };
   const zoneNames = ['Красная', 'Оранжевая', 'Жёлтая', 'Светло-зелёная', 'Зелёная'];
   const zoneColors = ['#d84a46', '#e88731', '#dfab19', '#8ab948', '#218461'];
+  const scoreAxis = { min: 0, max: 100, reversed: false };
+  const metricZones = (x) => x.zoneBasis === 'metric' && x.ms.length === 1;
+  const zoneUnit = (m) => m.unit === 'percent' ? ' %' : m.unit === 'count' ? ' шт.' : '';
+  const zoneNumber = (n) => n.toLocaleString('ru-RU', { useGrouping: false, maximumFractionDigits: 8 });
+  function zoneAxis(x) {
+    if (!metricZones(x)) return scoreAxis;
+    const { min, max, dir } = x.ms[0];
+    return { min, max, reversed: dir === -1 };
+  }
+  function liveZoneSettings(live, data) {
+    // A changed single metric only takes effect when the new inputs are published.
+    const useSaved = metricZones(live) && (data.ms.length !== 1 ||
+      ['id', 'min', 'max', 'unit', 'dir'].some((k) => live.ms[0][k] !== data.ms[0][k]));
+    const settings = useSaved ? data : live;
+    return { zones: settings.zones, zoneOrder: settings.zoneOrder, zoneBasis: settings.zoneBasis || 'score' };
+  }
+  function alignZones(x, basis, count) {
+    // Legacy ratings always used points. New single metrics start in their actual units.
+    const previous = x.zoneDomain || scoreAxis;
+    const preferred = basis || x.zoneBasis || (x.status || x.wizardStep === 5 ? 'score' : 'metric');
+    x.zoneBasis = x.ms.length === 1 ? preferred : 'score';
+    const axis = zoneAxis(x);
+    if (!count && previous.min === axis.min && previous.max === axis.max && previous.reversed === axis.reversed)
+      return;
+    const fresh = count || !limits(x).every(Number.isFinite);
+    const from = fresh ? scoreAxis : previous;
+    const cuts = fresh ? defaultZones[count || limits(x).length + 1] : limits(x);
+    const flip = from.reversed !== axis.reversed;
+    if (previous.reversed !== axis.reversed) x.zoneOrder = x.zoneOrder === 'desc' ? 'asc' : 'desc';
+    x.zones = cuts.map((cut) => {
+      const ratio = (cut - from.min) / (from.max - from.min);
+      return +(axis.min + (flip ? 1 - ratio : ratio) * (axis.max - axis.min)).toFixed(8);
+    });
+    if (flip) x.zones.reverse();
+    x.zoneDomain = axis;
+  }
   function limits(x) {
     return x.zones || defaultZones[3];
   }
@@ -6382,28 +6652,38 @@
     const colors = palettes[limits(x).length + 1];
     return x.zoneOrder === 'desc' ? [...colors].reverse() : colors;
   }
-  function zoneAt(x, n) {
-    return zonePalette(x)[limits(x).filter((v) => n >= v).length];
+  function zoneAt(x, p) {
+    const n = metricZones(x) ? p.vals[0] : p.score;
+    if (!Number.isFinite(n)) return null;
+    // Include a boundary on the same side when switching from a lower-is-better metric to points.
+    const reverse = metricZones(x) && x.ms[0].dir === -1;
+    return zonePalette(x)[limits(x).filter((v) => reverse ? n > v : n >= v).length];
   }
-  function zoneScore(x, n) {
-    if (n == null) return '—';
-    const z = zoneAt(x, n);
+  function zoneTitle(x, p, z) {
+    if (z == null) return 'Нет значения показателя';
+    return zoneNames[z] + ' зона' + (metricZones(x) ? ' · ' + num(p.vals[0]) + zoneUnit(x.ms[0]) : '');
+  }
+  function zoneScore(x, p) {
+    if (p.score == null) return '—';
+    const z = zoneAt(x, p);
+    if (z == null) return num(p.score);
     return (
       '<span class="sz-dot" style="background:' +
       zoneColors[z] +
       '" title="' +
-      zoneNames[z] +
-      ' зона"></span>' +
-      num(n)
+      zoneTitle(x, p, z) +
+      '"></span>' +
+      num(p.score)
     );
   }
   function zoneProblem(x) {
-    const cuts = limits(x);
+    const cuts = limits(x), { min, max } = zoneAxis(x);
     for (const [i, n] of cuts.entries()) {
       if (n === '' || n == null) return { index: i, message: 'Заполните границу между зонами.' };
       if (!Number.isFinite(n))
-        return { index: i, message: 'Введите число с точностью до двух знаков после запятой.' };
-      if (n <= 0 || n >= 100) return { index: i, message: 'Укажите границу от 0,01 до 99,99.' };
+        return { index: i, message: 'Введите числовую границу зоны.' };
+      if (n <= min || n >= max)
+        return { index: i, message: 'Граница должна быть больше ' + zoneNumber(min) + ' и меньше ' + zoneNumber(max) + '.' };
       if (i && n <= cuts[i - 1]) return { row: i, message: 'Верхняя граница зоны должна быть больше нижней.' };
     }
     return null;
@@ -6412,8 +6692,8 @@
     return zoneProblem(x)?.message || '';
   }
   function zoneBar(x, legend = true) {
-    const cuts = limits(x),
-      points = [0, ...cuts, 100];
+    const cuts = limits(x), { min, max } = zoneAxis(x),
+      points = [min, ...cuts, max];
     const problem = zoneError(x);
     if (problem) return '<div class="bad" role="alert">' + problem + '</div>';
     const palette = zonePalette(x);
@@ -6425,13 +6705,14 @@
             '<span style="background:' +
             zoneColors[z] +
             ';width:' +
-            round(points[i + 1] - points[i]) +
+            round(100 * (points[i + 1] - points[i]) / (max - min)) +
             '%"></span>',
         )
         .join('') +
       '</div>';
     if (!legend) return bar;
     return (
+      sm(metricZones(x) ? 'По значению показателя · ' + metricLabel(x.ms[0]) + zoneUnit(x.ms[0]) : 'По итоговому баллу') +
       bar +
       '<div class="sz-key">' +
       palette
@@ -6441,9 +6722,9 @@
             zoneDot(z) +
             zoneNames[z] +
             ' · от ' +
-            num(points[i]) +
+            zoneNumber(points[i]) +
             ' до ' +
-            num(points[i + 1]) +
+            zoneNumber(points[i + 1]) +
             '</span>',
         )
         .join('') +
@@ -6456,11 +6737,33 @@
   function invalidZoneField(problem, cut, row) {
     return problem?.index === cut || problem?.row === row;
   }
+  function zonePreview(x) {
+    const bar = zoneBar(x, false);
+    if (zoneError(x) || x.ms.length !== 1) return bar;
+    const m = x.ms[0];
+    const value = m.min + (m.max - m.min) * (m.dir === -1 ? 0.05 : 0.95);
+    const sample = Math.max(m.min, Math.min(m.max, m.unit === 'count' ? Math.round(value) : round(value)));
+    const row = calc({ ...x, _rows: null, people: [{ id: 'example' }], values: { example: { [m.id]: sample } } })[0];
+    const z = zoneAt(x, row);
+    if (z == null) return bar;
+    return bar + '<div class="sz-example"><span>Пример</span><b>' +
+      zoneNumber(sample) + zoneUnit(m) + '</b> → <b>' + num(row.score) + ' ' +
+      plural(row.score, ['балл', 'балла', 'баллов']) + '</b> → <b>' + zoneDot(z) + zoneNames[z] + ' зона</b></div>';
+  }
   function wizardZones(x) {
+    alignZones(x);
     const cuts = limits(x),
       palette = zonePalette(x),
-      points = [0, ...cuts, 100],
+      { min, max } = zoneAxis(x),
+      points = [min, ...cuts, max],
       problem = zoneProblem(x);
+    const scale = x.ms.length === 1
+      ? field('Как определять зону', sel('zoneBasis', [
+          ['metric', 'По значению показателя'],
+          ['score', 'По итоговому баллу'],
+        ], x.zoneBasis))
+      : '<b>Зоны по итоговому баллу</b>';
+    const unit = metricZones(x) ? zoneUnit(x.ms[0]) : '';
     const order = (value, first) =>
       `<button type="button" data-r="zone-order" data-v="${value}" aria-pressed="${first === palette[0]}">${zoneDot(first)}Сначала ${zoneNames[first].toLowerCase()}</button>`;
     const bound = (i, lower) => {
@@ -6470,7 +6773,7 @@
       const label = zoneNames[palette[i]] + ' зона, ' + (lower ? 'от' : 'до');
       return input(
         (lower ? 'zoneFrom' : 'zone') + i,
-        Number.isFinite(value) ? num(value) : (value ?? ''),
+        Number.isFinite(value) ? zoneNumber(value) : (value ?? ''),
         'type="text" inputmode="decimal" autocomplete="off" aria-label="' +
           label +
           '" ' +
@@ -6480,6 +6783,7 @@
       );
     };
     return `<div class="sz-editor">
+        ${scale}
         <div class="sz-settings">
           ${field('Количество зон', sel('zoneCount', [2, 3, 4, 5], palette.length))}
           <div class="sz-order" role="group" aria-labelledby="sz-order-label">
@@ -6487,9 +6791,9 @@
             <div>${order('asc', 0)}${order('desc', 4)}</div>
           </div>
         </div>
-        <div id="sz-preview">${zoneBar(x, false)}</div>
+        <div id="sz-preview" aria-live="polite">${zonePreview(x)}</div>
         <div class="sz-ranges">
-          <div class="sz-range-head"><span>Зона</span><span>От</span><span>До</span></div>
+          <div class="sz-range-head"><span>Зона</span><span>От${unit}</span><span>До${unit}</span></div>
           ${palette
             .map(
               (z, i) =>
@@ -6500,10 +6804,10 @@
       </div>`;
   }
   function changeZoneBound(el) {
-    // One shared threshold between adjacent zones keeps the full 0–100 scale continuous.
+    // Adjacent zones share a single threshold in the selected units.
     const index = Number(el.dataset.cut),
       raw = el.value.trim();
-    const value = /^-?\d+(?:[.,]\d{1,2})?$/.test(raw) ? Number(raw.replace(',', '.')) : raw;
+    const value = /^-?\d+(?:[.,]\d{1,8})?$/.test(raw) ? Number(raw.replace(',', '.')) : raw;
     edit.zones[index] = value;
     const problem = zoneProblem(edit);
     for (const peer of document.querySelectorAll('#rr .sz-editor [data-cut]')) {
@@ -6513,14 +6817,15 @@
         String(invalidZoneField(problem, +peer.dataset.cut, +peer.parentElement.dataset.zone)),
       );
     }
-    $('#sz-preview').innerHTML = zoneBar(edit, false);
+    $('#sz-preview').innerHTML = zonePreview(edit);
   }
   document.addEventListener('change', ({ target }) => {
     if (!edit || !target.matches('#rr .sz-editor [data-cut]')) return;
     const value = edit.zones[+target.dataset.cut];
-    if (!Number.isFinite(value) || value <= 0 || value >= 100) return;
+    const { min, max } = zoneAxis(edit);
+    if (!Number.isFinite(value) || value <= min || value >= max) return;
     for (const field of target.closest('.sz-editor').querySelectorAll('[data-cut]'))
-      if (field.dataset.cut === target.dataset.cut) field.value = num(value);
+      if (field.dataset.cut === target.dataset.cut) field.value = zoneNumber(value);
   });
   function refreshZones(focus) {
     $('.sz-editor').outerHTML = wizardZones(edit);
@@ -6542,6 +6847,7 @@
           pair('<h3>' + e(x.title) + '</h3>', btn('w-step', 'Изменить', 'bare', 1)),
           x.desc && sm(x.desc),
           pair('Учитывается в главном рейтинге', '<b>' + (x.includeOverall ? 'Да' : 'Нет') + '</b>'),
+          previewCoverage(x),
           pair(pretty(x.start) + ' – ' + pretty(x.end), btn('w-step', 'Школы · ' + x.people.length, 'bare', 2)),
         ) +
         '</div>',
@@ -6603,7 +6909,8 @@
       (wStep === 1 ? btn('cancel', 'Отмена', 'bare') : btn('w-back', '← Назад', 'bare')) +
       (!id || x.status === 0 ? btn('draft', 'Сохранить черновик') : '') +
       (wStep === 6
-        ? btn('save', id && x.status ? 'Сохранить настройки' : 'Создать рейтинг', 'primary')
+        ? btn('save', id && x.status ? 'Сохранить настройки' :
+            localFields(x).length && x.start <= date() ? 'Создать и внести данные' : 'Создать рейтинг', 'primary')
         : btn('w-next', wStep === 5 ? 'Проверить →' : 'Далее →', 'primary')) +
       '</div></div></div>'
     );
@@ -6662,6 +6969,7 @@
         if (![1, -1].includes(m.dir)) throw Error('Укажите лучший результат.');
       }
       validate(x, false);
+      alignZones(x);
     }
     if (n === 5) {
       if (zoneError(x)) throw Error(zoneError(x));
@@ -7311,7 +7619,7 @@
       v = datePanel();
     }
     if (panel === 'update' || panel === 'update-review') {
-      t = panel === 'update' ? 'Обновить показатели' : 'Проверка данных';
+      t = panel === 'update' ? (updateSession.base.latestDay ? 'Обновить показатели' : 'Внести данные') : 'Проверка данных';
       wide = panel === 'update-review';
       v = updatePanel();
     }
@@ -7321,7 +7629,7 @@
         return versionsPanel(get());
       return versionDialog(
         get(),
-        'Опубликованная редакция',
+        r2Revision.key.startsWith('cancelled|') ? 'Отменённое обновление' : 'Опубликованная редакция',
         btn('r2-history', rdIcon('chevron', 16) + 'К версиям', 'r2-version-back'),
         r2Revision.content,
         true,
@@ -7723,6 +8031,8 @@
         return selectUpdate(get()?.id, null, v);
       case 'r2-history':
         return showVersions();
+      case 'r2-undo':
+        return undoLatest(x, v);
       case 'r2-version':
         return revisionPanel(v);
       case 'r2-file':
@@ -7987,6 +8297,11 @@
         edit.values = {};
         edit.origins = {};
         delete edit.latestDay;
+        delete edit.published;
+        delete edit.entryDraft;
+        delete edit.lastUpdateKey;
+        delete edit.cancelledEntries;
+        edit.includeOverall = false;
         delete edit.membership;
         delete edit.availability;
         delete edit.demo30;
@@ -8342,6 +8657,9 @@
       if (panel === 'update' && k === 'r2-mode') {
         updateSession.mode = v;
         updateSession.choseMode = true;
+        $('#r2-mode-help').textContent = modeHelp(updateSession);
+        const repeat = $('#r2-repeat');
+        if (repeat) repeat.hidden = v !== 'partial' || !!frameFor(updateSession.base, updateSession.day);
         return;
       }
       if (panel === 'update-review' && k === 'r2-reason') {
@@ -8350,9 +8668,11 @@
       }
       if (panel === 'update' && k === 'entryDay') {
         updateSession.day = v;
-        $('#r2-existing').innerHTML = dayNotice(updateSession);
-        if (!updateSession.choseMode)
-          $('[data-f=r2-mode]').value = updateSession.mode = frameFor(updateSession.base, v) ? 'partial' : 'full';
+        updateSession.choseMode = false;
+        updateSession.mode = defaultMode(updateSession.base, v);
+        $('#r2-existing').innerHTML = updateOptions(updateSession);
+        const repeat = $('#r2-repeat');
+        if (repeat) repeat.hidden = updateSession.mode !== 'partial' || !!frameFor(updateSession.base, v);
         return;
       }
       if (panel === 'import' && k === 'source-table' && fileAdmin()) {
@@ -8457,8 +8777,12 @@
       }
       const notice = $('#wz-error');
       if (notice?.firstChild) notice.replaceChildren();
+      if (k === 'zoneBasis') {
+        alignZones(edit, v);
+        return refreshZones('[data-f="zoneBasis"]');
+      }
       if (k === 'zoneCount') {
-        edit.zones = [...defaultZones[v]];
+        alignZones(edit, edit.zoneBasis, +v);
         return refreshZones('[data-f="zoneCount"]');
       }
       if (el.hasAttribute('data-cut')) return changeZoneBound(el);

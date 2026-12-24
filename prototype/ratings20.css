@@ -104,10 +104,100 @@
   width: 32px;
   height: 32px;
 }
+.rr .sz-example {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  align-items: center;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f7f8fa;
+  font-size: 13px;
+  color: #60656d;
+}
+.rr .sz-example b {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: #1d2826;
+  font-weight: 600;
+}
 .rr .r2-title {
   font-size: 16px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+.rr #r2-existing:empty, .rr #r2-repeat[hidden] {
+  display: none;
+}
+.rr #r2-mode-help {
+  margin: -6px 0 0;
+}
+.rr .r2-impact {
+  display: grid;
+  gap: 4px;
+  padding: 12px 15px;
+  line-height: 1.45;
+  color: #233832;
+  background: #f4f6f5;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.rr .r2-impact.warn {
+  background: #fff6db;
+  color: #684803;
+  border: 1px solid #f1d78f;
+}
+.rr .r2-consequences {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.rr .r2-effect-list,
+.rr .r2-undo-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+.rr .r2-effect-list span {
+  color: var(--mute);
+  font-size: 13px;
+}
+.rr .r2-effect-list b {
+  color: #172e28;
+  margin-left: 4px;
+}
+.rr .r2-undo-tools {
+  gap: 6px 12px;
+}
+.rr .r2-undo-tools button {
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.rr .r2-versions .r2-undo-log {
+  min-width: 0;
+  padding: 10px 16px;
+  background: #f7f8fa;
+  border-radius: 12px;
+}
+.rr .r2-versions .r2-undo-log summary {
+  justify-content: flex-start;
+  cursor: pointer;
+}
+.rr .r2-versions .r2-undo-log summary::before {
+  content: '›';
+  font-size: 19px;
+}
+.rr .r2-versions .r2-undo-log[open] summary::before {
+  transform: rotate(90deg);
+}
+.rr .r2-undo-log .r2-change {
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), auto));
 }
 .rr .r2-methods {
   display: grid;
@@ -157,6 +247,9 @@
 .rr .drawer.wide:has(.r2-grid, .r2-stats) .tbl {
   max-height: calc(100dvh - 335px);
   min-height: min(160px, 35vh);
+}
+.rr .drawer.wide:has(.r2-stats) .tbl {
+  max-height: max(160px, calc(90dvh - 430px));
 }
 .rr .r2-stats {
   display: grid;
@@ -1193,5 +1286,61 @@
   }
   .rr .rd-list-dialog .rd-modal-header button.bare {
     padding: 6px;
+  }
+}
+
+.rr .rd-director {
+  display: grid;
+  grid-template-columns: minmax(365px, 2fr) minmax(0, 3fr);
+  gap: 15px;
+}
+.rr .rd-director .rd-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 22px;
+}
+.rr .rd-director .rd-kpi:nth-child(3) {
+  border-left: none;
+}
+.rr .rd-director .rd-kpi b {
+  font-size: clamp(17px, 1.8cqw, 21px);
+}
+.rr .rd-director .rd-art {
+  width: 43%;
+}
+.rr .rd-own-numbers {
+  display: flex;
+  gap: clamp(13px, 2cqw, 30px);
+  margin-top: auto;
+  font-weight: 500;
+  font-size: 12px;
+}
+.rr .rd-own-numbers .rd-points {
+  margin-top: 5px;
+  font-size: clamp(19px, 2.2cqw, 28px);
+}
+@container (max-width:780px) {
+  .rr .rd-director {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .rr .rd-director .rd-art {
+    max-height: 85%;
+    width: auto;
+    max-width: 39%;
+  }
+  .rr .rd-director .rd-stats {
+    row-gap: 15px;
+  }
+}
+@container (max-width:420px) {
+  .rr .rd-director .rd-art {
+    max-width: 32%;
+    opacity: .8;
+  }
+  .rr .rd-own-numbers {
+    font-size: 11px;
+  }
+  .rr .rd-director .rd-kpi small {
+    font-size: 11px;
   }
 }
