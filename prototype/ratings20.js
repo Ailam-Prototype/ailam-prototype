@@ -1323,6 +1323,7 @@
     }
   }
   const entrySchema = (x) => JSON.stringify([x.people.map((p) => p.id), x.ms, x.start, x.end, x.miss]);
+  const firstEntry = (x) => !x.published && !x.latestDay && !entryFrames(x).length;
   function matchesEntrySchema(schema, x) {
     const current = entrySchema(x);
     if (schema === current) return true;
@@ -1583,6 +1584,8 @@
       if (panel === 'values') flushGrid();
       if (x.entryDraft && !s.resume && !confirm('Заменить черновик за ' + pretty(x.entryDraft.day) + '?')) return;
       const { values, origins, pendingFiles, importScheme } = edit;
+      // A unit selected during the first import belongs to the draft until publication.
+      const newUnits = firstEntry(x) && entrySchema(edit) !== entrySchema(x);
       y.entryDraft = {
         fileRef: s.fileRef,
         day: s.day,
@@ -1590,9 +1593,9 @@
         mode: s.mode,
         manual: s.manual,
         reason: s.reason,
-        schema: entrySchema(edit),
+        schema: entrySchema(newUnits ? x : edit),
         dependency: s.prior?.key || '',
-        input: copy({ values, origins, pendingFiles, importScheme }),
+        input: copy({ values, origins, pendingFiles, importScheme, ...(newUnits ? { ms: edit.ms } : {}) }),
       };
     }
     busy = true;
@@ -1627,6 +1630,7 @@
       frozen = copy(edit);
     compactInput(frozen);
     markData(frozen);
+    if (firstEntry(x)) y.ms = copy(frozen.ms);
     inheritDates(x, y, writes);
     addEntry(
       y,
@@ -5863,6 +5867,7 @@
       clear: false,
       fractions,
       asFraction: new Set(),
+      asNumber: new Set(),
       duplicate: [...new Set(duplicate)],
       header,
       signature,
@@ -5881,15 +5886,27 @@
       return 'Допустимо от ' + num(lo) + ' до ' + num(hi) + (m.unit === 'percent' ? ' %.' : '.');
     return '';
   }
+  function fdMetrics() {
+    return imp.ms.map((m, k) =>
+      imp.asNumber.has(k) ? wzUnit({ ...m, explicitUnit: true }, 'number', false) : m,
+    );
+  }
   function fdInspect() {
-    const { idcol, key, ms, map, rows, offset } = imp;
+    const { idcol, key, map, rows, offset } = imp;
+    const ms = fdMetrics();
     const errors = [],
       updates = [],
       choices = [],
       mapped = map.filter((j) => j >= 0),
       columns = [idcol, key, ...mapped].filter((j) => j >= 0);
-    const fail = (n, t) => errors.push([n, t]);
-    const result = { errors, updates, choices, empty: 0, changed: 0, cols: new Set(), filled: 0, formulas: 0 };
+    const details = [], decimals = new Map();
+    const fail = (n, t, decimalField) => {
+      const error = [n, t];
+      errors.push(error);
+      if (decimalField != null) decimals.set(decimalField, (decimals.get(decimalField) || 0) + 1);
+      else if (details.length < 5) details.push(error);
+    };
+    const result = { errors, details, updates, choices, ms, decimals, empty: 0, changed: 0, cols: new Set(), filled: 0, formulas: 0 };
     for (const err of Object.values(imp.header.errors)) fail(imp.header.n, err);
     for (const t of imp.duplicate)
       fail(imp.header.n, 'Заголовок «' + t + '» повторяется. Укажите разные названия столбцов.');
@@ -5973,7 +5990,8 @@
         }
         const problem = fdCheckValue(m, v, percent.has(j));
         if (problem) {
-          fail(n, XLSX.utils.encode_col(offset + j) + n + ' · ' + p.name + ' · ' + m.name + ' · ' + problem);
+          const decimal = m.unit === 'count' && !percent.has(j) && Number.isFinite(v) && v >= 0 && !Number.isInteger(v);
+          fail(n, XLSX.utils.encode_col(offset + j) + n + ' · ' + p.name + ' · ' + m.name + ' · ' + problem, decimal ? k : null);
           continue;
         }
         cells.push([m.id, v, j]);
@@ -5985,6 +6003,24 @@
     }
     if (!errors.length && !result.filled && !result.changed) fail(0, 'Нет значений для импорта.');
     return result;
+  }
+  function fdUnitChoice(result, k) {
+    if (imp.asNumber.has(k)) return row(btn('file-count', 'Вернуть «Количество, шт.»', 'bare', k));
+    if (!result.decimals.has(k)) return '';
+    const column = XLSX.utils.encode_col(imp.offset + imp.map[k]);
+    const message = 'В столбце ' + column + ' есть дробные значения (' + result.decimals.get(k) +
+      '). «Количество, шт.» принимает только целые числа.';
+    if (firstEntry(updateSession.base) && !updateSession.base.entryDraft)
+      return info(pair(message, btn('file-number', 'Использовать «Число»', '', k)));
+    return info(message + (updateSession.exact || updateSession.day < updateSession.base.latestDay
+      ? ' Для этой версии выберите столбец с целыми значениями.'
+      : ' Для дробных значений выберите «Число» в настройках показателя.'));
+  }
+  function fdPreview(value, n, j) {
+    if (!Number.isFinite(value) || Number.isInteger(value)) return e(value);
+    const cell = imp.book.Sheets[imp.sheet][XLSX.utils.encode_cell({ r: n - 1, c: imp.offset + j })];
+    if (!/^0\.0+$/.test(cell?.z) || !cell.w || Number.isInteger(Number(cell.w))) return e(value);
+    return '<span title="' + e(value) + '">' + e(cell.w.replace('.', ',')) + '</span>';
   }
   function importUI() {
     const head = [
@@ -6007,9 +6043,10 @@
       pair('<b>Столбцы файла</b>', imp.reuse && tag('Сохранённое сопоставление')),
       grid(field('ID школы', sel('idcol', opts, imp.idcol)), field('Название школы', sel('key', opts, imp.key))),
       grid(
-        ...imp.ms.map((m, k) =>
+        ...result.ms.map((m, k) =>
           box(
             field(label(m), sel('map' + k, opts, imp.map[k])),
+            fdUnitChoice(result, k),
             m.unit === 'percent' &&
               imp.fractions.has(imp.map[k]) &&
               tick('fractions' + k, 'В столбце доли от 0 до 1 (0,94 = 94%)', imp.asFraction.has(k)),
@@ -6020,7 +6057,7 @@
       imp.rows.length > 5 && sm('Первые 5 строк из ' + imp.rows.length),
       table(
         ['№', ...imp.h],
-        imp.rows.slice(0, 5).map(({ r, n }) => tr([n, ...r.map(e)])),
+        imp.rows.slice(0, 5).map(({ r, n }) => tr([n, ...r.map((v, j) => fdPreview(v, n, j))])),
       ),
       ...result.choices.map(({ n, why, name, id, known, candidates }) => {
         const list = [...new Set([known, ...candidates, ...edit.people].filter(Boolean))];
@@ -6049,11 +6086,10 @@
         ),
       result.errors.length
         ? box(
-            '<div class="err"><b>Ошибок — ' +
+            result.details.length > 0 && '<div class="err"><b>Ошибок — ' +
               result.errors.length +
               '</b><br>' +
-              result.errors
-                .slice(0, 5)
+              result.details
                 .map(([n, t]) => e((n ? 'Строка ' + n + ' · ' : '') + t))
                 .join('<br>') +
               '</div>',
@@ -6097,12 +6133,21 @@
       case 'file-reset':
         imp.replacements.clear();
         break;
+      case 'file-number':
+      case 'file-count': {
+        const x = updateSession?.base;
+        if (panel !== 'import' || !imp?.rows || !canUpdate(x) || !firstEntry(x) || x.entryDraft) return false;
+        if (a === 'file-count') imp.asNumber.delete(+v);
+        else if (fdInspect().decimals.has(+v)) imp.asNumber.add(+v);
+        break;
+      }
       case 'applyfile': {
         if (!updateSession || !imp?.rows || panel !== 'import' || !edit) throw Error('Выберите файл.');
         const res = fdInspect();
         if (res.errors.length) throw Error(res.errors[0][1]);
         if (!res.cols.size) throw Error('Нет значений для импорта.');
         const stamp = addOriginal(edit, imp, res);
+        for (const k of imp.asNumber) Object.assign(imp.ms[k], res.ms[k]);
         updateSession.fileRef = stamp.file;
         edit.importScheme = {
           signature: imp.signature,
@@ -6159,6 +6204,7 @@
       const column = +k.slice(3);
       imp.map[column] = +v;
       imp.asFraction.delete(column);
+      imp.asNumber.delete(column);
     } else if (k.startsWith('fractions')) {
       const column = +k.slice(9);
       if (el.checked) imp.asFraction.add(column);
