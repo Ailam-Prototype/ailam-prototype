@@ -2645,8 +2645,7 @@
       rdTrend(x, p) +
       '</section><section><h3>Профиль результатов</h3>' +
       rdProfile(x, p, list) +
-      '</section></div>' +
-      rdInsights(x, p, list);
+      '</section></div>';
     return (
       '<div class="shade rd-overlay rd-card-shade"><section class="drawer rd-modal rd-card" role="dialog" aria-modal="true" aria-labelledby="rd-title">' +
       '<div class="rd-modal-header"><div class="rd-identity"><span class="rd-symbol">' +
@@ -3125,84 +3124,6 @@
         .join('') +
       sm('Баллы по шкале от 0 до 100. Прочерк означает, что значения нет.') +
       '</div>'
-    );
-  }
-  function rdInsights(x, p, list) {
-    const metrics = rdPStats(x, p);
-    const valid = metrics.filter((m) => Number.isFinite(m.score));
-    const best = valid.slice().sort((a, b) => b.score - a.score)[0];
-    const opportunity = valid.filter((m) => Number.isFinite(m.reserve)).sort((a, b) => b.reserve - a.reserve)[0];
-    let notes = '';
-    if (best)
-      notes +=
-        '<p><b>' +
-        (valid.length > 1 ? 'Сильная сторона' : 'Результат') +
-        '</b> · ' +
-        e(best.name) +
-        ' — ' +
-        num(best.score) +
-        ' из 100.</p>';
-    if (opportunity?.reserve > 0) {
-      notes +=
-        '<p><b>' +
-        (valid.length > 1 ? 'Наибольший резерв' : 'Резерв') +
-        '</b> · ' +
-        (valid.length > 1 ? e(opportunity.name) + '. ' : '') +
-        'Вклад в итоговый балл можно увеличить с ' +
-        num(opportunity.credit) +
-        ' до ' +
-        num(opportunity.m.w) +
-        ' (' +
-        e(rdSigned(opportunity.reserve)) +
-        ').</p>';
-    } else if (opportunity && valid.length === metrics.length) {
-      notes += '<p>По всем показателям получен максимальный вклад.</p>';
-    }
-    const missing = metrics.filter((m) => !Number.isFinite(m.score));
-    if (missing.length) {
-      notes +=
-        '<p><b>Нет данных</b> · ' +
-        e(missing.map((item) => item.name).join(', ')) +
-        '. ' +
-        (x.miss === 'Ноль за показатель'
-          ? 'За пропущенные значения начислено 0 баллов.'
-          : 'Для определения места нужны все показатели.') +
-        '</p>';
-    }
-    const insight = notes ? '<div class="rd-p-note">' + notes + '</div>' : '';
-    if (x.type !== 0) return insight;
-    const school = rdSchool(p);
-    if (!school?.schoolType || !(Number(school.size) > 0)) return insight;
-    const peers = list.filter((row) => {
-      if (row.id === p.id || !Number.isFinite(row.score)) return false;
-      const other = rdSchool(row);
-      return (
-        other?.schoolType === school.schoolType &&
-        other.size > 0 &&
-        Math.abs(other.size - school.size) <= school.size * 0.25
-      );
-    });
-    const mean = peers.length ? peers.reduce((sum, row) => sum + row.score, 0) / peers.length : null;
-    const comparison = !peers.length
-      ? 'Нет других доступных школ с похожими параметрами и рассчитанным баллом.'
-      : 'Средний балл группы — <b>' +
-        num(mean) +
-        '</b>' +
-        (Number.isFinite(p.score) ? ' · разница ' + rdChange(round(p.score - mean)) : '');
-    return (
-      '<div class="rd-p-insights">' +
-      insight +
-      '<div class="rd-p-peers"><h3>Сопоставимая группа</h3><p>' +
-      comparison +
-      '</p>' +
-      sm(
-        'Тип организации — ' +
-          school.schoolType +
-          '. Число учеников отличается не более чем на 25%. Других школ в группе — ' +
-          num(peers.length) +
-          '.',
-      ) +
-      '</div></div>'
     );
   }
   function rdAccrual(x, p) {
