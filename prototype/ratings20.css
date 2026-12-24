@@ -898,3 +898,29 @@
   min-width: 5px;
   border-radius: 50%;
 }
+
+.rr .rd-bounds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 15px;
+  min-width: 0;
+  color: #686b74;
+  font-size: 13px;
+}
+.rr .rd-bounds > span {
+  grid-column: 1 / -1;
+}
+.rr .rd-bounds label {
+  position: relative;
+}
+.rr .rd-bounds label span {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.rr .rd-bounds input {
+  padding-left: 42px;
+  min-width: 0;
+}

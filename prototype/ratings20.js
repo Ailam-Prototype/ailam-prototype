@@ -2703,22 +2703,42 @@
       (!f.max || (p.score != null && p.score <= +f.max))
     );
   }
-  function sizeRange(all, f) {
-    const max = Math.max(1, ...all.map((s) => +s.size || 0)),
-      a = +f.sizeFrom || 0,
-      b = +(f.sizeTo || max);
+  function rdBounds(title, from, to, f) {
+    const score = from === 'min';
+    const bound = (key, label) => {
+      const attrs = score
+        ? 'type="number" step="any" min="0" max="100" placeholder="' + (key === from ? 0 : 100) + '"'
+        : 'type="text" inputmode="numeric" autocomplete="off"';
+      const name = (score ? 'Балл ' : 'Учеников ') + label.toLowerCase();
+      return (
+        '<label><span>' +
+        label +
+        '</span>' +
+        input('rd-' + key, f[key] ?? '', attrs + ' aria-label="' + name + '"') +
+        '</label>'
+      );
+    };
     return (
-      '<div class="rs-size">' +
-      pair('Количество учеников', '<b id="rs-bounds">' + num(a) + ' – ' + num(b) + '</b>') +
-      '<div class="rs-track" style="--a:' +
-      (100 * a) / max +
-      '%;--b:' +
-      (100 * b) / max +
-      '%">' +
-      input('rd-sizeFrom', a, 'aria-label="Учеников от" type="range" min="0" max="' + max + '"') +
-      input('rd-sizeTo', b, 'aria-label="Учеников до" type="range" min="0" max="' + max + '"') +
-      '</div></div>'
+      '<div class="rd-bounds" role="group" aria-label="' +
+      title +
+      '"><span>' +
+      title +
+      '</span>' +
+      bound(from, 'От') +
+      bound(to, 'До') +
+      '</div>'
     );
+  }
+  function pupilBound(key) {
+    const control = $('[data-f="rd-' + key + '"]');
+    const raw = control.value.trim();
+    if (!raw) return '';
+    const n = Number(raw.replace(/\s/g, ''));
+    if (!/^\d+(?:\s\d{3})*$/.test(raw) || !Number.isSafeInteger(n)) {
+      control.focus();
+      throw Error('Количество учеников должно быть целым числом от нуля.');
+    }
+    return String(n);
   }
   const rdTrendOpts = [
     ['1', 'Рост'],
@@ -2736,18 +2756,10 @@
       grid(
         field('Управление образования', sel('rd-uo', options('uo'), f.uo)),
         field('Населённый пункт', sel('rd-town', options('town'), f.town)),
-        field('Динамика места', sel('rd-trend', [['', 'Любая'], ...rdTrendOpts], f.trend)),
-        field(
-          'Балл от',
-          input('rd-min', f.min ?? '', 'type="number" step="any" min="0" max="100" placeholder="0"'),
-        ),
-        field(
-          'Балл до',
-          input('rd-max', f.max ?? '', 'type="number" step="any" min="0" max="100" placeholder="100"'),
-        ),
       ),
-      sizeRange(all, f),
-
+      field('Динамика места', sel('rd-trend', [['', 'Любая'], ...rdTrendOpts], f.trend)),
+      rdBounds('Балл', 'min', 'max', f),
+      rdBounds('Количество учеников', 'sizeFrom', 'sizeTo', f),
       pair(btn('rd-reset', 'Сбросить'), btn('rd-apply', 'Показать', 'primary')),
     );
   }
@@ -7649,7 +7661,13 @@
           hi = $('[data-f=rd-max]');
         if (!lo.validity.valid || !hi.validity.valid || +lo.value > +(hi.value || 100))
           throw Error('Введите границы от 0 до 100. Верхняя граница не может быть меньше нижней.');
-        rdFilters = { ...rdPending, min: lo.value, max: hi.value };
+        const sizeFrom = pupilBound('sizeFrom'),
+          sizeTo = pupilBound('sizeTo');
+        if (sizeFrom && sizeTo && +sizeFrom > +sizeTo) {
+          $('[data-f=rd-sizeTo]').focus();
+          throw Error('Для количества учеников значение «До» должно быть не меньше значения «От».');
+        }
+        rdFilters = { ...rdPending, min: lo.value, max: hi.value, sizeFrom, sizeTo };
         panel = null;
         page = 0;
         paint();
@@ -8174,17 +8192,7 @@
       }
       if (panel === 'rf-files' && k.startsWith('rf-')) return filterFiles();
       if (panel === 'rd-filters' && k.startsWith('rd-')) {
-        if (k.startsWith('rd-size')) {
-          const l = $('[data-f=rd-sizeFrom]'),
-            h = $('[data-f=rd-sizeTo]');
-          if (+l.value > +h.value) el.value = el === l ? h.value : l.value;
-          rdPending.sizeFrom = +l.value ? l.value : '';
-          rdPending.sizeTo = h.value === h.max ? '' : h.value;
-          $('#rs-bounds').textContent = num(+l.value) + ' – ' + num(+h.value);
-          const track = l.parentElement.style;
-          track.setProperty('--a', (100 * l.value) / l.max + '%');
-          track.setProperty('--b', (100 * h.value) / h.max + '%');
-        } else rdPending[k.slice(3)] = v;
+        rdPending[k.slice(3)] = v;
         $('#rerror')?.replaceChildren();
         return;
       }
