@@ -3732,6 +3732,7 @@
     );
   }
   function checkDates(x) {
+    if (x.period === 'Свой период' && (!x.start || !x.end)) throw Error('Укажите начало и конец периода.');
     if (!validDay(x.start) || (x.end && (!validDay(x.end) || x.end < x.start)))
       throw Error('Проверьте даты начала и конца периода.');
   }
@@ -4027,12 +4028,14 @@
     let v = Math.floor(10000 / x.ms.length) / 100;
     x.ms.forEach((m, j) => (m.w = j === 0 ? round(100 - v * (x.ms.length - 1)) : v));
   }
+  const customDates = new WeakMap();
   function updatePeriod(x) {
-    let y = A.yearNow(),
-      i = ['Учебный год', 'I четверть', 'II четверть', 'III четверть', 'IV четверть'].indexOf(x.period);
-    if (i >= 0) {
-      x.start = (i >= 3 ? y + 1 : y) + '-' + ['09-01', '09-01', '11-01', '01-01', '04-01'][i];
-      x.end = (i === 1 || i === 2 ? y : y + 1) + '-' + ['05-31', '10-31', '12-31', '03-31', '05-31'][i];
+    if (x.period === 'Учебный год') {
+      const y = A.yearNow();
+      x.start = y + '-09-01';
+      x.end = y + 1 + '-05-31';
+    } else if (customDates.has(x)) {
+      [x.start, x.end] = customDates.get(x);
     }
   }
   // Fixed membership stores the selected roster. Dynamic membership stores a scoped rule and exclusions.
@@ -5752,7 +5755,7 @@
     return (picks.length ? picks : [['', 'Показатель 1']]).map(([, name]) => manualMetric(name, 100, excel));
   }
 
-  const periodOptions = ['Учебный год', 'I четверть', 'II четверть', 'III четверть', 'IV четверть', 'Свой период'];
+  const periodOptions = ['Учебный год', 'Свой период'];
   function subjects(x) {
     let ids = teacher() ? new Set(reg.assignments(me()).map((a) => a.subjectId)) : null;
     return [
@@ -5778,6 +5781,7 @@
   let wStep = 1,
     wReached = 1;
   function startWizard(step = 1, ready = false) {
+    if (edit && !periodOptions.includes(edit.period)) edit.period = 'Свой период';
     if (edit)
       Object.assign(edit, {
         dynamic: false,
@@ -5826,6 +5830,7 @@
     );
   }
   function wizardBasics(x) {
+    const dateAttrs = x.period === 'Учебный год' ? 'type="date" disabled' : 'type="date" required';
     return box(
       field(
         'Название рейтинга',
@@ -5837,8 +5842,8 @@
         field('Период данных', sel('period', periodOptions, x.period)),
       ),
       grid(
-        field('Начало периода', input('start', x.start, 'type="date" required')),
-        field('Конец периода', input('end', x.end, 'type="date"')),
+        field('Начало периода', input('start', x.start, dateAttrs)),
+        field('Конец периода', input('end', x.end, dateAttrs)),
       ),
     );
   }
@@ -6429,13 +6434,15 @@
       if (cl && !aiOrg && new Set(x.people.map((p) => p.org)).size > 1)
         aiNote += 'Нашёл этот класс в нескольких школах. Выберите школу или оставьте все.';
     }
-    let quarter = q.match(/(?:^|\s)(iv|iii|ii|i|[1234])(?:-?ю|-?я)?\s*четвер/);
-    if (quarter || q.includes('учебный год')) {
-      let a = quarter?.[1];
-      x.period = a ? (['I', 'II', 'III', 'IV'][+a - 1] || a.toUpperCase()) + ' четверть' : 'Учебный год';
+    if (q.includes('учебный год')) {
+      x.period = 'Учебный год';
       updatePeriod(x);
     }
     let dates = [...q.matchAll(/(\d\d)\.(\d\d)\.(\d{4})/g)].map((a) => [a[3], a[2], a[1]].join('-'));
+    if (q.includes('четверт') && !dates.length) {
+      aiNote = 'Укажите даты начала и конца четверти для своего периода.';
+      return;
+    }
     const monthNames = [
       'январ',
       'феврал',
@@ -7321,7 +7328,7 @@
           ? 'Количество исполненных поручений 60% и доля исполненных поручений 40% за учебный год'
           : edit.type === 5
             ? 'Баллы комиссии за учебный год'
-            : 'Посещаемость 60% и успеваемость 40% за II четверть вручную';
+            : 'Посещаемость 60% и успеваемость 40% за учебный год вручную';
         aiOrg = '';
         suggest();
         panel = a;
@@ -7744,6 +7751,7 @@
         });
         return paint();
       }
+      if (k === 'period' && edit.period === 'Свой период') customDates.set(edit, [edit.start, edit.end]);
       edit[k] = v;
       if (['start', 'publishFrom', 'publishTo'].includes(k)) refreshScheduleUI();
       if (k === 'period') {
