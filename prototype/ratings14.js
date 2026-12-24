@@ -882,10 +882,240 @@
     const scope = (live.epochs || []).map((meta) => visible(dateMeta(live, meta)));
     return (live.frames || []).filter((f) => scope[f.epoch]);
   }
+  let windowDates = null,
+    updateSession = null;
+  const localFields = (x) => x.ms.filter((m) => m.key !== 'orders');
+  const canUpdate = (x) =>
+    !!x && admin() && own(x) && x.type === 0 && lifecycle(x) === 1 && localFields(x).length > 0;
+  const lastDay = (x) => (x.end && x.end < date() ? x.end : date());
+  function requireDay(x, d) {
+    if (!validDay(d) || d < x.start || d > lastDay(x))
+      throw Error('Выберите дату в периоде рейтинга не позднее сегодняшней.');
+  }
+  function entryFrames(x) {
+    return (x.frames || []).filter((f) => f.kind === 'entry');
+  }
+  function dataDayField(x, d) {
+    return field(
+      'Данные на дату',
+      input('entryDay', d, 'type="date" required min="' + e(x.start) + '" max="' + e(lastDay(x)) + '"'),
+    );
+  }
+  function addEntry(x, source, day, writes, method) {
+    const bucket = { id: x.id, frames: [], epochs: x.epochs };
+    saveFrame(bucket, source, day, writes, 'entry');
+    const f = bucket.frames[0];
+    const key = f.key + '/' + uid();
+    writes.at(-1).key = key;
+    Object.assign(f, { key, method, at: now(), by: me().id });
+    const old = x.frames.find((a) => a.day === day);
+    if (old?.kind === 'entry') f.revisions = [...(old.revisions || []), { ...old, revisions: undefined }];
+    x.frames = x.frames
+      .filter((a) => a.day !== day)
+      .concat(f)
+      .sort((a, b) => a.day.localeCompare(b.day));
+    delete x.epoch;
+    if (!usesOrders(source)) {
+      for (let i = x.frames.indexOf(f) + 1; i < x.frames.length && x.frames[i].kind === 'close'; i++)
+        x.frames[i] = { ...x.frames[i], epoch: f.epoch, key: f.key };
+    }
+    x.latestDay = entryFrames(x).at(-1).day;
+  }
+  function dataChanged(a, b) {
+    if (!a?.status) return true;
+    const series = (x) =>
+      x.people.map((p) => [
+        p.id,
+        ...localFields(x).map((m) => [m.id, x.values[p.id]?.[m.id] ?? null, x.origins?.[p.id]?.[m.id]?.at]),
+      ]);
+    return JSON.stringify(series(a)) !== JSON.stringify(series(b));
+  }
+  function datePanel() {
+    const to = windowDates?.to || (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(asofDay) ? asofDay : date());
+    const from = windowDates?.from || to.slice(0, 8) + '01';
+    return box(
+      grid(
+        field('С', input('rangeFrom', from, 'type="date" max="' + date() + '"')),
+        field('По', input('rangeTo', to, 'type="date" max="' + date() + '"')),
+      ),
+      pair(btn('asof-live', 'Сегодня'), btn('range-show', 'Показать', 'primary')),
+    );
+  }
+  function showWindow(from, to) {
+    if (!validDay(from) || !validDay(to) || from > to || to > date())
+      throw Error('Проверьте начало и конец периода. Будущие даты недоступны.');
+    windowDates = { from, to };
+    asofDay = to;
+    dateView = null;
+    panel = pid = null;
+    page = 0;
+    paint();
+  }
+  function rangeView(live, frames) {
+    const { from, to } = windowDates;
+    const state = (dateView = { live, actor: me().id, day: asofDay, frames: [], result: null });
+    const closing = frames.findLast((f) => f.day <= to);
+    const opening =
+      from === to ? frames.findLast((f) => f.day < (closing?.day || to)) : frames.findLast((f) => f.day <= from);
+    const current = to === date() && lifecycle(live) === 1;
+    const resolve = async (d, f) => {
+      if (d === date() && current) return { ...liveResults(live), _frame: { day: d, kind: 'live' } };
+      if (!f) return null;
+      return readFrame(live, f);
+    };
+    let start = opening;
+    if (from === to && current) start = frames.findLast((f) => f.day < to);
+    if (from === to && closing?.kind === 'entry' && !usesOrders(live))
+      start = frames.findLast((f) => f.day < closing.day && f.kind !== 'close');
+    const endDay = current ? to : closing?.day;
+    state.frames = frames.filter((f) => f.day < endDay && f.day >= (start?.day || from));
+    Promise.all([resolve(to, closing), start ? readFrame(live, start) : null])
+      .then(([x, prev]) => {
+        if (dateView !== state || state.actor !== me()?.id) return;
+        if (!x) x = { ...live, _frame: { day: to, kind: 'missing' }, _rows: [] };
+        if (prev && x._overall && componentSignature(x) !== componentSignature(prev)) {
+          prev = null;
+          x._incomparable = true;
+        }
+        x._base = prev ? { ...prev, byId: new Map(shown(prev).map((p) => [p.id, p])) } : null;
+        state.result = x;
+        paint();
+      })
+      .catch((err) => {
+        if (dateView === state) {
+          state.problem = err.message;
+          paint();
+        }
+      });
+    return null;
+  }
+  function updatePanel() {
+    const s = updateSession;
+    if (!s) return box(...db.items.filter(canUpdate).map((r) => btn('update-pick', e(r.title), '', r.id)));
+    const x = s.base;
+    if (panel === 'update-review') {
+      return box(
+        '<h3>' + e(x.title) + ' · ' + pretty(s.day) + '</h3>',
+        entryFrames(x).some((f) => f.day === s.day) && info('Версия за эту дату будет заменена.'),
+        results(edit, true),
+        pair(btn('update-back', 'Назад'), btn('update-save', 'Зафиксировать', 'primary')),
+      );
+    }
+    const items = entryFrames(x).slice().reverse();
+    return box(
+      field(
+        'Рейтинг',
+        sel(
+          'update-id',
+          db.items.filter(canUpdate).map((t) => [t.id, t.title]),
+          x.id,
+        ),
+      ),
+      dataDayField(x, s.day),
+      row(
+        btn('update-start', 'Ввести вручную', 'primary', 'manual'),
+        btn('update-start', 'Импорт из таблицы', '', 'excel'),
+        can('export') && btn('update-template', '↓ Шаблон', 'bare'),
+      ),
+      items.length && '<h3>Версии</h3>',
+      ...items.map((f) => pair(btn('entry-show', pretty(f.day), 'bare', f.day), sm(f.method || 'Данные'))),
+    );
+  }
+  function selectUpdate(key) {
+    const base = db.items.find((t) => t.id === key && canUpdate(t));
+    if (!base) throw Error('Рейтинг недоступен для обновления.');
+    updateSession = { base, day: lastDay(base) };
+    panel = 'update';
+    paint();
+  }
+  async function beginUpdate(method) {
+    const s = updateSession,
+      x = s.base;
+    if (!canUpdate(x) || !['manual', 'excel'].includes(method)) return;
+    s.day = $('[data-f=entryDay]').value;
+    requireDay(x, s.day);
+    const draft = copy(x),
+      prior = accessibleFrames(x).findLast((f) => f.day <= s.day);
+    if (s.day < (x.latestDay || x.day || date())) {
+      draft.values = {};
+      draft.origins = {};
+      if (prior) {
+        const prev = await readFrame(x, prior);
+        if (s !== updateSession || panel !== 'update' || !canUpdate(x)) return;
+        const ix = new Map(prev.ms.map((m, i) => [m.id, i]));
+        for (const row of shown(prev))
+          for (const m of localFields(draft)) {
+            const value = row.vals[ix.get(m.id)];
+            if (value == null) continue;
+            (draft.values[row.id] ??= {})[m.id] = value;
+            const stamp = prev.origins?.[row.id]?.[m.id];
+            if (stamp) rememberSource(draft, row, m, stamp);
+          }
+      }
+    }
+    s.method = method;
+    edit = draft;
+    edit.pendingFiles = [];
+    if (method === 'manual') dataAct('values');
+    else startFile();
+    paint();
+  }
+  async function commitUpdate() {
+    const s = updateSession,
+      x = s.base,
+      day = s.day;
+    if (panel !== 'update-review' || !canUpdate(x) || !edit || x.id !== edit.id || !db.items.includes(x))
+      throw Error('Обновите страницу.');
+    requireDay(x, day);
+    checkScope(edit);
+    validate(edit);
+    const writes = [],
+      y = copy(x);
+    inheritDates(x, y, writes);
+    if (
+      !x.latestDay &&
+      x.dataPeriod &&
+      validDay(x.day) &&
+      x.day > day &&
+      x.day <= lastDay(x) &&
+      !x.ms.some((m) => m.sampleKey)
+    )
+      addEntry(y, x, x.day, writes, origin(x));
+    const latest = !y.latestDay || day >= y.latestDay;
+    const frozen = copy(edit);
+    compactInput(frozen);
+    addEntry(y, frozen, day, writes, sourceNames[s.method]);
+    if (latest) {
+      track(y, x);
+      y.values = frozen.values;
+      y.origins = frozen.origins;
+      y.ms = frozen.ms;
+      y.at = now();
+      markData(y);
+      refresh(y);
+      if (!usesOrders(y)) y.day = day;
+    }
+    y.pendingFiles = frozen.pendingFiles;
+    const next = { ...db, items: db.items.map((t) => (t === x ? y : t)) };
+    recordFiles(y, next, writes);
+    busy = true;
+    try {
+      await store(next, writes);
+    } finally {
+      busy = false;
+    }
+    if (updateSession !== s) return;
+    reset();
+    id = y.id;
+    if (!latest) showWindow(day, day);
+    else paint();
+    toast('Данные за ' + pretty(day) + ' сохранены');
+  }
   let asofDay = '',
     dateView = null;
   function clearDay() {
     sorts = {};
+    windowDates = null;
     asofDay = '';
     dateView = null;
   }
@@ -893,7 +1123,11 @@
     if (!live || edit) return live;
     if (dateView?.live === live && dateView.day === asofDay && dateView.actor === me().id) return dateView.result;
     let frames = accessibleFrames(live);
+    if (windowDates) return rangeView(live, frames);
     if (asofDay) frames = monthlyFrames(frames);
+    else if (live.latestDay && !usesOrders(live) && lifecycle(live) === 1)
+      frames = frames.filter((f) => f.day < live.latestDay && f.kind !== 'close');
+    else if (frames.at(-1)?.day === date() && lifecycle(live) === 1) frames = frames.slice(0, -1);
     let pos = asofDay ? frames.findIndex((f) => f.day === asofDay) : frames.length;
     if (pos < 0) {
       const month = monthKey(asofDay);
@@ -1165,8 +1399,11 @@
     }).concat(older);
   }
   function schoolPeriodSelect(x) {
+    const versions = accessibleFrames(get())
+      .filter((f) => f.kind === 'entry')
+      .reverse();
     if (!x.status) return '';
-    const selected = monthKey(x._frame?.day || '');
+    const selected = windowDates ? '' : monthKey(x._frame?.day || '');
     const current = [3, 5].includes(lifecycle(x))
       ? 'Итоговый рейтинг'
       : lifecycle(x) === 2
@@ -1192,6 +1429,18 @@
       '<select aria-label="Период рейтинга" data-f="rd-month"><option value="">' +
       e(current) +
       '</option>' +
+      (windowDates
+        ? '<option selected value="chosen">' +
+          pretty(windowDates.from) +
+          (windowDates.to !== windowDates.from ? ' – ' + pretty(windowDates.to) : '') +
+          '</option>'
+        : '') +
+      '<option value="range">Диапазон дат…</option>' +
+      (versions.length
+        ? '<optgroup label="Версии">' +
+          versions.map((f) => '<option value="' + f.day + '">' + pretty(f.day) + '</option>').join('') +
+          '</optgroup>'
+        : '') +
       options +
       '</select></label>'
     );
@@ -1242,6 +1491,7 @@
                 const selected = day === f.day;
                 return btn(
                   'asof-pick',
+                  'range-show',
                   '<b>' + e(monthText(f.day)) + '</b>' + sm(pretty(f.day)) + (selected ? '<span>✓</span>' : ''),
                   'rr-date-item' + (selected ? ' chosen' : ''),
                   f.day,
@@ -1267,6 +1517,7 @@
       if (!match) throw Error('Этот месяц недоступен.');
       day = match[1] || day;
     } else if (day && !accessibleFrames(x).some((f) => f.day === day)) throw Error('Эта дата недоступна.');
+    windowDates = null;
     asofDay = day;
     rdFilters = {};
     dateView = null;
@@ -1278,7 +1529,10 @@
   function dateBanner(x) {
     const frame = x._frame;
     if (!frame) return '';
-    const label = frame.kind === 'missing' ? monthText(frame.day) + ' · Нет данных' : pretty(frame.day);
+    const label =
+      frame.kind === 'missing'
+        ? (windowDates ? pretty(frame.day) : monthText(frame.day)) + ' · Нет данных'
+        : pretty(frame.day);
     return (
       '<div class="rr-frozen">' +
       pair(
@@ -1434,7 +1688,7 @@
     const months = new Map();
     for (const source of [...db.items, ...(db.retired || [])]) {
       if (!source.status || source.org !== 'ministry' || !visible(source)) continue;
-      for (const frame of monthlyFrames(accessibleFrames(source))) {
+      for (const frame of accessibleFrames(source)) {
         const meta = source.epochs[frame.epoch];
         if (
           meta.type !== 0 ||
@@ -1443,15 +1697,18 @@
           frame.kind === 'no-orders'
         )
           continue;
-        const month = frame.day.slice(0, 7);
+        const month = frame.day;
         if (!months.has(month)) months.set(month, []);
         months.get(month).push({ source, frame, meta: dateMeta(source, meta) });
       }
     }
     live.frames = [];
     live.epochs = [];
+    const recent = new Map();
     for (const month of [...months.keys()].sort()) {
-      const links = months.get(month);
+      for (const link of months.get(month)) recent.set(link.source.id, link);
+      const links = [...recent.values()].filter((l) => !l.source.retiredOn || l.source.retiredOn > month);
+      if (!links.length) continue;
       const cut = links
         .map((l) => l.frame.day)
         .sort()
@@ -1727,10 +1984,14 @@
   function rdOpen(key) {
     const target = key === overallId ? overallLive() : db.items.find((t) => t.id === key && visible(t));
     if (!target) return;
-    const selectedDay = asofDay;
+    const selectedDay = asofDay,
+      selectedRange = windowDates;
     scheduleRefresh();
     clearDay();
-    if (selectedDay && target.type === 0 && target.status) asofDay = selectedDay;
+    if (selectedDay && target.type === 0 && target.status) {
+      asofDay = selectedDay;
+      windowDates = selectedRange;
+    }
     rdInList = false;
     rdReturn = null;
     rdFilters = {};
@@ -1745,6 +2006,7 @@
       d = placeChange(x, p);
     return (
       (!find || norm([p.name, s.town, p.id, s.district, s.uo, s.headName].join(' ')).includes(norm(find))) &&
+      (!f.uo || s.uo === f.uo) &&
       (!f.town || s.town === f.town) &&
       (!f.sizeFrom || (s.size != null && s.size >= +f.sizeFrom)) &&
       (!f.sizeTo || (s.size != null && s.size <= +f.sizeTo)) &&
@@ -1784,6 +2046,7 @@
     ];
     return box(
       grid(
+        field('Управление образования', sel('rd-uo', options('uo'), f.uo)),
         field('Населённый пункт', sel('rd-town', options('town'), f.town)),
         field('Динамика места', sel('rd-trend', [['', 'Любая'], ...rdTrendOpts], f.trend)),
         field(
@@ -1803,6 +2066,7 @@
   function rdChips() {
     const f = rdFilters;
     const items = [
+      ['uo', f.uo],
       ['town', f.town],
       ['sizeFrom', 'От ' + f.sizeFrom + ' учеников'],
       ['sizeTo', 'До ' + f.sizeTo + ' учеников'],
@@ -2071,12 +2335,13 @@
     const links = new Map();
     for (const x of db.items) {
       if (!mayReadFile(x)) continue;
-      for (const row of Object.values(x.origins || {}))
-        for (const stamp of Object.values(row)) {
-          if (!stamp.file) continue;
-          if (!links.has(stamp.file)) links.set(stamp.file, new Set());
-          links.get(stamp.file).add(x.title);
-        }
+      for (const meta of [x, ...(x.epochs || [])])
+        for (const row of Object.values(meta.origins || {}))
+          for (const stamp of Object.values(row)) {
+            if (!stamp.file) continue;
+            if (!links.has(stamp.file)) links.set(stamp.file, new Set());
+            links.get(stamp.file).add(x.title);
+          }
     }
     return links;
   }
@@ -2342,6 +2607,7 @@
       '<div class="rd-manage"><button type="button" class="primary" data-r="manage" aria-expanded="false" aria-controls="rd-actions">Управление рейтингами<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
       '<div id="rd-actions" hidden>' +
       btn('new', 'Создать') +
+      (db.items.some(canUpdate) ? btn('update', 'Обновить показатели') : '') +
       (can('delete') ? btn('rd-delete', 'Удалить') : '') +
       (can('edit') ? btn('rd-edit', 'Редактировать') : '') +
       (fileAdmin() ? btn('rf-files', rdIcon('list') + 'Файлы рейтингов') : '') +
@@ -2432,7 +2698,7 @@
         '<section class="rd-table"><div class="rd-tools">' +
         controls +
         '</div>' +
-        '<div class="rd-blank">Выберите другой месяц или вернитесь к текущему рейтингу.</div></section></div>'
+        '<div class="rd-blank">Нет сохранённых данных на выбранную дату.</div></section></div>'
       );
     }
     const board =
@@ -2605,7 +2871,7 @@
         last &&
         [3, 5].includes(lifecycle(live)) &&
         (last.kind === 'finish' || last.day === live.publishTo);
-      const end = x._frame?.day || (final ? last.day : date());
+      const end = x._frame?.day || (final ? last.day : (!usesOrders(live) && live.latestDay) || date());
       const rows = new Map();
       if (x._base) rows.set(rdHKey(x._base._frame), x._base.byId.get(person) || null);
       state = {
@@ -2671,7 +2937,12 @@
         meta: live.epochs[f.epoch],
         row: state.rows.get(rdHKey(f)),
       })),
-      { day: state.end, kind: x._frame?.kind || (state.final ? 'finish' : 'current'), meta: x, row: p },
+      {
+        day: state.end,
+        kind: x._frame?.kind || (state.final ? 'finish' : live.latestDay === state.end ? 'entry' : 'current'),
+        meta: x,
+        row: p,
+      },
     ];
   }
   function componentSignature(a) {
@@ -3037,6 +3308,7 @@
   }
 
   function reset() {
+    updateSession = null;
     filePreview = '';
     rdInList = false;
     rdReturn = null;
@@ -3585,6 +3857,15 @@
       x.day = date();
     }
     compactInput(x);
+    if (record && x.status === 1 && localFields(x).length && dataChanged(old, x)) {
+      const day = old?.status ? lastDay(x) : (x.entryDay ?? lastDay(x));
+      requireDay(x, day);
+      const frozen = copy(x);
+      fill(frozen, day);
+      addEntry(x, frozen, day, writes, origin(x));
+      if (!usesOrders(x)) x.day = day;
+    }
+    if (x.status) delete x.entryDay;
     let next = { ...db, items: [x, ...db.items.filter((a) => a.id !== x.id)] };
     recordFiles(x, next, writes);
     if (common(x) && x.status === 1 && !coverage([...activeSchools().filter((r) => r.id !== x.id), x])) {
@@ -4143,7 +4424,9 @@
   function excel(x, template) {
     if (!x || student() || !can('export')) throw Error('Для этой роли выгрузка недоступна.');
     const source = template ? x.people : shown(x);
-    const inputs = template ? dataFields(x).filter((m) => sourceOf(m) === 'excel') : derivedInputs(x);
+    const inputs = template
+      ? dataFields(x).filter((m) => (updateSession ? m.key !== 'orders' : sourceOf(m) === 'excel'))
+      : derivedInputs(x);
     const headers = [
       'ID участника',
       'Участник',
@@ -4254,7 +4537,7 @@
       // use the raw columns that follow the participant ID.
       if (imp.auto) for (let j = idcol + 1; j < h.length - 3; j++) skip.push(j);
     }
-    let ms = dataFields(edit).filter((m) => sourceOf(m) === 'excel');
+    let ms = dataFields(edit).filter((m) => (updateSession ? m.key !== 'orders' : sourceOf(m) === 'excel'));
     if (imp.auto) {
       const idx = h
         .map((a, j) => j)
@@ -4585,7 +4868,7 @@
         if (!edit.people.length) throw Error('Сначала выберите участников.');
         fdCheck(edit);
         work = {
-          fields: dataFields(edit).filter((m) => sourceOf(m) === 'manual'),
+          fields: dataFields(edit).filter((m) => (updateSession ? m.key !== 'orders' : sourceOf(m) === 'manual')),
           dirty: new Map(),
           search: '',
           page: 0,
@@ -5284,6 +5567,7 @@
   function wizardCalculation(x) {
     const manual = x.ms.filter((m) => sourceOf(m) === 'manual');
     return box(
+      localFields(x).length && x.start <= date() && !x.status && dataDayField(x, x.entryDay ?? lastDay(x)),
       ...x.ms.map((m, i) => {
         const count = x.people.filter((p) => x.values[p.id]?.[m.id] != null).length;
         const percent = m.key === 'orders' && ['share', 'ontime'].includes(m.kind);
@@ -5414,6 +5698,7 @@
         throw Error('Задайте каждому показателю положительный вес. Сумма весов должна быть равна 100%.');
     }
     if (n === 5) {
+      if (!x.status && localFields(x).length && x.start <= date()) requireDay(x, x.entryDay ?? lastDay(x));
       if (x.ms.some((m) => ![m.min, m.max].every(Number.isFinite) || m.min >= m.max))
         throw Error('Укажите границы шкалы. Максимум должен быть больше минимума.');
       validate(x, false);
@@ -6023,6 +6308,15 @@
           .join('') +
         '</div>';
     }
+    if (panel === 'range') {
+      t = 'Период рейтинга';
+      v = datePanel();
+    }
+    if (panel === 'update' || panel === 'update-review') {
+      t = panel === 'update' ? 'Обновить показатели' : 'Проверка данных';
+      wide = panel === 'update-review';
+      v = updatePanel();
+    }
     if (panel === 'rd-filters') {
       t = 'Фильтры';
       v = rdFilterPanel(x);
@@ -6241,7 +6535,13 @@
     return (
       '<div id="rr" class="rr">' +
       (orderWarning ? info(e(orderWarning)) : '') +
-      (edit ? editor(edit) : x ? (x.type === 0 && !student() ? rdDashboard(x) : results(x)) : home()) +
+      (edit && !updateSession
+        ? editor(edit)
+        : x
+          ? x.type === 0 && !student()
+            ? rdDashboard(x)
+            : results(x)
+          : home()) +
       (panel && panel !== 'asof' ? drawer(x) : '') +
       '</div>'
     );
@@ -6303,6 +6603,7 @@
         'asof',
         'asof-live',
         'asof-pick',
+        'range-show',
         'rd-favorites',
         'rd-filters',
         'rd-tab',
@@ -6352,7 +6653,19 @@
       a.startsWith('file-')
     ) {
       if (['import', 'values'].includes(a) && !manualConsent(edit)) return;
-      if (dataAct(a, v) !== false) paint();
+      if (updateSession && a === 'applyvalues' && !work.dirty.size)
+        throw Error('Введите значения для обновления.');
+      if (dataAct(a, v) !== false) {
+        if (updateSession && ['applyvalues', 'applyfile'].includes(a)) {
+          panel = 'update-review';
+          fill(edit, updateSession.day);
+        }
+        if (updateSession && a === 'fix') {
+          edit = null;
+          panel = 'update';
+        }
+        paint();
+      }
       return;
     }
     switch (a) {
@@ -6385,6 +6698,27 @@
           $('[data-r=rd-tab][data-v=' + v + ']')?.focus({ preventScroll: true });
         }
         return;
+      case 'range-show':
+        return showWindow($('[data-f=rangeFrom]').value, $('[data-f=rangeTo]').value);
+      case 'update':
+        return selectUpdate(canUpdate(x) ? x.id : db.items.find(canUpdate)?.id);
+      case 'entry-show': {
+        const key = updateSession.base.id;
+        updateSession = null;
+        rdOpen(key);
+        return showWindow(v, v);
+      }
+      case 'update-template':
+        if (updateSession && canUpdate(updateSession.base) && can('export')) excel(updateSession.base, true);
+        return;
+      case 'update-start':
+        return beginUpdate(v);
+      case 'update-save':
+        return commitUpdate();
+      case 'update-back':
+        edit = imp = work = null;
+        panel = 'update';
+        break;
       case 'rd-filters':
         rdPending = { ...rdFilters };
         panel = 'rd-filters';
@@ -6523,6 +6857,14 @@
         }
         break;
       case 'close':
+        if (updateSession) {
+          edit = imp = work = null;
+          if (panel !== 'update') {
+            panel = 'update';
+            break;
+          }
+          updateSession = null;
+        }
         if (panel === 'import' && imp?.direct) {
           id = rdReturn;
           rdReturn = null;
@@ -6586,7 +6928,7 @@
           inheritDates(target, kept, writes);
           if (kept.frames.length && target.org === 'ministry' && target.type === 0) {
             const { values, history, origins, ...archive } = kept;
-            retired.push({ ...archive, status: 3 });
+            retired.push({ ...archive, status: 3, retiredOn: date() });
           } else remove.push(target.id);
         }
         await store(
@@ -6778,6 +7120,7 @@
           await deferred();
           if (!edit || edit.id !== y.id || !own(y)) return;
           refresh(y);
+          if (!y.status && localFields(y).length && y.entryDay) fill(y, y.entryDay);
           if (a !== 'journal') {
             try {
               validate(y);
@@ -6888,6 +7231,11 @@
     if (!k || !el.closest('#rr') || busy) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     try {
+      if (panel === 'update' && k === 'update-id') return selectUpdate(v);
+      if (panel === 'update' && k === 'entryDay') {
+        updateSession.day = v;
+        return;
+      }
       if (panel === 'import' && k === 'source-table' && fileAdmin()) {
         imp.savedId = imp.book = imp.rows = imp.blob = imp.request = null;
         if (!v) return paint();
@@ -6932,6 +7280,13 @@
         return;
       }
       if (!panel && !edit && k === 'rd-month') {
+        if (v === 'range') {
+          panel = 'range';
+          paint();
+          return;
+        }
+        if (v === 'chosen') return;
+        if (v.length === 10) return showWindow(v, v);
         chooseDate(v);
         return;
       }
