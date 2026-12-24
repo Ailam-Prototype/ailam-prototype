@@ -950,11 +950,8 @@
 .rr #rd-actions button svg {
   flex: none;
 }
-.rr #rd-actions [data-r='rd-delete'] {
-  margin-top: 3px;
-}
 .rr .drawer.rd-list-dialog {
-  width: min(820px, 100%);
+  width: min(960px, 100%);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -994,7 +991,7 @@
 }
 .rr .rd-list-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 165px 260px;
+  grid-template-columns: minmax(0, 1fr) 155px 406px;
   align-items: center;
   gap: 8px 12px;
   padding: 13px 15px;
@@ -1084,6 +1081,26 @@
   font-weight: 600;
   margin-right: 6px;
 }
+.rr .rd-list-tools [data-r='rd-entry'] {
+  background: #fff5d8;
+  border-color: #f3da91;
+  color: #553b00;
+}
+.rr .rd-list-tools [data-r='rd-entry']:hover {
+  background: #ffeaab;
+  border-color: #eab321;
+}
+@media (max-width: 899px) {
+  .rr .rd-list-row:not(.rd-list-main) {
+    grid-template-columns: minmax(0, 1fr) 155px 230px;
+  }
+  .rr .rd-list-tools button:not([data-r='rd-entry']) span {
+    display: none;
+  }
+  .rr .rd-list-tools button:not([data-r='rd-entry']) {
+    padding: 8px;
+  }
+}
 .rr .rd-list-tools button[data-r='rd-remove'] {
   color: #b43d34;
 }
@@ -1117,24 +1134,50 @@
   .rr .rd-list-row {
     padding: 10px 12px;
   }
-  .rr .rd-list-tools button span {
-    display: none;
-  }
   .rr .rd-list-tools button {
     padding: 8px;
   }
 }
-@media (max-width: 535px) {
+@media (max-width: 645px) {
   .rr .rd-list-row:not(.rd-list-main) {
     grid-template-columns: minmax(0, 1fr) auto;
   }
-  .rr .rd-list-row:not(.rd-list-main) > b,
-  .rr .rd-list-ask {
+  .rr .rd-list-row:not(.rd-list-main) > b {
     grid-column: 1/-1;
   }
   .rr .rd-list-ask {
+    grid-column: 1/-1;
     justify-content: flex-start;
   }
+}
+@media (max-width: 465px) {
+  .rr .rd-list-row:not(.rd-list-main) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rr .rd-list-row:not(.rd-list-main) > b {
+    grid-column: 1;
+  }
+  .rr .rd-list-tools {
+    grid-column: 1/-1;
+    justify-content: flex-end;
+  }
+  .rr .rd-list-tools [data-r='rd-entry'] {
+    margin-right: auto;
+  }
+  .rr .rd-list-row .rd-switch span {
+    display: none;
+  }
+  .rr .rd-list-row:has(.rd-list-ask) > b {
+    grid-column: 1/-1;
+  }
+  .rr .rd-list-ask strong {
+    flex-basis: 100%;
+  }
+  .rr .rd-list-ask button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+
   .rr .rd-list-main {
     grid-template-columns: minmax(0, 1fr);
   }

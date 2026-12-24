@@ -1128,6 +1128,7 @@
     const start = day || lastDay(base);
     updateSession = {
       base,
+      listTop: panel === 'rd-list' ? ($('.rd-list-dialog .rd-content')?.scrollTop ?? 0) : updateSession?.listTop,
       day: start,
       mode: frameFor(base, start) ? 'partial' : 'full',
       fileId,
@@ -1761,6 +1762,7 @@
   }
   function showVersions() {
     const previous = panel === 'r2-version' ? r2Revision : null;
+    if (updateSession?.base && updateSession.base.id !== id) rdOpen(updateSession.base.id);
     updateSession = null;
     r2Revision = null;
     panel = 'r2-history';
@@ -1785,8 +1787,10 @@
       selectUpdate(s.base.id, s.fileId, s.day);
       return;
     }
-    panel = updateSession = null;
+    updateSession = null;
+    panel = s.listTop != null ? 'rd-list' : null;
     paint();
+    if (panel === 'rd-list') focusRatingList('rd-entry', s.base.id, s.listTop);
   }
   let asofDay = '',
     dateView = null;
@@ -3529,10 +3533,7 @@
             rdIcon('settings', 16) +
             'Веса рейтингов</button>'
           : '') +
-      (canUpdate(get()) ? option('update', 'entry', 'Внести данные') : '') +
-      (manage && can('edit') ? option('rd-edit', 'edit', 'Редактировать') : '') +
       (fileAdmin() ? option('rf-files', 'folder', 'Файлы рейтингов') : '') +
-      (manage && can('delete') ? option('rd-delete', 'trash', 'Удалить') : '') +
       '</div></div>'
     );
   }
@@ -3543,6 +3544,7 @@
   function ratingListDialog() {
     if (!canManageRatings()) return '';
     const rows = db.items.filter((r) => r.type === 0 && (own(r) || visible(r)));
+    const batch = manageable('rd-delete').length > 1;
     const renderRow = (r) => {
       const state = lifecycle(r),
         on = state === 1,
@@ -3561,9 +3563,10 @@
         `<button type="button" data-r="${action}" data-v="${key}" aria-label="${label} «${title}»" title="${label}">${rdIcon(icon, 16)}<span>${label}</span></button>`;
       const ask = removable && listRemoval === r.id;
       const tools = ask
-        ? `<div class="rd-list-ask"><strong>Удалить рейтинг?</strong>${btn('rd-keep', 'Отмена', '', r.id)}${btn('rd-destroy', 'Удалить', '', r.id)}</div>`
+        ? `<div class="rd-list-ask"><strong>Удалить рейтинг?</strong>${batch ? btn('rd-delete', 'Выбрать несколько', 'bare', r.id) : ''}${btn('rd-keep', 'Отмена', '', r.id)}${btn('rd-destroy', 'Удалить', '', r.id)}</div>`
         : toggle +
           '<div class="rd-list-tools">' +
+          (canUpdate(r) ? control('rd-entry', 'entry', 'Внести данные') : '') +
           (editable ? control('rd-target', 'edit', 'Редактировать') : '') +
           (removable ? control('rd-remove', 'trash', 'Удалить') : '') +
           (!editable && !removable ? rdIcon('lock', 16) : '') +
@@ -3683,7 +3686,7 @@
       '</label>';
     const heading = pair(
       '<div><h1>Рейтинги</h1>' + sm(D.orgs[me().org]?.name || D.orgs[me().org]?.short || 'Школы') + '</div>',
-      !x._frame && row(canUpdate(get()) && btn('update', '＋ Внести данные', 'primary'), managementMenu()),
+      !x._frame && managementMenu(),
     );
     const sub = pair(
       '<span class="rd-only">' + rdIcon('school') + 'Школы</span>',
@@ -3692,8 +3695,11 @@
         !x._frame && x.status && x.day && tag((x._overall ? 'Расчёт на ' : 'Данные на ') + pretty(x.day)),
         writable && x.nextMethod && sm('Новые настройки применятся со следующей версии'),
         writable && reminder(get()),
-        !x._frame && x.latestDay && localFields(x).length && !x._overall && btn('r2-history', 'История версий'),
-        writable && x.entryDraft && btn('update', 'Черновик · ' + pretty(x.entryDraft.day)),
+        !x._frame &&
+          !x._overall &&
+          (canUpdate(get()) || (x.latestDay && localFields(x).length)) &&
+          btn('r2-history', 'История версий'),
+        writable && x.entryDraft && tag('Черновик · ' + pretty(x.entryDraft.day)),
       ),
     );
     const controls = row(
@@ -3730,10 +3736,7 @@
         rdIcon('school', 32) +
         '</div><h2>Пока нет данных</h2>' +
         sm('Школ в рейтинге · ' + x.people.length) +
-        row(
-          btn('update', x.entryDraft ? 'Продолжить ввод' : 'Внести первые данные', 'primary'),
-          can('export') && btn('r2-template', '↓ Шаблон Excel'),
-        ) +
+        row(can('export') && btn('r2-template', '↓ Шаблон Excel')) +
         '</div></section></div>'
       );
     if (x._frame?.kind === 'missing') {
@@ -7378,7 +7381,7 @@
                 'Рейтинги будут исключены из текущего расчёта. Прошлые фиксации общего рейтинга и исходные файлы сохранятся.',
               ),
             row(
-              btn(confirm ? 'rd-backdelete' : 'close', confirm ? 'Назад' : 'Отмена'),
+              btn(confirm ? 'rd-backdelete' : 'rd-canceldelete', confirm ? 'Назад' : 'Отмена'),
               '<button type="button" class="bad" data-r="' +
                 (confirm ? 'rd-destroy' : 'rd-nextdelete') +
                 '" ' +
@@ -7388,27 +7391,6 @@
                 ')</button>',
             ),
           )
-        : sm('Нет доступных рейтингов.');
-    }
-    if (panel === 'rd-edit') {
-      t = 'Редактировать рейтинг';
-      const choices = manageable(panel);
-      v = choices.length
-        ? '<div class="rd-names">' +
-          choices
-            .map((r) =>
-              btn(
-                'rd-target',
-                e(r.title) +
-                  (choices.some((y) => y.id !== r.id && norm(y.title) === norm(r.title))
-                    ? sm(types[r.type] + ' · ' + r.id.slice(-6))
-                    : ''),
-                '',
-                r.id,
-              ),
-            )
-            .join('') +
-          '</div>'
         : sm('Нет доступных рейтингов.');
     }
     if (panel === 'delete') {
@@ -7863,9 +7845,14 @@
         if (panel !== 'rd-list' || !manageable('rd-delete').some((r) => r.id === v)) return;
         listRemoval = a === 'rd-remove' ? v : '';
         return redrawRatingList(listRemoval ? 'rd-keep' : 'rd-remove', v);
+      case 'rd-entry':
+        if (panel !== 'rd-list' || !canManageRatings() || !db.items.some((r) => r.id === v && canUpdate(r)))
+          return;
+        listRemoval = '';
+        return selectUpdate(v);
       case 'rd-target': {
-        if (!['rd-edit', 'rd-list'].includes(panel) || !manageable('rd-edit').some((r) => r.id === v)) return;
-        listEditing = panel === 'rd-list';
+        if (panel !== 'rd-list' || !manageable('rd-edit').some((r) => r.id === v)) return;
+        listEditing = true;
         listRemoval = '';
         rdReturn = id;
         id = v;
@@ -8023,8 +8010,16 @@
         id = panel = null;
         break;
       case 'rd-delete':
+        if (panel !== 'rd-list' || listRemoval !== v || !manageable('rd-delete').some((r) => r.id === v)) return;
         marked.clear();
+        marked.add(v);
+        listRemoval = '';
         panel = a;
+        break;
+      case 'rd-canceldelete':
+        if (panel !== 'rd-delete') return;
+        marked.clear();
+        panel = 'rd-list';
         break;
       case 'rd-backdelete':
         panel = 'rd-delete';
