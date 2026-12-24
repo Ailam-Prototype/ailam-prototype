@@ -3300,9 +3300,6 @@
               x.ms[j].method === 'percent' ||
               ['share', 'ontime'].includes(x.ms[j].kind))
               ? ' %'
-              : '') +
-            (v != null && sourceDate(x, p, x.ms[j]) && sourceDate(x, p, x.ms[j]) < x.day
-              ? '<small class="r2-old">от ' + pretty(sourceDate(x, p, x.ms[j])) + '</small>'
               : ''),
         ),
         '<span class="rd-more">›</span>',
