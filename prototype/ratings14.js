@@ -99,7 +99,7 @@
     share: ['Доля исполненных, %', 'Принятые результаты в процентах от всех назначенных поручений.', 1, 100],
     ontime: [
       'Исполнено в срок, %',
-      'Доля сданных вовремя среди принятых поручений с известными сроком и временем исполнения.',
+      'Доля исполненных в срок от всех поручений, назначенных школе за период.',
       1,
       100,
     ],
@@ -390,56 +390,6 @@
       : '';
   }
   const inputTitle = (m) => (m.method === 'per' && averageGrades(m.name) ? 'Количество оценок' : m.name);
-  // Switching between totals and ready averages must not reinterpret entered values.
-  const gradeAlternates = new Map(),
-    calculationOpen = new Set();
-  function switchGradeInputs(x, index, target) {
-    const m = x.ms[index],
-      current = m && gradeInputMode(x, m);
-    if (!current || target === current || !['ready', 'totals'].includes(target)) return;
-    const excel = sourceOf(m) === 'excel';
-    let alternate = gradeAlternates.get(m.id);
-    if (!alternate || gradeInputMode(x, alternate) !== target) {
-      if (target === 'ready') {
-        alternate = { ...manualMetric('Оценок на ученика', m.w, excel), readyAverage: true };
-      } else {
-        const pupils = argumentsOf(m)
-          .concat(x.ms.filter((other) => other !== m).flatMap(argumentsOf))
-          .find((f) => gradeColumn(f.name) === 'students' && f.key !== 'orders');
-        alternate = gradeRatio([
-          manualMetric('Количество оценок', m.w, excel),
-          pupils || manualMetric('Количество учеников', 0, excel),
-        ]);
-        if (pupils) alternate.args = [pupils];
-      }
-    }
-    alternate.w = m.w;
-    alternate.dir = m.dir;
-    gradeAlternates.delete(m.id);
-    gradeAlternates.set(alternate.id, m);
-    if (wExpanded.has(m.id)) wExpanded.set(alternate.id, wExpanded.get(m.id));
-    x.ms[index] = alternate;
-    x.source = origin(x);
-    paint();
-    $('[data-r="grade-mode"][data-v="' + index + ':' + target + '"]')?.focus({ preventScroll: true });
-  }
-  function setCalculation(x, m, i, value) {
-    if (value === 'grade-ready' || value === 'grade-totals') return switchGradeInputs(x, i, value.slice(6));
-    if (value === 'per' && gradeInputMode(x, m) === 'ready') return switchGradeInputs(x, i, 'totals');
-    const before = gradeInputMode(x, m);
-    if (before === 'totals' && value === 'absolute' && averageGrades(m.name)) m.name = 'Количество оценок';
-    changeMethod(x, m, value);
-    if (before === 'totals' && value === 'absolute') {
-      for (const p of x.people) {
-        const raw = x.values[p.id]?.[m.id];
-        if (raw != null) m.max = Math.max(m.max, raw);
-      }
-    }
-    if (value === 'per' && gradeInputMode(x, m) === 'totals' && !m.output?.trim()) m.output = 'Оценок на ученика';
-    if (gradeInputMode(x, m)) calculationOpen.delete(m.id);
-    paint();
-  }
-
   function gradeColumn(name) {
     if (averageGrades(name)) return 'average';
     const s = norm(name).replace(/ё/g, 'е');
@@ -451,51 +401,6 @@
       return 'students';
     return '';
   }
-  function gradePair(ms) {
-    const a = ms.find((m) => !calculated(m) && gradeColumn(m.name) === 'grades'),
-      b = ms.find((m) => !calculated(m) && gradeColumn(m.name) === 'students');
-    return a && b ? [a, b] : null;
-  }
-  function gradeRatio(pair) {
-    const [a, b] = pair;
-    return {
-      ...a,
-      method: 'per',
-      unit: 1,
-      args: [{ ...b, aux: true, w: 0 }],
-      output: 'Оценок на ученика',
-      w: round(a.w + b.w),
-      min: 0,
-      max: 100,
-      dir: 1,
-      fixed: false,
-    };
-  }
-  function gradePreset(x) {
-    const items = gradePair(x.ms);
-    if (items) {
-      const metric = gradeRatio(items);
-      x.ms = x.ms.flatMap((m) => (m === items[0] ? [metric] : m === items[1] ? [] : [m]));
-    } else {
-      const single = x.ms.length === 1 ? x.ms[0] : null;
-      const keep = single && !calculated(single) && gradeColumn(single.name) === 'grades';
-      const empty =
-        single && !calculated(single) && !x.people.some((p) => x.values[p.id]?.[single.id] != null) && !x.status;
-      if (x.ms.some((m) => m.output === 'Оценок на ученика')) return;
-      const a = keep ? single : manualMetric('Количество оценок', 100);
-      const b = manualMetric('Количество учеников', 0);
-      const metric = gradeRatio([a, b]);
-      if (empty || keep) x.ms = [metric];
-      else {
-        if (!confirm('Добавить оценки на ученика и распределить вес поровну между всеми показателями?')) return;
-        x.ms.push(metric);
-        equal(x);
-      }
-    }
-    x.title = x.title || 'Школы · оценки на ученика';
-    x.source = origin(x);
-  }
-
   const supportedOrders = (t) => [0, 3, 4].includes(t);
   const usesOrders = (x) => dataFields(x).some((m) => m.key === 'orders');
   const sourceOf = (m) =>
@@ -674,14 +579,13 @@
     for (const [id, rows] of groups) {
       const count = (fn) => rows.filter(fn).length;
       const done = count((r) => r.accepted),
-        times = rows.filter((r) => r.hours != null),
-        dated = count((r) => r.ontime != null);
+        times = rows.filter((r) => r.hours != null);
       result.set(id, {
         assigned: rows.length,
         done,
         share: round((done * 100) / rows.length),
         hours: times.length ? round(times.reduce((sum, r) => sum + r.hours, 0) / times.length) : null,
-        ontime: dated ? round((100 * count((r) => r.ontime)) / dated) : null,
+        ontime: round((100 * count((r) => r.ontime)) / rows.length),
         late: count((r) => r.late),
         returned: rows.reduce((sum, r) => sum + r.returns, 0),
         review: count((r) => r.status === 'На проверке'),
@@ -826,6 +730,7 @@
       source,
       vis,
       ms: copy(ms),
+      zones: copy(x.zones),
       origins: x.origins,
       people: x.people.map(({ id, name, sub, org, school, person, classId, className }) => ({
         id,
@@ -1992,7 +1897,7 @@
         '<span class="rd-town">' +
         e(s.town) +
         '</span><span class="rd-points">' +
-        num(p.score) +
+        zoneScore(x, p.score) +
         ' <small>/ 100</small></span>',
       'rd-lead rd-color-' + i,
       p.id,
@@ -2057,12 +1962,14 @@
     const mark =
       n == null
         ? '—'
-        : '<div class="rd-score"><b>' +
+        : '<div class="rd-score" title="' +
+          zoneNames[zoneAt(x, n)] +
+          ' зона"><b>' +
           num(n) +
           '</b><i><span style="width:' +
           Math.min(100, Math.max(0, n)) +
           '%;background:' +
-          (n >= 85 ? '#369672' : n >= 75 ? '#dca732' : '#db8054') +
+          zoneColors[zoneAt(x, n)] +
           '"></span></i></div>';
     return tr(
       [
@@ -2080,7 +1987,13 @@
           '</div></div>',
         mark,
         rdMove(placeChange(x, p)),
-        ...p.vals.map((v, j) => num(v) + (v != null && x.ms[j].method === 'percent' ? ' %' : '')),
+        ...p.vals.map(
+          (v, j) =>
+            num(v) +
+            (v != null && (x.ms[j].method === 'percent' || ['share', 'ontime'].includes(x.ms[j].kind))
+              ? ' %'
+              : ''),
+        ),
         '<span class="rd-more">›</span>',
       ],
       'person',
@@ -2693,7 +2606,11 @@
     const shift = change(p.score, old?.score);
     const overview = () =>
       '<div class="rd-kpis">' +
-      kpi('Балл', num(p.score), shift == null ? 'Нет сравнения' : rdChange(shift) + ' к прошлому результату') +
+      kpi(
+        'Балл',
+        zoneScore(x, p.score),
+        shift == null ? 'Нет сравнения' : rdChange(shift) + ' к прошлому результату',
+      ) +
       kpi(
         school && x.org === 'ministry' ? 'В республике' : 'Место',
         p.place ? '№' + num(p.place) : '—',
@@ -3292,7 +3209,9 @@
     const source = (f) => (f.key === 'rating' ? 'Балл рейтинга' : provenance(x, p, f));
     const items = rdPStats(x, p).map(({ m, j, name, score, credit, reserve }) => {
       const v = p.vals?.[j],
-        valueText = num(v) + (m.method === 'percent' && Number.isFinite(v) ? ' %' : '');
+        valueText =
+          num(v) +
+          ((m.method === 'percent' || ['share', 'ontime'].includes(m.kind)) && Number.isFinite(v) ? ' %' : '');
       const sources = [...new Set(fieldsOf(m).map(source))].join(', ');
       const raw = calculated(m) && p.raw;
       const formula = raw
@@ -3421,9 +3340,6 @@
     const owner = D.people.rankadmin;
     let items = [
       ['demo0', 0, 'Образовательные результаты школ', [0, 1]],
-      ['demo1', 1, 'Посещаемость классов', [1]],
-      ['demo2', 2, 'Успеваемость · 7 А', [2]],
-      ['demo3', 3, 'Работа с заданиями', [3]],
       ['demo5', 0, 'Качество знаний', [0]],
     ].map(([id, t, name, idx]) => {
       let x = fresh(t);
@@ -3484,6 +3400,85 @@
     data.items = data.items.filter((x) => !/^demo[0-5]$/.test(x.id) || old.items.some((y) => y.id === x.id));
     return data;
   }
+  // Convert the live model once. Do not rewrite past snapshots or source files.
+  function upgradeSchools(data) {
+    if (data.schoolOnlyV1) return false;
+    const kept = [],
+      removed = new Set(),
+      backup = [];
+    for (const x of data.items) {
+      if (x.type !== 0) {
+        removed.add(x.id);
+        backup.push(x);
+        continue;
+      }
+      const needsStatic = x.ms.some(
+        (m) => calculated(m) || (m.key === 'orders' && !availableKinds.includes(m.kind)),
+      );
+      if (needsStatic || x.vis === 'Только свой результат' || x.publishFrom || x.publishTo) backup.push(copy(x));
+      if (needsStatic) {
+        const original = x.values || {},
+          columns = x.ms
+            .map((m) => {
+              if (!calculated(m) && (m.key !== 'orders' || availableKinds.includes(m.kind))) return m;
+              const values = x.people.map((p) => metricPlan(m)(original[p.id]));
+              if (!values.some(Number.isFinite)) return null;
+              const col = {
+                ...manualMetric(metricLabel(m), m.w),
+                min: m.min,
+                max: m.max,
+                dir: m.dir,
+                fixed: true,
+              };
+              for (const [i, p] of x.people.entries()) {
+                const v = values[i];
+                if (!Number.isFinite(v)) continue;
+                col.min = Math.min(col.min, v);
+                col.max = Math.max(col.max, v);
+                (original[p.id] ??= {})[col.id] = v;
+                rememberSource(x, p, col, { label: 'Значение из прежнего расчёта', at: x.at });
+              }
+              x.migratedStatic = true;
+              return col;
+            })
+            .filter(Boolean);
+        if (!columns.length) {
+          removed.add(x.id);
+          if (x.frames?.length && x.org === 'ministry') (data.retired ??= []).push({ ...x, status: 3 });
+          continue;
+        }
+        if (columns.length !== x.ms.length) {
+          const sum = columns.reduce((a, m) => a + m.w, 0);
+          if (sum > 0) {
+            for (const m of columns) m.w = round((100 * m.w) / sum);
+            columns[0].w = round(columns[0].w + 100 - weightSum({ ms: columns }));
+          } else equal({ ms: columns });
+        }
+        x.ms = columns;
+        compactInput(x);
+        x.source = origin(x);
+      }
+      if (x.ms.some((m) => m.kind === 'ontime')) delete x.revOrders;
+      if (
+        x.vis === 'Только свой результат' ||
+        (x.publishFrom && x.publishFrom > date()) ||
+        (x.publishTo && x.publishTo >= date())
+      )
+        x.status = 0;
+      else if (x.publishTo && x.publishTo < date() && x.status !== 5) x.status = 3;
+      x.tie = 'Одинаковое место';
+      x.vis = 'Все участники';
+      x.publishFrom = x.publishTo = '';
+      if (x.period !== 'Учебный год') x.period = 'Свой период';
+      if (x.wizardStep) x.wizardStep = 1;
+      delete x.epoch;
+      kept.push(x);
+    }
+    data.items = kept;
+    for (const k of Object.keys(data.fav || {})) data.fav[k] = data.fav[k].filter((id) => !removed.has(id));
+    data.schoolOnlyV1 = true;
+    return backup;
+  }
   async function boot() {
     if (booting || db || loadError) return;
     booting = true;
@@ -3518,6 +3513,11 @@
               delete rating.reviewRoster;
               upgraded = true;
             }
+          const backup = upgradeSchools(db);
+          if (backup) {
+            upgraded = true;
+            if (backup.length) st.put(backup, 'backup-schoolOnlyV1');
+          }
           const initialized = initDates(db, st);
           if (exampleMonths(db, st) || initialized || upgraded || !req.result) st.put(db, 'db');
         } catch (err) {
@@ -3827,6 +3827,7 @@
     if (!own(x) || (old && !own(old))) throw Error('Недостаточно прав');
     if (!x.title.trim()) throw Error('Введите название рейтинга');
     if (record) uniqueTitle(x);
+    if (zoneError(x)) throw Error(zoneError(x));
     if (s === 0 && x.ms.some((m) => ![m.min, m.max, m.w].every(Number.isFinite)))
       throw Error('Заполните числовые поля показателей.');
     if (s === 0 && x.ms.some(readyAverage)) fitScales(x);
@@ -4556,8 +4557,7 @@
       if (j === -1 && role) j = h.findIndex((a, k) => !skip.includes(k) && gradeColumn(a) === role);
       return j;
     });
-    imp.gradePair = null;
-    imp.gradeMode = false;
+
     Object.assign(imp, {
       h,
       rows,
@@ -4894,7 +4894,7 @@
         if (!edit.people.length) throw Error('Сначала выберите участников.');
         fdCheck(edit);
         work = {
-          fields: dataFields(edit),
+          fields: dataFields(edit).filter((m) => sourceOf(m) === 'manual'),
           dirty: new Map(),
           search: '',
           page: 0,
@@ -4951,8 +4951,6 @@
       case 'applyfile': {
         const res = fdInspect();
         if (res.errors.length) throw Error(res.errors[0][1]);
-        if (imp.gradeMode && imp.gradePair?.some((m) => !res.cols.has(m.id)))
-          throw Error('Выберите оба столбца с исходными данными.');
         if (!res.cols.size) throw Error('Нет значений для импорта.');
         if (imp.direct) {
           const matched = new Set(res.updates.map((r) => r.id));
@@ -4965,28 +4963,22 @@
           edit.people.push(...res.adds);
         }
         if (imp.auto) {
-          if (!imp.gradeMode) {
+          {
             imp.ms = imp.ms.filter((m, j) => imp.map[j] >= 0);
             if (!imp.ms.length) throw Error('Выберите хотя бы один показатель.');
           }
           for (const m of imp.ms) {
             delete m.aux;
-            if (!imp.gradeMode)
-              for (const { cells } of res.updates) {
-                const value = cells.find((c) => c[0] === m.id)?.[1];
-                if (value != null) {
-                  m.max = Math.max(m.max, value);
-                  m.min = Math.min(m.min, value);
-                }
+            for (const { cells } of res.updates) {
+              const value = cells.find((c) => c[0] === m.id)?.[1];
+              if (value != null) {
+                m.max = Math.max(m.max, value);
+                m.min = Math.min(m.min, value);
               }
+            }
           }
-          if (imp.gradeMode && imp.gradePair) {
-            edit.ms = [gradeRatio(imp.gradePair)];
-            edit.title = edit.title || 'Школы · оценки на ученика';
-          } else {
-            edit.ms = [...edit.ms.filter((m) => sourceOf(m) !== 'excel'), ...imp.ms];
-            equal(edit);
-          }
+          edit.ms = [...edit.ms.filter((m) => sourceOf(m) !== 'excel'), ...imp.ms];
+          equal(edit);
         }
         preserveOrigins(
           edit,
@@ -5076,10 +5068,6 @@
       imp[k] = +v;
       imp.replacements.clear();
     } else if (k.startsWith('map')) imp.map[+k.slice(3)] = +v;
-    else if (k === 'weight-pupils' && imp.averages) {
-      imp.ms = el.checked ? imp.averages : imp.averages.filter(readyAverage).map((m) => ({ ...m, w: 100 }));
-      imp.map = imp.ms.map((m) => imp.h.findIndex((h) => norm(h.slice(0, 70)) === norm(m.name)));
-    } else if (k === 'grade-import') imp.gradeMode = el.checked;
     else if (k === 'fileclear') imp.clear = el.checked;
     else if (k.startsWith('resolve')) imp.replacements.set(+k.slice(7), v);
     else return;
@@ -5269,383 +5257,6 @@
       ),
     );
   }
-  function auxiliary(x, m, j) {
-    const peers = x.ms.flatMap((other) => (other === m ? [] : argumentsOf(other)));
-
-    const label = j
-      ? 'Поле ' + letter(j + 1)
-      : m.method === 'percent'
-        ? 'Всего'
-        : m.method === 'formula'
-          ? 'Поле B'
-          : x.type === 0
-            ? 'Количество учеников'
-            : 'Количество участников';
-    const same = peers.find((f) => norm(f.name) === norm(label));
-    if (same && !j && m.method !== 'formula') return same;
-    return { ...manualMetric(same ? label + ' · ' + m.name : label, 0, sourceOf(m) === 'excel'), aux: true };
-  }
-  function changeMethod(x, m, method) {
-    if (!calculationModes.some(([key]) => key === method)) return;
-    if (!calculated(m) && method !== 'absolute') m.previousScale = [m.min, m.max];
-    if (m.method !== method && m.output?.startsWith('Оценок на '))
-      m.output = method === 'per' && gradeColumn(m.name) === 'grades' ? 'Оценок на ученика' : '';
-    m.method = method;
-    if (method === 'absolute') {
-      [m.min, m.max] = m.previousScale || [0, 100];
-    } else {
-      m.args ??= [];
-      if (!m.args.length) m.args.push(auxiliary(x, m, 0));
-      m.expr ??= 'A / B';
-      m.unit ??= 1;
-      if (!m.fixed) {
-        m.min = 0;
-        m.max = 100;
-      }
-    }
-    x.source = origin(x);
-  }
-  function exampleLine(x, m) {
-    try {
-      const read = metricPlan(m, true);
-      let filled = 0,
-        invalid = 0,
-        example = '';
-      for (const p of x.people) {
-        const raw = x.values[p.id] || {};
-        if (!fieldsOf(m).some((f) => raw[f.id] != null)) continue;
-        const v = read(raw);
-        if (v == null) {
-          invalid++;
-          continue;
-        }
-        filled++;
-        if (!example) example = p.name + ' · ' + equation(m, raw, v);
-      }
-      return (
-        '<b>' +
-        e(example || expressionFor(m)) +
-        '</b>' +
-        sm(
-          filled || invalid
-            ? 'Результатов — ' + filled + (invalid ? ' · без результата — ' + invalid : '')
-            : 'После ввода данных здесь появится пример расчёта.',
-        )
-      );
-    } catch (error) {
-      return '<span class="bad">' + e(error.message) + '</span>';
-    }
-  }
-  function argFields(x, m, i, a, j) {
-    const prefix = 'arg' + i + '_' + j + '_';
-    const options = [
-      ['manual', sourceNames.manual],
-      ['excel', sourceNames.excel],
-    ];
-    if (supportedOrders(x.type)) options.push(['orders', sourceNames.orders]);
-    const peers = uniqueFields(x.ms.filter((o) => o !== m).flatMap(argumentsOf));
-    const shared = peers.some((b) => a.id === b.id);
-    for (const f of peers)
-      if (!fieldsOf(m).some((v) => v !== a && v.id === f.id))
-        options.push(['share-' + f.id, 'Общее поле · ' + f.name]);
-    x.ms.forEach((v, k) => {
-      if (v !== m && !calculated(v)) options.push(['move-' + k, 'Перенести из показателей · ' + v.name]);
-    });
-    const kind =
-      m.method === 'per'
-        ? 'Название второго столбца'
-        : m.method === 'percent'
-          ? 'Что принимаем за 100%'
-          : letter(j + 1) + ' · Исходное значение';
-    return box(
-      grid(
-        field(
-          kind,
-          shared
-            ? '<span class="rc-shared">' + e(a.name) + '</span>'
-            : input(prefix + 'name', a.name, 'maxlength="70"'),
-        ),
-        field(
-          m.method === 'formula' ? 'Источник ' + letter(j + 1) : 'Откуда взять это число',
-          sel(prefix + 'source', options, shared ? 'share-' + a.id : sourceOf(a)),
-        ),
-      ),
-      !shared &&
-        a.key === 'orders' &&
-        field(
-          'Показатель поручений',
-          sel(
-            prefix + 'kind',
-            availableKinds.map((k) => [k, orderMeasures[k]]).map(([v, d]) => [v, d[0]]),
-            a.kind,
-          ),
-        ),
-      shared && sm('Одно поле используется в нескольких расчётах.'),
-    );
-  }
-  function simpleMethod(x, m, i) {
-    const grades = gradeColumn(m.name) === 'grades' || averageGrades(m.name);
-    const per = x.type === 0 || grades ? 'В среднем на одного ученика' : 'В среднем на одного участника';
-    const opts = [
-      ['absolute', grades && !averageGrades(m.name) ? 'Общее число оценок' : 'Значение без пересчёта'],
-      ['per', per],
-      ['percent', 'Доля в процентах'],
-      ['formula', 'Своя формула'],
-    ];
-    return field('Что сравниваем', sel('m' + i + 'method', opts, m.method || 'absolute'));
-  }
-  function gradeChoice(mode, i) {
-    const choices = [
-      ['totals', 'Общее число оценок и число учеников', 'Айлам посчитает среднее'],
-      ['ready', 'Готовое среднее на ученика', 'Введу одно число по каждой школе'],
-    ];
-    return (
-      '<div class="simple-choice" role="group" aria-label="Какие данные у вас есть?"><h3>Какие данные у вас есть?</h3>' +
-      grid(
-        ...choices.map(
-          ([value, title, hint]) =>
-            '<button type="button" class="simple-card" data-r="grade-mode" data-v="' +
-            i +
-            ':' +
-            value +
-            '" aria-pressed="' +
-            (value === mode) +
-            '"><b>' +
-            title +
-            '</b>' +
-            sm(hint) +
-            '</button>',
-        ),
-      ) +
-      '</div>'
-    );
-  }
-  function simpleExample(x, m, mode) {
-    try {
-      const read = metricPlan(m, true);
-      let label = 'Пример',
-        raw,
-        answer;
-      for (const p of x.people) {
-        const values = x.values[p.id] || {};
-        const value = read(values);
-        if (Number.isFinite(value)) {
-          label = p.name;
-          raw = values;
-          answer = value;
-          break;
-        }
-      }
-      const a = raw ? raw[m.id] : 1200,
-        b = raw ? raw[m.args?.[0]?.id] : 300;
-      const grades = (n) =>
-        num(n) + ' ' + (!Number.isInteger(n) ? 'оценки' : plural(n, ['оценка', 'оценки', 'оценок']));
-      const pupils = (n) =>
-        num(n) + ' ' + (!Number.isInteger(n) ? 'ученика' : plural(n, ['ученик', 'ученика', 'учеников']));
-      let example = '';
-      if (mode === 'totals')
-        example = grades(a) + ' ÷ ' + pupils(b) + ' = <b>' + grades(answer ?? 4) + ' на ученика</b>';
-      else if (mode === 'ready')
-        example = 'Готовый результат — <b>' + grades(answer ?? 4) + ' на ученика</b>. Повторно делить не нужно.';
-      else if (m.method === 'per' || m.method === 'percent') {
-        const ratio = m.method === 'percent';
-        const first = raw ? a : ratio ? 18 : 1200,
-          second = raw ? b : ratio ? 20 : 300;
-        const line = raw ? answer : (first / second) * multiplier(m);
-        if (ratio) example = num(first) + ' из ' + num(second) + ' = <b>' + num(line) + '%</b>';
-        else
-          example =
-            num(first) +
-            ' ÷ ' +
-            num(second) +
-            (multiplier(m) === 1 ? '' : ' × ' + num(multiplier(m))) +
-            ' = <b>' +
-            num(line) +
-            '</b>';
-      } else if (m.method === 'formula') return exampleLine(x, m);
-      if (!example) return '';
-      return '<div class="simple-example"><small>' + e(label) + '</small><div>' + example + '</div></div>';
-    } catch (error) {
-      return '<span class="bad">' + e(error.message) + '</span>';
-    }
-  }
-  function calculationFields(x, m, i) {
-    const mode = gradeInputMode(x, m),
-      type = m.method || 'absolute',
-      prefix = 'm' + i;
-    const details = calculationOpen.has(m.id);
-    const direction = field(
-      'Как распределить места',
-      sel(
-        prefix + 'dir',
-        [
-          [1, 'Больше — лучше'],
-          [-1, 'Меньше — лучше'],
-        ],
-        m.dir,
-      ),
-    );
-    const args = argumentsOf(m).map((a, j) => argFields(x, m, i, a, j));
-    const formula =
-      type === 'formula' &&
-      box(
-        sm('A — ' + m.name),
-        ...args,
-        row(
-          m.args.length < 25 && btn('arg-add', '＋ Добавить поле', 'bare', i),
-          m.args.length > 0 && btn('arg-remove', 'Убрать ' + letter(m.args.length), 'bare', i),
-        ),
-        field(
-          'Формула',
-          input(prefix + 'expr', m.expr, 'maxlength="512" placeholder="Например, A / B × 100" autocomplete="off"'),
-        ),
-        sm('Используйте буквы полей, числа, скобки и знаки +, −, ×, ÷.'),
-      );
-    const controls = [
-      direction,
-      type === 'per' &&
-        field(
-          'На сколько человек',
-          sel(
-            prefix + 'unit',
-            [
-              [1, 'На одного'],
-              [100, 'На 100'],
-              [1000, 'На 1 000'],
-            ],
-            m.unit || 1,
-          ),
-        ),
-      calculated(m) &&
-        field(
-          'Название в рейтинге',
-          input(
-            prefix + 'output',
-            m.output || '',
-            'maxlength="90" placeholder="' + e(metricLabel({ ...m, output: '' })) + '"',
-          ),
-        ),
-      (calculated(m) || readyAverage(m)) &&
-        field(
-          'Шкала баллов',
-          sel(
-            prefix + 'fixed',
-            [
-              [0, 'Автоматически'],
-              [1, 'Задать границы'],
-            ],
-            m.fixed ? 1 : 0,
-          ),
-        ),
-    ].filter(Boolean);
-    const scale = !automaticScale(m);
-    const more = box(
-      mode && simpleMethod(x, m, i),
-      mode === 'totals' && args.join(''),
-      grid(...controls),
-      scale &&
-        grid(
-          field('Минимум', input(prefix + 'min', m.min, 'type="number" step="any"')),
-          field('Максимум', input(prefix + 'max', m.max, 'type="number" step="any"')),
-        ),
-      sm(
-        scale
-          ? 'Для перевода в баллы используются эти две границы. При выборе «Меньше — лучше» шкала обратная.'
-          : 'Айлам рассчитает границы шкалы по результатам участников.',
-      ),
-    );
-    const main = box(
-      mode ? gradeChoice(mode, i) : simpleMethod(x, m, i),
-      !mode && ['per', 'percent'].includes(type) && args.join(''),
-      formula,
-      calculated(m) || mode
-        ? '<div id="rc-example-' + i + '" aria-live="polite">' + simpleExample(x, m, mode) + '</div>'
-        : '',
-      !mode &&
-        sm(
-          (m.dir === 1 ? 'Чем больше значение, тем выше ' : 'Чем меньше значение, тем выше ') +
-            (x.ms.length === 1 ? 'место в рейтинге.' : 'балл за этот показатель.'),
-        ),
-    );
-    const options =
-      '<details class="simple-options" data-metric="' +
-      e(m.id) +
-      '" ' +
-      (details ? 'open' : '') +
-      '><summary>Дополнительные настройки</summary>' +
-      more +
-      '</details>';
-    return { main, options };
-  }
-
-  function changeArgument(x, m, j, field, v) {
-    let a = m.args[j];
-    if (field === 'name') {
-      a.name = v;
-      return;
-    }
-    const shared = x.ms.some((n) => n !== m && argumentsOf(n).some((f) => f.id === a.id));
-    if (v.startsWith('share-')) {
-      const other = dataFields(x).find((f) => f.id === v.slice(6));
-      if (other) m.args[j] = other;
-    } else if (v.startsWith('move-')) {
-      const k = +v.slice(5),
-        other = x.ms[k];
-      if (!other || other === m || calculated(other)) return;
-      if (
-        !confirm(
-          'Перенести «' +
-            other.name +
-            '» в исходные данные? Его вес будет добавлен к показателю «' +
-            m.name +
-            '».',
-        )
-      )
-        return;
-      m.args[j] = { ...other, aux: true, w: 0 };
-      m.w = round(m.w + other.w);
-      x.ms.splice(k, 1);
-    } else if (v === 'orders' || field === 'kind') {
-      const kind =
-        field === 'kind' ? v : availableKinds.find((k) => !dataFields(x).some((f) => f.kind === k)) || 'assigned';
-      m.args[j] = { ...orderMetric(kind, 0), aux: true };
-    } else {
-      if (shared) {
-        a = { ...manualMetric('Поле ' + letter(j + 1) + ' · ' + m.name, 0), aux: true };
-        m.args[j] = a;
-      }
-      a.key = 'manual';
-      a.source = sourceNames[v];
-      delete a.kind;
-      delete a.pendingImport;
-      if (v === 'excel') a.pendingImport = true;
-    }
-    x.source = origin(x);
-  }
-  function calculationAction(a, v) {
-    if (a === 'grades') {
-      const useExcel = edit.ms.length === 1 && edit.ms[0].pendingImport;
-      gradePreset(edit);
-      if (useExcel && edit.ms.length === 1 && calculated(edit.ms[0])) {
-        for (const m of dataFields(edit)) {
-          m.pendingImport = true;
-          m.source = sourceNames.excel;
-        }
-        edit.source = origin(edit);
-      }
-    } else {
-      const m = edit.ms[+v];
-      if (a === 'arg-add' && m.args.length < 25) m.args.push(auxiliary(edit, m, m.args.length));
-      if (a === 'arg-remove' && m.args.length) m.args.pop();
-      edit.source = origin(edit);
-    }
-    paint();
-  }
-  function refreshExample(i, m) {
-    const line = $('#rc-example-' + i);
-    if (line) line.innerHTML = simpleExample(edit, m, gradeInputMode(edit, m));
-  }
-
   function sourceFields(x, m, i) {
     const pick = sourceOf(m),
       source = tag(sourceNames[pick]);
@@ -5693,17 +5304,6 @@
       }
       markData(x);
     }
-    x.source = origin(x);
-  }
-  function addMetric(x) {
-    const kind =
-      supportedOrders(x.type) &&
-      x.ms.some((m) => m.key === 'orders') &&
-      availableKinds.find((k) => !x.ms.some((m) => m.kind === k));
-    let n = x.ms.length + 1;
-    const m = kind ? orderMetric(kind, 0) : manualMetric('Показатель ' + n, 0);
-    while (x.ms.some((a) => norm(a.name) === norm(m.name))) m.name = 'Показатель ' + ++n;
-    x.ms.push(m);
     x.source = origin(x);
   }
   function proposedMetrics(q, t) {
@@ -5763,7 +5363,7 @@
       ...reg.subjects.filter((s) => !ids || ids.has(s.id)).map((s) => [s.id, s.name]),
     ];
   }
-  // A single editable model is shared by the six screens. Only the last one can publish.
+  // A single editable model is shared by the eight screens. Only the last one can publish.
   const wizardSteps = [
     ['Основное', 'Основная информация', 'Введите название рейтинга школ и выберите период.'],
     ['Участники', 'Школы', 'Выберите школы для сравнения. Состав сохраняется вместе с рейтингом.'],
@@ -5774,13 +5374,20 @@
       'Если показателей несколько, укажите, как каждый из них влияет на итоговый балл.',
     ],
 
-    ['Правила', 'Правила', 'Настройте оценивание и сохранение результатов.'],
+    ['Расчёт', 'Расчёт', 'Значение без пересчёта. Проверьте данные для каждого показателя.'],
+    [
+      'Оценивание',
+      'Система оценивания',
+      'Настройте цветовые зоны итогового балла. Цвет не влияет на место школы.',
+    ],
+    ['Правила', 'Правила', 'Укажите, когда сохранять результаты.'],
     ['Проверка', 'Проверка рейтинга', 'Проверьте места и баллы. Чтобы что-то изменить, выберите шаг вверху.'],
   ];
-  const wExpanded = new Map();
+
   let wStep = 1,
     wReached = 1;
   function startWizard(step = 1, ready = false) {
+    if (edit) edit.zones ??= [...defaultZones[3]];
     if (edit && !periodOptions.includes(edit.period)) edit.period = 'Свой период';
     if (edit)
       Object.assign(edit, {
@@ -5791,11 +5398,8 @@
         publishFrom: '',
         publishTo: '',
       });
-    wExpanded.clear();
-    gradeAlternates.clear();
-    calculationOpen.clear();
     wStep = step;
-    wReached = ready ? 6 : step;
+    wReached = ready ? 8 : step;
     delete sorts.preview;
   }
   function wizardNav() {
@@ -5950,7 +5554,138 @@
       ),
       sources.includes('excel') &&
         row(btn('w-import', 'Выбрать таблицу'), can('export') && btn('template', '↓ Шаблон', 'bare')),
-      sm('Способ расчёта — значение без пересчёта.'),
+    );
+  }
+  const palettes = {
+    2: [0, 4],
+    3: [0, 2, 4],
+    4: [0, 1, 2, 4],
+    5: [0, 1, 2, 3, 4],
+  };
+  const defaultZones = { 2: [75], 3: [50, 75], 4: [40, 60, 80], 5: [20, 40, 60, 80] };
+  const zoneNames = ['Красная', 'Оранжевая', 'Жёлтая', 'Светло-зелёная', 'Зелёная'];
+  const zoneColors = ['#d84a46', '#e88731', '#dfab19', '#8ab948', '#218461'];
+  function limits(x) {
+    return x.zones || defaultZones[3];
+  }
+  function zoneAt(x, n) {
+    const cuts = limits(x);
+    return palettes[cuts.length + 1][cuts.filter((v) => n >= v).length];
+  }
+  function zoneScore(x, n) {
+    if (n == null) return '—';
+    const z = zoneAt(x, n);
+    return (
+      '<span class="sz-dot" style="background:' +
+      zoneColors[z] +
+      '" title="' +
+      zoneNames[z] +
+      ' зона"></span>' +
+      num(n)
+    );
+  }
+  function zoneError(x) {
+    return limits(x).some((n, i, a) => !Number.isFinite(n) || n <= 0 || n >= 100 || (i && n <= a[i - 1]))
+      ? 'Укажите границы по возрастанию между 0 и 100.'
+      : '';
+  }
+  function zoneBar(x) {
+    const cuts = limits(x),
+      points = [0, ...cuts, 100];
+    if (zoneError(x)) return '<div role="alert" class="bad">' + zoneError(x) + '</div>';
+    const palette = palettes[cuts.length + 1];
+    return (
+      '<div class="sz-bar">' +
+      palette
+        .map(
+          (z, i) =>
+            '<span style="background:' + zoneColors[z] + ';width:' + (points[i + 1] - points[i]) + '%"></span>',
+        )
+        .join('') +
+      '</div><div class="sz-key">' +
+      palette
+        .map(
+          (z, i) =>
+            '<span><i class="sz-dot" style="background:' +
+            zoneColors[z] +
+            '"></i>' +
+            zoneNames[z] +
+            ' · от ' +
+            num(points[i]) +
+            (i === cuts.length ? ' до 100' : ' до ' + num(points[i + 1])) +
+            '</span>',
+        )
+        .join('') +
+      '</div>'
+    );
+  }
+  function wizardZones(x) {
+    const cuts = limits(x);
+    return box(
+      field('Количество зон', sel('zoneCount', [2, 3, 4, 5], cuts.length + 1)),
+      '<div id="sz-preview">' + zoneBar(x) + '</div>',
+      grid(
+        ...cuts.map((n, i) =>
+          field(
+            zoneNames[palettes[cuts.length + 1][i + 1]] + ' зона от',
+            input('zone' + i, n ?? '', 'type="number" step="0.01" min="0.01" max="99.99" required'),
+          ),
+        ),
+      ),
+      sm(
+        'На границе действует цвет следующей зоны. Например, при начале зелёной зоны с 75 результат 75 уже зелёный.',
+      ),
+    );
+  }
+  function wizardCalculation(x) {
+    const manual = x.ms.filter((m) => sourceOf(m) === 'manual');
+    return box(
+      ...x.ms.map((m, i) => {
+        const count = x.people.filter((p) => x.values[p.id]?.[m.id] != null).length;
+        const percent = m.key === 'orders' && ['share', 'ontime'].includes(m.kind);
+        return (
+          '<div class="wz-metric">' +
+          box(
+            pair('<b>' + e(m.name) + '</b>', tag(sourceNames[sourceOf(m)])),
+            m.key === 'orders'
+              ? sm(orderMeasures[m.kind][1])
+              : sm('Заполнено школ — ' + count + ' из ' + x.people.length),
+            '<details><summary>Баллы · ' +
+              num(m.min) +
+              ' – ' +
+              num(m.max) +
+              ' · ' +
+              (m.dir === 1 ? 'больше' : 'меньше') +
+              ' — лучше</summary>' +
+              box(
+                !percent &&
+                  grid(
+                    field('Минимум', input('m' + i + 'min', m.min, 'type="number" step="any"')),
+                    field('Максимум', input('m' + i + 'max', m.max, 'type="number" step="any"')),
+                  ),
+                field(
+                  'Лучший результат',
+                  sel(
+                    'm' + i + 'dir',
+                    [
+                      [1, 'Больше — лучше'],
+                      [-1, 'Меньше — лучше'],
+                    ],
+                    m.dir,
+                  ),
+                ),
+                sm('Границы определяют перевод в баллы от 0 до 100. В таблице остаётся исходное значение.'),
+              ) +
+              '</details>',
+          ) +
+          '</div>'
+        );
+      }),
+      row(
+        manual.length && btn('values', 'Ввести значения вручную', 'primary'),
+        x.ms.some((m) => sourceOf(m) === 'excel') && btn('w-import', 'Выбрать таблицу'),
+      ),
+      x.migratedStatic && sm('Часть значений перенесена из прежнего расчёта. Теперь их можно обновлять вручную.'),
     );
   }
   function wizardRules(x) {
@@ -5985,12 +5720,22 @@
           ),
         ) +
         '</div>',
+      zoneBar(x),
       previewCoverage(x),
       results(x, true),
     );
   }
   function editor(x) {
-    const screens = [wizardBasics, wizardRoster, wizardSources, wizardMetrics, wizardRules, wizardReview];
+    const screens = [
+      wizardBasics,
+      wizardRoster,
+      wizardSources,
+      wizardMetrics,
+      wizardCalculation,
+      wizardZones,
+      wizardRules,
+      wizardReview,
+    ];
     let [, heading, hint] = wizardSteps[wStep - 1];
     return (
       '<div class="wz" data-step="' +
@@ -6016,9 +5761,9 @@
       '<div class="wz-footer">' +
       (wStep === 1 ? btn('cancel', 'Отмена', 'bare') : btn('w-back', '← Назад', 'bare')) +
       (!id || x.status === 0 ? btn('draft', 'Сохранить черновик') : '') +
-      (wStep === 6
+      (wStep === 8
         ? btn('save', id && x.status ? 'Сохранить и пересчитать' : 'Опубликовать', 'primary')
-        : btn('w-next', wStep === 5 ? 'Проверить рейтинг →' : 'Далее →', 'primary')) +
+        : btn('w-next', wStep === 7 ? 'Проверить рейтинг →' : 'Далее →', 'primary')) +
       '</div></div></div>'
     );
   }
@@ -6050,11 +5795,15 @@
       if (x.ms.some((m) => !Number.isFinite(m.w) || m.w <= 0) || weightSum(x) !== 100)
         throw Error('Задайте каждому показателю положительный вес. Сумма весов должна быть равна 100%.');
     }
-    if (n === 4) {
+    if (n === 5) {
       if (x.ms.some((m) => ![m.min, m.max].every(Number.isFinite) || m.min >= m.max))
         throw Error('Укажите границы шкалы. Максимум должен быть больше минимума.');
       validate(x, false);
       const inputs = dataFields(x);
+      const empty = inputs.find(
+        (m) => m.key !== 'orders' && !x.people.some((p) => x.values[p.id]?.[m.id] != null),
+      );
+      if (empty) throw Error('Заполните показатель «' + empty.name + '» хотя бы для одной школы.');
       if (!usesOrders(x) && !x.people.some((p) => inputs.some((m) => x.values[p.id]?.[m.id] != null)))
         throw Error('Внесите данные участников вручную или загрузите таблицу Excel.');
       for (const m of inputs.filter((m) => m.key !== 'orders' && !isRaw(m))) {
@@ -6065,7 +5814,8 @@
           );
       }
     }
-    if (n === 5) {
+    if (n === 6 && zoneError(x)) throw Error(zoneError(x));
+    if (n === 7) {
       checkPublication(x);
       if (x.publishTo && x.publishTo < (x.publishFrom || x.start))
         throw Error('Дата завершения не может быть раньше начала показа.');
@@ -6077,7 +5827,7 @@
       !edit ||
       !Number.isInteger(target) ||
       target < 1 ||
-      target > 6 ||
+      target > 8 ||
       target === wStep ||
       target > Math.max(wStep + 1, wReached)
     )
@@ -6087,22 +5837,11 @@
         try {
           checkStep(edit, i);
         } catch (err) {
-          if (i === 4)
-            for (const m of edit.ms) {
-              wExpanded.set(m.id, true);
-              if (
-                !Number.isFinite(m.min) ||
-                !Number.isFinite(m.max) ||
-                m.min >= m.max ||
-                (!isRaw(m) && edit.people.some((p) => dataError(m, edit.values[p.id]?.[m.id])))
-              )
-                calculationOpen.add(m.id);
-            }
-          if (wStep !== i || i === 4) revealStep(i);
+          if (wStep !== i) revealStep(i);
           throw err;
         }
       }
-      if (target === 6) return act('preview');
+      if (target === 8) return act('preview');
     }
     revealStep(target);
   }
@@ -6319,7 +6058,13 @@
           [
             p.place && p.place < 4 ? '<span class="ic">' + p.place + '</span>' : p.place || '—',
             '<b>' + e(n) + '</b>' + (!student() && x.type !== 0 ? sm(p.sub) : ''),
-            ...p.vals.map((v, j) => num(v) + (v != null && x.ms[j].method === 'percent' ? ' %' : '')),
+            ...p.vals.map(
+              (v, j) =>
+                num(v) +
+                (v != null && (x.ms[j].method === 'percent' || ['share', 'ontime'].includes(x.ms[j].kind))
+                  ? ' %'
+                  : ''),
+            ),
             '<b>' + num(p.score) + '</b>',
             delta(x, p),
             preview ? '' : '›',
@@ -6796,6 +6541,7 @@
                 ]),
               ),
             ),
+            zoneBar(x),
             x.ms.some(automaticScale) &&
               sm('Для автоматической шкалы границы определяются по всему рейтингу на выбранную дату.'),
             usesOrders(x) && orderHelp(x),
@@ -7210,7 +6956,7 @@
         break;
       case 'edit':
         edit = copy(x);
-        startWizard(x.status ? 1 : Math.min(5, Math.max(1, Number(x.wizardStep) || 1)), !!x.status);
+        startWizard(x.status ? 1 : Math.min(7, Math.max(1, Number(x.wizardStep) || 1)), !!x.status);
         panel = null;
         break;
       case 'copy':
@@ -7350,13 +7096,6 @@
         startWizard();
         panel = null;
         break;
-      case 'grade-mode': {
-        if (edit && wStep === 4) {
-          const [i, mode] = v.split(':');
-          switchGradeInputs(edit, +i, mode);
-        }
-        return;
-      }
       case 'w-step':
         if (+v <= wReached) return goWizard(+v);
         return;
@@ -7464,7 +7203,7 @@
             try {
               validate(y);
             } catch (err) {
-              if (a === 'preview') revealStep(4);
+              if (a === 'preview') revealStep(5);
               throw err;
             }
           }
@@ -7476,7 +7215,7 @@
             edit = y;
             if (a === 'preview') {
               panel = null;
-              wStep = wReached = 6;
+              wStep = wReached = 8;
             } else toast('Значения обновлены. Результаты появятся на шаге «Проверка».');
           }
         } finally {
@@ -7494,7 +7233,7 @@
           if (wStep !== 1) revealStep(1);
           throw Error('Введите название для черновика.');
         }
-        await save({ ...copy(edit), wizardStep: Math.min(wStep, 5) }, 0);
+        await save({ ...copy(edit), wizardStep: Math.min(wStep, 7) }, 0);
         break;
       default:
         panel = a;
@@ -7667,20 +7406,19 @@
         filter[k] = v;
         return repaintInput(k, el);
       }
-      const block = el.closest('.wz-calc');
-      if (block) wExpanded.set(block.dataset.metric, block.open);
-      const extras = el.closest('.simple-options');
-      if (extras?.open) calculationOpen.add(extras.dataset.metric);
       const notice = $('#wz-error');
       if (notice?.firstChild) notice.replaceChildren();
-      if (k.startsWith('fix-')) return scheduleInput(k, v, el);
-      const arg = /^arg(\d+)_(\d+)_(name|source|kind)$/.exec(k);
-      if (arg) {
-        const m = edit.ms[+arg[1]];
-        changeArgument(edit, m, +arg[2], arg[3], v);
-        if (arg[3] === 'name') return refreshExample(+arg[1], m);
+      if (k === 'zoneCount') {
+        edit.zones = [...defaultZones[v]];
         return paint();
       }
+      if (/^zone[0-3]$/.test(k)) {
+        edit.zones ??= [...defaultZones[3]];
+        edit.zones[+k.slice(4)] = v === '' ? null : round(+v);
+        $('#sz-preview').innerHTML = zoneBar(edit);
+        return;
+      }
+      if (k.startsWith('fix-')) return scheduleInput(k, v, el);
       let match = k.match(/^m(\d+)(\w+)$/);
       if (match) {
         let m = edit.ms[match[1]],
@@ -7689,28 +7427,12 @@
           changeSource(edit, +match[1], key, v);
           return paint();
         }
-        if (key === 'method') {
-          return setCalculation(edit, m, +match[1], v);
-        }
         if (key === 'dir') {
           m.dir = +v;
           return paint();
         }
-        if (key === 'unit') {
-          m.unit = +v;
-          if (m.output?.startsWith('Оценок на '))
-            m.output = +v === 1 ? 'Оценок на ученика' : 'Оценок на ' + num(+v) + ' учеников';
-          return paint();
-        }
-        if (key === 'fixed') {
-          m.fixed = v === '1';
-          return paint();
-        }
-        if (key === 'expr' || key === 'output') {
-          m[key] = v;
-          return refreshExample(+match[1], m);
-        }
         if (key === 'max' && m.key === 'orders') m.customMax = true;
+        if (key === 'min' || key === 'max') m.fixed = true;
         m[key] = key === 'name' ? v : v === '' ? NaN : +v;
         if (key === 'name' && !edit.status && !calculated(m) && [0, 5].includes(edit.type)) {
           if (averageGrades(m.name)) m.readyAverage = true;
@@ -7718,6 +7440,16 @@
         }
         let s = round(edit.ms.reduce((sum, z) => sum + z.w, 0)),
           out = $('#rsum');
+        if (key === 'min' || key === 'max') {
+          el.closest('details').querySelector('summary').textContent =
+            'Баллы · ' +
+            num(m.min) +
+            ' – ' +
+            num(m.max) +
+            ' · ' +
+            (m.dir === 1 ? 'больше' : 'меньше') +
+            ' — лучше';
+        }
         if (!out) return;
         out.textContent = 'Итого ' + num(s) + '%';
         out.className = s === 100 ? 'good' : 'bad';

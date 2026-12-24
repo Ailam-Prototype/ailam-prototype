@@ -3165,3 +3165,43 @@ body:has(.rd-board) .p-workspace {
   line-height: 16px;
   text-align: center;
 }
+.rr .wz-nav {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.rr .sz-bar {
+  height: 12px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 6px;
+  margin: 6px 0 12px;
+}
+.rr .sz-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 13px;
+}
+.rr .sz-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 50%;
+}
+.rr .wz input[type='date']:disabled {
+  background: #f5f6f7;
+  color: #686e76;
+  opacity: 1;
+}
+.rr .wz-metric summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: #505865;
+  padding: 6px 0;
+}
+@container (max-width:760px) {
+  .rr .wz-step b {
+    display: none;
+  }
+}
