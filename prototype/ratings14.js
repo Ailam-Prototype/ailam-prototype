@@ -1037,9 +1037,6 @@
                   ? 'Добавьте одну или несколько дат.'
                   : 'В периоде показа нет предстоящих дат фиксации.',
               )) +
-          sm(
-            'Рейтинг фиксируется в конце дня по Москве. Пропущенные даты появятся, когда автор снова откроет модуль в этом браузере.',
-          ) +
           '</div>',
       ) +
       '</div>'
@@ -1251,9 +1248,8 @@
                 );
               })
               .join('') +
-            '</div>' +
-            sm('Для каждого месяца показана последняя доступная дата.')
-          : sm('Месяцы появятся после первой фиксации рейтинга.')) +
+            '</div>'
+          : sm('Нет фиксаций')) +
         '</div>';
     }
     return '<div class="rr-date-wrap">' + trigger + popup + '</div>';
@@ -1282,22 +1278,7 @@
   function dateBanner(x) {
     const frame = x._frame;
     if (!frame) return '';
-    const label =
-      frame.kind === 'missing'
-        ? monthText(frame.day) + ' · Нет сохранённых данных'
-        : (frame.kind === 'demo'
-            ? 'Демоданные'
-            : frame.kind === 'no-orders'
-              ? 'Поручений за этот период пока не было'
-              : frame.kind === 'orders'
-                ? 'По истории поручений'
-                : frame.kind === 'overall'
-                  ? 'По сохранённым рейтингам'
-                  : frame.kind === 'finish'
-                    ? 'На момент завершения'
-                    : 'Последняя фиксация') +
-          ' · ' +
-          pretty(frame.day);
+    const label = frame.kind === 'missing' ? monthText(frame.day) + ' · Нет данных' : pretty(frame.day);
     return (
       '<div class="rr-frozen">' +
       pair(
@@ -1327,17 +1308,10 @@
     return ids?.size || 0;
   }
   function previewCoverage(x) {
-    if (x.type !== 0) return '';
-    if (!common(x))
-      return sm('Отдельный рейтинг. В общий входят только рейтинги министерства с видимостью «Все участники».');
-    if ((x.publishFrom || x.start) > date())
-      return sm('Включение в общий рейтинг проверяется на дату публикации.');
-    const n = coverage([...activeSchools().filter((r) => r.id !== x.id), x]);
-    return n
-      ? sm('В общем рейтинге с результатом после публикации — ' + n + ' школ.')
-      : info(
-          'Нет общих результатов. Рейтинг сохранится отдельно с нулевым весом. Изменить вес можно в разделе «Веса».',
-        );
+    if (!common(x) || (x.publishFrom || x.start) > date()) return '';
+    return coverage([...activeSchools().filter((r) => r.id !== x.id), x])
+      ? ''
+      : info('Нет общих результатов. Вес рейтинга будет равен 0.');
   }
   const canSetWeights = () => me().id === 'rankadmin' && can('edit');
   const canSeeWeights = () => leader() && !schools.includes(me().org);
@@ -1525,34 +1499,12 @@
   }
   function overallInfo(x) {
     return box(
-      info(
-        'Учитываются общедоступные рейтинги школ министерства с результатами. Общий балл школы — сумма баллов по рейтингам с учётом их долей. Чем больше вес, тем больше доля. При равных весах берётся среднее.',
-      ),
-      x._frame &&
-        sm(
-          'За выбранный месяц учитывается последняя доступная фиксация каждого рейтинга. Рейтинги без данных за месяц не входят в расчёт.',
-        ),
       table(
         ['Рейтинг', 'Вес', 'Доля', 'Данные на'],
         x.ms.map((m, i) => tr([e(m.name), num(m.factor), weightPercent(m.w), pretty(x._dates[i])])),
       ),
-      sm(
-        'Рейтинги с нулевым весом не участвуют. Если по одному из включённых рейтингов нет результата, школа остаётся без места.',
-      ),
-      sm('При одинаковом балле школы делят место. Для расчёта используются неокруглённые доли.'),
     );
   }
-  function overallNote(x, p) {
-    if (!x._overall || p.score != null) return '';
-    const missing = x.ms.filter((m, j) => p.vals[j] == null).map((m) => '«' + m.name + '»');
-    return info(
-      'Школа пока без места. Нет результата по ' +
-        (missing.length === 1 ? 'рейтингу ' : 'рейтингам ') +
-        e(missing.join(', ')) +
-        '.',
-    );
-  }
-
   function weightsState(values) {
     const valid = values.every((v) => Number.isFinite(v) && v >= 0 && v <= 100);
     const total = valid ? values.reduce((a, b) => a + b, 0) : 0;
@@ -1575,20 +1527,19 @@
         (r, i) =>
           `<div class="rw-row">
         <label for="rw-${i}">${e(r.title)}</label>
-        ${input('weight-value', r.weight, 'id="rw-' + i + '" type="number" inputmode="decimal" min="0" max="100" step="any" required aria-describedby="rw-hint"')}
+        ${input('weight-value', r.weight, 'id="rw-' + i + '" type="number" inputmode="decimal" min="0" max="100" step="any" required')}
         <div class="rw-share" style="--rw-size:${shares[i]}%">
           <i aria-hidden="true"></i><output for="rw-${i}">${message ? '—' : weightPercent(shares[i])}</output>
         </div>
       </div>`,
       )
       .join('');
-    return `<div class="shade rd-overlay"><section class="drawer rd-modal rw-dialog" role="dialog" aria-modal="true" aria-labelledby="rw-title" aria-describedby="rw-hint">
+    return `<div class="shade rd-overlay"><section class="drawer rd-modal rw-dialog" role="dialog" aria-modal="true" aria-labelledby="rw-title">
       <div class="rd-modal-header">${pair(
         '<h2 id="rw-title">Веса рейтингов</h2>',
         '<button type="button" class="bare" data-r="close" aria-label="Закрыть">×</button>',
       )}</div>
       <div class="rd-content">
-        <p id="rw-hint">Чем больше вес, тем сильнее рейтинг влияет на общий балл школы. Чтобы исключить рейтинг из расчёта, укажите 0.</p>
         <div class="rw-list">
           <div class="rw-row rw-head"><span>Рейтинг</span><span>Вес</span><span>Доля в балле</span></div>
           ${content}
@@ -1845,7 +1796,7 @@
         ),
       ),
       sizeRange(all, f),
-      sm('Места остаются такими же, как в полном рейтинге. ' + comparisonLabel(x) + '.'),
+
       pair(btn('rd-reset', 'Сбросить'), btn('rd-apply', 'Показать', 'primary')),
     );
   }
@@ -1903,7 +1854,7 @@
       p.id,
     );
   }
-  function rdStrip(x, list, filtered, note) {
+  function rdStrip(x, list, filtered) {
     const ranked = list.filter((p) => p.place && Number.isFinite(p.score)),
       mean = rdMean(ranked),
       base = x._base,
@@ -1932,26 +1883,6 @@
           kpi('down', 'Опустились', changes.length ? num(changes.filter((v) => v < 0).length) : '—')
         : '') +
       kpi('low', 'Ниже 75%', num(ranked.filter((p) => p.score < 75).length)) +
-      '</div>' +
-      '<div class="rd-comparison">' +
-      sm(
-        (x._incomparable ? 'Изменился состав рейтингов, веса или состав школ. Динамика несопоставима.' : note) +
-          (diff == null
-            ? ''
-            : ' · Средний балл ' +
-              num(previous) +
-              ' → ' +
-              num(mean) +
-              (previous > 0 ? ' (' + rdSigned(((mean - previous) * 100) / previous) + '%)' : '')),
-      ) +
-      sm(
-        'С результатом — ' +
-          ranked.length +
-          ' из ' +
-          list.length +
-          ' · Без результата — ' +
-          num(list.length - ranked.length),
-      ) +
       '</div>'
     );
   }
@@ -2155,7 +2086,6 @@
     return (
       '<div class="rf">' +
       '<div class="rf-intro"><div><h3>Исходные таблицы</h3>' +
-      sm('Загрузите XLSX, XLS или CSV до 15 МБ. Одну таблицу можно использовать в нескольких рейтингах.') +
       '</div>' +
       '<input type="file" id="rf-upload" accept=".xlsx,.xls,.csv" hidden>' +
       btn('rf-upload', '＋ Загрузить таблицу', 'primary') +
@@ -2220,13 +2150,8 @@
       '</div><div id="rf-empty" ' +
       (items.length ? 'hidden' : '') +
       '>' +
-      (items.length
-        ? 'Нет подходящих файлов'
-        : 'Здесь пока нет таблиц. В первой строке укажите названия столбцов, ниже — участников и их показатели.') +
+      (items.length ? 'Нет подходящих файлов' : 'Нет загруженных таблиц') +
       '</div>' +
-      sm(
-        'Файлы организации сохраняются в этом браузере. Результаты скачиваются кнопкой Excel в таблице рейтинга.',
-      ) +
       '</div>'
     );
   }
@@ -2370,7 +2295,7 @@
       filePreview = box(
         btn('rf-files', '← Все файлы', 'bare'),
         '<b>' + e(f.name) + '</b>',
-        sm(sheet + ' · Предпросмотр до 20 строк'),
+        sm(sheet),
         table(
           preview[0],
           preview.slice(1).map((r) => tr(r.map((n) => e(n)))),
@@ -2445,8 +2370,7 @@
       leaders = matched.filter((p) => p.place).slice(0, 3),
       chips = rdChips(),
       filtered = !!(chips || find),
-      ratings = rdRatings(),
-      complete = shown(x).length === x.people.length;
+      ratings = rdRatings();
     if (activeSchools().length || db.retired?.length)
       ratings.unshift({ id: overallId, title: overallTitle, status: 1 });
     if (!ratings.some((t) => t.id === x.id)) ratings.push(get());
@@ -2475,7 +2399,7 @@
       row(
         '<span class="rd-only">' + rdIcon('school') + 'Школы</span>',
         active !== 1 && status(x),
-        '<div class="rd-selected" title="' + e(x.title) + '">' + e(x.title) + sm(period(x)) + '</div>',
+        '<div class="rd-selected" title="' + e(x.title) + '">' + e(x.title) + '</div>',
       ),
       writable && !x.status && btn('edit', 'Продолжить', 'primary'),
     );
@@ -2485,10 +2409,6 @@
       schoolPeriodSelect(x),
       ratings.some((t) => favorites.has(t.id)) && btn('rd-favorites', '★ Избранное'),
     );
-    const note =
-      (x._base ? 'Изменения с ' + pretty(x._base._frame.day) : 'Нет предыдущей фиксации') +
-      (filtered ? ' · Места в полном рейтинге сохранены' : '') +
-      (!complete ? ' · Только доступные школы' : '');
     const toolbar =
       '<div class="rd-tools">' +
       controls +
@@ -2532,7 +2452,7 @@
           ) +
           '</div>') +
       '<div class="rd-foot">' +
-      (list.length > 40 ? pagination(list.length, page, 'page') : sm('Показано школ — ' + num(list.length))) +
+      (list.length > 40 ? pagination(list.length, page, 'page') : '') +
       row(
         btn('method', 'Методика', 'bare'),
         writable && btn('history', 'История расчётов', 'bare'),
@@ -2551,13 +2471,9 @@
         : '') +
       (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
       (x._overall && !x.ms.length && !x._frame
-        ? info('Сейчас нет рейтингов с положительным весом и результатами. Сохранённые месяцы доступны в таблице.')
+        ? info('Нет рейтингов с положительным весом и результатами.')
         : '') +
       (x.desc ? sm(x.desc) : '') +
-      (dataFields(x).some((m) => sourceSummary(x, m).includes('Демонстрационные')) ||
-      (x._overall && x.ms.some((m) => db.items.find((t) => t.id === m.id)?.ms.some((a) => a.sampleKey)))
-        ? sm('В расчёте используются демонстрационные данные.')
-        : '') +
       (leaders.length
         ? '<div class="rd-leaders">' + leaders.map((p, i) => rdLeader(x, p, i)).join('') + '</div>'
         : matched.length
@@ -2567,12 +2483,12 @@
                 : x._frame?.kind === 'no-orders'
                   ? 'На эту дату нет данных об исполнении поручений.'
                   : usesOrders(x)
-                    ? 'Пока нет результатов. Проверьте период и исполнителей поручений.'
+                    ? 'Нет результатов.'
                     : 'Пока нет данных для распределения мест.',
             )
           : '') +
       '<div class="rd-strip">' +
-      rdStrip(x, matched, filtered, note) +
+      rdStrip(x, matched, filtered) +
       '</div>' +
       board +
       '</div>'
@@ -2606,11 +2522,7 @@
     const shift = change(p.score, old?.score);
     const overview = () =>
       '<div class="rd-kpis">' +
-      kpi(
-        'Балл',
-        zoneScore(x, p.score),
-        shift == null ? 'Нет сравнения' : rdChange(shift) + ' к прошлому результату',
-      ) +
+      kpi('Балл', zoneScore(x, p.score), shift == null ? '—' : rdChange(shift) + ' к прошлому результату') +
       kpi(
         school && x.org === 'ministry' ? 'В республике' : 'Место',
         p.place ? '№' + num(p.place) : '—',
@@ -2624,22 +2536,18 @@
           : 'В общем рейтинге',
       ) +
       (school && s?.town && full
-        ? kpi(
-            e(s.town),
-            townPlace ? '№' + num(townPlace) : '—',
-            town.length === 1 ? 'Одна школа в рейтинге' : 'из ' + num(town.length) + ' школ',
-          )
+        ? kpi(e(s.town), townPlace ? '№' + num(townPlace) : '—', 'из ' + num(town.length))
         : '') +
       (full || rows.length > 1
         ? kpi(
             full ? 'Средний балл' : 'Среднее по доступным',
             num(mean),
-            mean == null || p.score == null ? 'Нет сравнения' : rdChange(p.score - mean) + ' к среднему',
+            mean == null || p.score == null ? '—' : rdChange(p.score - mean) + ' к среднему',
           )
         : kpi(
             'Динамика места',
             rdMove(placeChange(x, p)),
-            old?.place && p.place ? 'С ' + pretty(x._base._frame.day) : 'Нет сравнения',
+            old?.place && p.place ? 'С ' + pretty(x._base._frame.day) : '—',
           )) +
       '</div><div class="rd-duo"><section><h3>Динамика места</h3>' +
       rdTrend(x, p) +
@@ -2673,9 +2581,8 @@
       '</div></div><div class="rd-content"><div id="rerror"></div><div class="rd-meta"><b>' +
       e(x.title) +
       '</b>' +
-      sm(x._frame ? 'На ' + pretty(x._frame.day) : period(x)) +
+      (x._frame ? sm(pretty(x._frame.day)) : '') +
       '</div>' +
-      (rdTab !== 'history' ? overallNote(x, p) : '') +
       (rdTab === 'history' ? rdHistory(x, p) : rdTab === 'accrual' ? rdAccrual(x, p) : overview()) +
       '</div></section></div>'
     );
@@ -2881,11 +2788,6 @@
     if (!series.length) return sm('Данные недоступны.');
     const point = series.at(-1),
       before = comparablePoints(point, series.at(-2)) ? series.at(-2) : null;
-    const delta = rdHDiff(p.score, before?.row?.score);
-    const parts = rdHParts(point, before)
-      .filter((a) => a.delta != null)
-      .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
-    const changes = parts.filter((a) => a.delta !== 0).slice(0, 3);
     const chart =
       !before && p.place
         ? '<div class="rd-single">' +
@@ -2896,41 +2798,7 @@
           (x._frame ? 'На ' + pretty(x._frame.day) : 'Сейчас') +
           '</div>'
         : rdHChart(series);
-    let note = '';
-    if (!before && series.length > 1) note = sm('Состав или веса изменились. Сравнение недоступно.');
-    else if (!before) note = sm('График появится, когда будут результаты за две даты.');
-    else if (delta == null) note = sm('Для сравнения нужны два результата подряд. Пропуски не считаются нулями.');
-    else {
-      note =
-        '<div class="rd-h-summary">' +
-        (before.row.place === p.place
-          ? 'Место не изменилось'
-          : 'Место ' + rdHPlace(before.row) + ' → ' + rdHPlace(p)) +
-        '. Изменение балла ' +
-        rdHDelta(delta) +
-        '</div>';
-      if (changes.length)
-        note +=
-          '<div class="rd-h-subtitle">Наибольшие изменения вклада с учётом весов</div>' +
-          changes
-            .map(
-              (a) => '<div class="rd-h-line"><span>' + e(a.name) + '</span><b>' + rdHDelta(a.delta) + '</b></div>',
-            )
-            .join('');
-      else
-        note += sm(
-          parts.length ? 'Вклад сопоставимых показателей не изменился.' : 'Нет общих показателей для сравнения.',
-        );
-      if (p.place && before.row.place && Math.sign(before.row.place - p.place) !== Math.sign(delta))
-        note += sm('Место зависит и от результатов других участников.');
-    }
-    return (
-      '<div class="rd-h-trend">' +
-      chart +
-      (series.length > 1 ? sm('По датам фиксации. Подробности во вкладке «История».') : '') +
-      note +
-      '</div>'
-    );
+    return '<div class="rd-h-trend">' + chart + '</div>';
   }
   function rdHistory(x, p) {
     const series = rdHSeries(x, p, true);
@@ -2980,19 +2848,13 @@
           '>' +
           heading +
           '<div class="rd-h-content">' +
-          sm(period(point.meta)) +
           '<div class="rd-h-item rd-h-titles"><span>Показатель</span><span>Вклад</span><span>Изменение</span></div>' +
           detail +
           '</div></details>'
         );
       })
       .reverse();
-    return (
-      '<div class="rd-h-list">' +
-      (series.length === 1 ? sm('Более ранних фиксаций пока нет.') : '') +
-      entries.join('') +
-      '</div>'
-    );
+    return '<div class="rd-h-list">' + entries.join('') + '</div>';
   }
 
   // Scores are normalised using the scale saved for this date. Take weighted
@@ -3118,18 +2980,17 @@
             '</div>',
         )
         .join('') +
-      sm('Баллы по шкале от 0 до 100. Прочерк означает, что значения нет.') +
       '</div>'
     );
   }
   function rdAccrual(x, p) {
     const source = (f) => (f.key === 'rating' ? 'Балл рейтинга' : provenance(x, p, f));
-    const items = rdPStats(x, p).map(({ m, j, name, score, credit, reserve }) => {
+    const items = rdPStats(x, p).map(({ m, j, name, score, credit }) => {
       const v = p.vals?.[j],
         valueText =
           num(v) +
           ((m.method === 'percent' || ['share', 'ontime'].includes(m.kind)) && Number.isFinite(v) ? ' %' : '');
-      const sources = [...new Set(fieldsOf(m).map(source))].join(', ');
+
       const raw = calculated(m) && p.raw;
       const formula = raw
         ? '<div class="rd-p-formula">' +
@@ -3138,18 +2999,6 @@
           e(equation(m, raw, v).replace(/ {2,}/g, ' ')) +
           '</b></div>'
         : '';
-      const pupilField = fieldsOf(m).find((f) => gradeColumn(f.name) === 'students');
-      const rosterSize = x.type === 0 ? rdSchool(p).size : null;
-      const difference =
-        pupilField && raw && rosterSize && raw[pupilField.id] != null && raw[pupilField.id] !== rosterSize
-          ? sm(
-              'Для расчёта взято учеников — ' +
-                num(raw[pupilField.id]) +
-                '. В текущем реестре — ' +
-                num(rosterSize) +
-                '.',
-            )
-          : '';
       const entries = raw
         ? table(
             ['Исходные данные', 'Источник', 'Значение'],
@@ -3163,13 +3012,6 @@
           )
         : '';
       const result = table(['Показатель', 'Значение', 'Балл'], [tr([e(name), valueText, num(score)])]);
-      const unscored = !Number.isFinite(score)
-        ? sm(
-            credit === 0
-              ? 'Нет значения. По правилам рейтинга начислено 0 баллов.'
-              : 'Нет значения для расчёта балла.',
-          )
-        : '';
       return (
         '<details class="rd-p-detail"' +
         (j === 0 ? ' open' : '') +
@@ -3182,27 +3024,10 @@
         num(credit) +
         '</summary>' +
         '<div class="rd-p-inner">' +
-        sm(
-          sources +
-            (x._overall ? ' на ' + pretty(x._dates[j]) + ' · доля ' : ' · вес ') +
-            num(m.w) +
-            '% · резерв ' +
-            num(reserve),
-        ) +
         rdPBar(score) +
-        sm(
-          'Шкала от ' +
-            num(m.min) +
-            ' до ' +
-            num(m.max) +
-            ' · ' +
-            (m.dir == 1 ? 'Больше — лучше' : 'Меньше — лучше'),
-        ) +
         entries +
-        difference +
         formula +
         result +
-        unscored +
         '</div></details>'
       );
     });
@@ -3212,7 +3037,6 @@
       '<div class="rd-p-note"><b>Общий балл · ' +
       num(p.score) +
       '</b>' +
-      (!Number.isFinite(p.score) ? sm('Для расчёта не хватает данных.') : '') +
       '</div></div>'
     );
   }
@@ -4151,10 +3975,7 @@
           ),
           btn('addperson', '＋ Добавить'),
         )
-      : box(
-          sm('Состав фиксируется при сохранении. Фильтры и поиск сужают список без изменения выбора.'),
-          '<div class="rr-picker-fields">' + pickerFields[edit.type].map(pickerOptions).join('') + '</div>',
-        );
+      : box('<div class="rr-picker-fields">' + pickerFields[edit.type].map(pickerOptions).join('') + '</div>');
     const search = row(
       input(
         'seek',
@@ -4610,13 +4431,6 @@
   function importUI() {
     const gradeMode = !imp.auto && edit.ms.length === 1 && gradeInputMode(edit, edit.ms[0]);
     const head = [
-      gradeMode
-        ? sm(
-            gradeMode === 'totals'
-              ? 'Для каждой школы нужна одна строка с названием школы, общим числом оценок и числом учеников. Можно заполнить готовый шаблон.'
-              : 'Для каждой школы укажите её название и среднее число оценок на ученика. Можно заполнить готовый шаблон.',
-          )
-        : sm('Загрузите XLSX, XLS или CSV (UTF-8). Укажите ID из шаблона или название школы.'),
       savedSelector(),
       row(
         can('export') && btn('template', '↓ Шаблон Excel'),
@@ -4641,15 +4455,6 @@
     const compact = gradeMode && !result.errors.length && imp.map.every((k) => k >= 0);
     return box(
       ...head,
-      sm(
-        imp.savedId
-          ? 'После применения выбранные значения будут скопированы в рейтинг. Исходная таблица сохранится без изменений.'
-          : 'Оригинал таблицы станет доступен администратору организации после сохранения рейтинга или черновика.',
-      ),
-      gradeMode === 'totals' &&
-        result.empty &&
-        !imp.clear &&
-        info('Пустые ячейки сохранят прошлые значения. Проверьте число учеников и оценок перед применением.'),
       compact
         ? box(
             sm('Столбцы с данными — ' + imp.map.map((k) => '«' + imp.h[k] + '»').join(', ') + '.'),
@@ -4660,13 +4465,7 @@
               '</details>',
           )
         : mapping,
-      sm(
-        'Первые ' +
-          Math.min(5, imp.rows.length) +
-          ' из ' +
-          imp.rows.length +
-          ' строк. Пропущенные столбцы и отсутствующие строки сохраняют свои значения.',
-      ),
+      imp.rows.length > 5 && sm('1–5 из ' + imp.rows.length),
       table(
         ['№', ...imp.h],
         imp.rows.slice(0, 5).map(({ r, n }) => tr([n, ...r.map(e)])),
@@ -4720,23 +4519,6 @@
       ),
     );
   }
-  function fdManualHeader() {
-    const affected = new Set([...work.dirty.values()].map((item) => item.m.id));
-    const names = dataFields(edit)
-      .filter((m) => affected.has(m.id) && m.key !== 'manual')
-      .map((m) => m.name);
-    return names.length
-      ? info(
-          'После применения источник «' +
-            e(names.join('», «')) +
-            '» сменится на ручной ввод для всех участников. Автообновление этих показателей остановится.',
-        )
-      : sm(
-          edit.ms.length === 1 && gradeInputMode(edit, edit.ms[0]) === 'totals'
-            ? 'Введите общее число оценок и число учеников. Среднее появится справа. Если данных нет, оставьте ячейку пустой.'
-            : 'Пустая ячейка означает отсутствие данных. Значение 0 учитывается при расчёте.',
-        );
-  }
   function gradeRowResult(i) {
     const p = edit.people[i],
       m = edit.ms[0];
@@ -4773,7 +4555,7 @@
           offset + 30 < found.length && btn('file-next', '→'),
         ),
       ),
-      '<div id="filehint">' + fdManualHeader() + '</div>',
+
       table(
         [
           perPupil ? 'Школа' : 'Участник',
@@ -4964,8 +4746,7 @@
       el.style.borderColor = dataError(m, val) ? '#c33e37' : '';
       const live = $('#row-average-' + match[1]);
       if (live) live.innerHTML = gradeRowResult(+match[1]);
-      const hint = $('#filehint');
-      if (hint) hint.innerHTML = fdManualHeader();
+
       return;
     }
     if (panel !== 'import') return;
@@ -5094,7 +4875,7 @@
             }),
           )
         : card('Нет подходящих рейтингов', btn('clear', 'Сбросить фильтры')),
-      pair(sm('Найдено рейтингов · ' + list.length), sm('Демоданные · сохранение в этом браузере')),
+      sm('Найдено рейтингов · ' + list.length),
     );
   }
   function pagination(n, i, a, limit = 40) {
@@ -5118,7 +4899,6 @@
       schools = people(0).filter((p) => !du || p.uoId === du),
       arr = dirRows();
     return box(
-      sm('Демонстрационная база · идентификаторы используются в шаблонах Excel'),
       '<div class="tabs">' +
         types
           .slice(0, 1)
@@ -5157,18 +4937,6 @@
       ),
       pagination(arr.length, dp, 'dpage'),
       btn('fromdir', 'Создать рейтинг по выборке', 'primary'),
-    );
-  }
-  const orderScope = (x) =>
-    x.type === 0
-      ? 'Учитываются поручения сотрудников школы и результаты, назначенные учреждению. Одно поручение учитывается один раз на школу.'
-      : 'Учитываются личные поручения и назначенные исполнителю этапы.';
-  function orderHelp(x) {
-    return box(
-      sm(orderScope(x)),
-      sm(
-        'Отбор по дате назначения. Исполненным считается принятый результат. Прочерк означает, что данных для расчёта нет.',
-      ),
     );
   }
   function sourceFields(x, m, i) {
@@ -5223,7 +4991,6 @@
   function proposedMetrics(q, t) {
     const excel = /excel|xlsx|csv|таблиц|импорт/.test(q);
     if (/оцен|отмет/.test(q) && /учен|учащ/.test(q)) {
-      aiNote = 'Укажите готовое значение на ученика.';
       return [manualMetric('Оценок на ученика', 100, excel)];
     }
     const manual = excel || /вручную|ручн/.test(q);
@@ -5263,9 +5030,6 @@
     ];
     const picks = names.filter(([k]) => q.includes(k)).sort((a, b) => q.indexOf(a[0]) - q.indexOf(b[0]));
     if (!picks.length && !manual && supportedOrders(t)) return [orderMetric()];
-    aiNote = excel
-      ? 'Загрузите таблицу после применения настроек.'
-      : 'Заполните значения вручную или загрузите таблицу.';
     return (picks.length ? picks : [['', 'Показатель 1']]).map(([, name]) => manualMetric(name, 100, excel));
   }
 
@@ -5279,25 +5043,15 @@
   }
   // A single editable model is shared by the eight screens. Only the last one can publish.
   const wizardSteps = [
-    ['Основное', 'Основная информация', 'Введите название рейтинга школ и выберите период.'],
-    ['Участники', 'Школы', 'Выберите школы для сравнения. Состав сохраняется вместе с рейтингом.'],
-    ['Источники', 'Источники данных', 'Можно выбрать несколько источников.'],
-    [
-      'Показатели',
-      'Показатели',
-      'Если показателей несколько, укажите, как каждый из них влияет на итоговый балл.',
-    ],
-
-    ['Расчёт', 'Расчёт', 'Значение без пересчёта. Проверьте данные для каждого показателя.'],
-    [
-      'Оценивание',
-      'Система оценивания',
-      'Настройте цветовые зоны итогового балла. Цвет не влияет на место школы.',
-    ],
-    ['Правила', 'Правила', 'Укажите, когда сохранять результаты.'],
-    ['Проверка', 'Проверка рейтинга', 'Проверьте места и баллы. Чтобы что-то изменить, выберите шаг вверху.'],
+    ['Основное', 'Основная информация'],
+    ['Участники', 'Школы'],
+    ['Источники', 'Источники данных'],
+    ['Показатели', 'Показатели'],
+    ['Расчёт', 'Расчёт'],
+    ['Оценивание', 'Система оценивания'],
+    ['Правила', 'Правила'],
+    ['Проверка', 'Проверка рейтинга'],
   ];
-
   let wStep = 1,
     wReached = 1;
   function startWizard(step = 1, ready = false) {
@@ -5350,10 +5104,7 @@
   function wizardBasics(x) {
     const dateAttrs = x.period === 'Учебный год' ? 'type="date" disabled' : 'type="date" required';
     return box(
-      field(
-        'Название рейтинга',
-        input('title', x.title, 'placeholder="Например, выполнение поручений школами" maxlength="120" required'),
-      ),
+      field('Название рейтинга', input('title', x.title, 'maxlength="120" required')),
       field('Описание · необязательно', input('desc', x.desc, 'placeholder="Что показывает этот рейтинг"')),
       grid(
         field('Кого сравниваем', sel('type', [[0, types[0]]], 0)),
@@ -5381,26 +5132,17 @@
     const choices = [
       [
         'orders',
-        'Автоматический расчёт по поручениям',
         '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1" fill="white"/><path d="m8.5 13 2.5 2.5 4.5-5"/>',
       ],
-      [
-        'manual',
-        'Введите значения для каждого участника',
-        '<path d="m15 5 4 4M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z"/>',
-      ],
-      [
-        'excel',
-        'Выберите файл с показателями школ',
-        '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M10 9v11"/>',
-      ],
+      ['manual', '<path d="m15 5 4 4M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15z"/>'],
+      ['excel', '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M10 9v11"/>'],
     ].filter(([key]) => key !== 'orders' || supportedOrders(x.type));
     const current = new Set(x.chooseSource ? [] : x.ms.map(sourceOf));
     return box(
       '<div class="wz-options" role="group" aria-label="Источник данных">' +
         choices
           .map(
-            ([key, hint, icon]) =>
+            ([key, icon]) =>
               '<button type="button" data-r="w-source" data-v="' +
               key +
               '" aria-pressed="' +
@@ -5412,7 +5154,6 @@
               '<strong>' +
               sourceNames[key] +
               '</strong>' +
-              sm(hint) +
               '</button>',
           )
           .join('') +
@@ -5450,9 +5191,6 @@
                 ? field('Вес, %', input('m' + i + 'w', m.w, 'type="number" min="0.01" max="100" step="0.01"'))
                 : '') +
               '</div>',
-            m.key === 'orders' && sm(orderMeasures[m.kind][1]),
-            calculated(m) &&
-              sm('Результат — ' + metricLabel(m) + '. Способ расчёта можно изменить на следующем шаге.'),
           ) +
           '</div>',
       ),
@@ -5546,9 +5284,6 @@
           ),
         ),
       ),
-      sm(
-        'На границе действует цвет следующей зоны. Например, при начале зелёной зоны с 75 результат 75 уже зелёный.',
-      ),
     );
   }
   function wizardCalculation(x) {
@@ -5561,9 +5296,7 @@
           '<div class="wz-metric">' +
           box(
             pair('<b>' + e(m.name) + '</b>', tag(sourceNames[sourceOf(m)])),
-            m.key === 'orders'
-              ? sm(orderMeasures[m.kind][1])
-              : sm('Заполнено школ — ' + count + ' из ' + x.people.length),
+            m.key !== 'orders' && sm('Заполнено школ — ' + count + ' из ' + x.people.length),
             '<details><summary>Баллы · ' +
               num(m.min) +
               ' – ' +
@@ -5588,7 +5321,6 @@
                     m.dir,
                   ),
                 ),
-                sm('Границы определяют перевод в баллы от 0 до 100. В таблице остаётся исходное значение.'),
               ) +
               '</details>',
           ) +
@@ -5599,40 +5331,18 @@
         manual.length && btn('values', 'Ввести значения вручную', 'primary'),
         x.ms.some((m) => sourceOf(m) === 'excel') && btn('w-import', 'Выбрать таблицу'),
       ),
-      x.migratedStatic && sm('Часть значений перенесена из прежнего расчёта. Теперь их можно обновлять вручную.'),
     );
   }
   function wizardRules(x) {
     return box(
       field('Если нет значения', sel('miss', ['Без места', 'Ноль за показатель'], x.miss)),
-      sm('При равных баллах школы занимают одинаковое место. Результаты видны всем участникам.'),
       scheduleUI(x),
     );
   }
   function wizardReview(x) {
-    const schedule = x.schedule || { mode: 'daily' };
-    const mode =
-      schedule.mode === 'custom'
-        ? schedule.dates.map(pretty).join(', ')
-        : fixModes.find(([k]) => k === schedule.mode)?.[1];
     return box(
       '<div class="wz-summary">' +
-        box(
-          pair('<h3>' + e(x.title) + '</h3>', btn('w-step', 'Изменить', 'bare', 1)),
-          x.desc && sm(x.desc),
-          grid(
-            '<div><b>' +
-              types[x.type] +
-              ' · ' +
-              num(x.people.length) +
-              '</b>' +
-              sm(period(x)) +
-              sm('При равенстве — ' + x.tie.toLowerCase()) +
-              sm('Пропуски — ' + x.miss.toLowerCase()) +
-              '</div>',
-            '<div><b>' + e(x.type === 5 ? 'Только автор' : x.vis) + '</b>' + sm('Фиксация · ' + mode) + '</div>',
-          ),
-        ) +
+        box(pair('<h3>' + e(x.title) + '</h3>', btn('w-step', 'Изменить', 'bare', 1)), x.desc && sm(x.desc)) +
         '</div>',
       zoneBar(x),
       previewCoverage(x),
@@ -5650,7 +5360,7 @@
       wizardRules,
       wizardReview,
     ];
-    let [, heading, hint] = wizardSteps[wStep - 1];
+    const [, heading] = wizardSteps[wStep - 1];
     return (
       '<div class="wz" data-step="' +
       wStep +
@@ -5667,7 +5377,6 @@
       '<section class="wz-body" aria-labelledby="wz-heading"><header><h2 tabindex="-1" id="wz-heading">' +
       heading +
       '</h2>' +
-      sm(hint) +
       '</header>' +
       '<div id="wz-error" role="alert"></div>' +
       screens[wStep - 1](x) +
@@ -5925,7 +5634,7 @@
         ),
       !preview &&
         pair(
-          '<div><h1>' + e(x.title) + '</h1>' + sm(period(x) + (x._frame ? '' : ' · ' + x.at)) + '</div>',
+          '<div><h1>' + e(x.title) + '</h1>' + '</div>',
           writable &&
             row(
               lifecycle(x) === 1 && btn('refresh', 'Обновить данные'),
@@ -5943,9 +5652,7 @@
         writable &&
         info('Состав реестра изменился. Откройте редактирование и подтвердите новый состав при пересчёте.'),
       !preview && x.desc && sm(x.desc),
-      usesOrders(x) &&
-        !ranked.length &&
-        info('Пока нет данных для распределения мест. Проверьте период, исполнителей и статусы поручений.'),
+      usesOrders(x) && !ranked.length && info('Нет результатов.'),
       lifecycle(x) === 4 && info('Публикация с ' + pretty(x.publishFrom || x.start)),
       !preview &&
         '<div class="grid3">' +
@@ -5958,10 +5665,7 @@
           '</div>',
       !preview &&
         pair(
-          row(
-            input('find', find, 'type="search" placeholder="Найти участника"'),
-            x.status && '<span class="rr-period-difference">' + e(comparisonLabel(x)) + '</span>',
-          ),
+          row(input('find', find, 'type="search" placeholder="Найти участника"')),
           row(
             btn('method', 'ⓘ Методика', 'bare'),
             writable && btn('history', 'История · ' + x.history.length, 'bare'),
@@ -5988,20 +5692,11 @@
           current(p) ? 'hl' : '',
         ),
       ),
-      preview
-        ? sm(
-            'Первые ' +
-              Math.min(rows.length, 40) +
-              ' из ' +
-              num(rows.length) +
-              ' · место рассчитано по всему составу',
-          )
-        : pagination(rows.length, page, 'page'),
-      sm(x.source || origin(x)),
+      preview ? rows.length > 40 && sm('1–40 из ' + num(rows.length)) : pagination(rows.length, page, 'page'),
     );
   }
   function historyUI(x) {
-    if (!x.history.length) return info('Здесь появятся предыдущие расчёты после обновления.');
+    if (!x.history.length) return info('Нет предыдущих расчётов.');
     let h = x.history[hs],
       rows = h.rows.map((r) => [r, r.name || x.people.find((p) => p.id === r.id)?.name || 'Исключён']);
     return box(
@@ -6009,11 +5704,10 @@
         'Расчёт',
         sel(
           'hs',
-          x.history.map((s, i) => [i, s.at + ' · ' + (s.period || 'Демо')]),
+          x.history.map((s, i) => [i, s.at]),
           hs,
         ),
       ),
-      sm('Здесь показаны последние 20 пересчётов. Состояние на конец дня можно выбрать кнопкой даты в рейтинге.'),
       h.subject && sm('Предмет · ' + (reg.subjects.find((s) => s.id === h.subject)?.name || 'Все предметы')),
       sm(
         h.ms
@@ -6208,7 +5902,6 @@
   function aiUI() {
     let x = proposal;
     return box(
-      sm('Локальный помощник · распознаёт объект, класс, период и веса показателей.'),
       field('Что сравнить?', '<textarea rows="3" data-f="prompt">' + e(question) + '</textarea>'),
       edit.type !== 5 &&
         !teacher() &&
@@ -6221,7 +5914,7 @@
       x &&
         card(
           '<b>' + e(types[x.type]) + ' · ' + num(x.people.length) + '</b>',
-          sm(period(x)),
+
           sm(
             x.people
               .slice(0, 3)
@@ -6229,7 +5922,6 @@
               .join(', '),
           ),
           ...x.ms.map((m) => pair(e(metricLabel(m)), '<b>' + num(m.w) + '%</b>')),
-          sm('Показатели в форме будут заменены. Перед публикацией проверьте состав и данные.'),
           btn('applyai', 'Применить к форме', 'primary'),
         ),
     );
@@ -6324,7 +6016,6 @@
           ['Рейтинг', 'Вес', 'Доля'],
           weightRows.map((r, j) => tr([e(r.title), num(r.weight), weightPercent(weights.shares[j])])),
         ),
-        sm('Веса общего рейтинга задаёт администратор министерства.'),
       );
     }
     if (panel === 'rd-favorites') {
@@ -6372,7 +6063,7 @@
                     'mark-' + r.id,
                     r.title +
                       (choices.filter((a) => norm(a.title) === norm(r.title)).length > 1
-                        ? ' · ' + period(r) + ' · ' + r.id.slice(-6)
+                        ? ' · ' + r.id.slice(-6)
                         : ''),
                     marked.has(r.id),
                   ),
@@ -6405,7 +6096,7 @@
                 'rd-target',
                 e(r.title) +
                   (choices.some((y) => y.id !== r.id && norm(y.title) === norm(r.title))
-                    ? sm(types[r.type] + ' · ' + period(r) + ' · ' + r.id.slice(-6))
+                    ? sm(types[r.type] + ' · ' + r.id.slice(-6))
                     : ''),
                 '',
                 r.id,
@@ -6419,7 +6110,7 @@
       if (!x) return '';
       t = 'Удалить рейтинг?';
       v = box(
-        sm(x.title + ' · ' + types[x.type] + ' · ' + period(x) + ' · ' + x.id.slice(-6)),
+        sm(x.title),
         info(
           'Рейтинг будет убран из списка и текущего расчёта. Прошлые фиксации общего рейтинга и сохранённые файлы останутся.',
         ),
@@ -6432,7 +6123,6 @@
         btn('manual', 'Ручной ввод'),
         btn('file', 'Загрузить Excel'),
         usesOrders(x) && btn('sync', 'Обновить из поручений'),
-        sm('Сначала проверьте значения. Изменения вступят в силу после сохранения.'),
       );
     }
     if (panel === 'method') {
@@ -6440,9 +6130,6 @@
       v = x._overall
         ? overallInfo(x)
         : box(
-            info(
-              'Балл равен сумме вкладов. Для растущего показателя вклад равен весу × (значение − минимум) / (максимум − минимум). Для обратного направление меняется.',
-            ),
             table(
               ['Показатель', 'Диапазон', 'Вес'],
               x.ms.map((m) =>
@@ -6456,18 +6143,6 @@
               ),
             ),
             zoneBar(x),
-            x.ms.some(automaticScale) &&
-              sm('Для автоматической шкалы границы определяются по всему рейтингу на выбранную дату.'),
-            usesOrders(x) && orderHelp(x),
-            ...dataFields(x)
-              .filter((m) => m.key === 'orders' && m.kind)
-              .map((m) => sm(m.name + ' · ' + orderMeasures[m.kind][1])),
-            usesOrders(x) &&
-              sm('Вне диапазона шкалы используется ближайшая граница. В таблице показаны исходные значения.'),
-            sm('Пропуски · ' + x.miss),
-            sm('Равенство · ' + x.tie),
-            sm('Видимость · ' + x.vis),
-            sm(x.source),
           );
     }
     if (panel === 'history') {
@@ -6504,8 +6179,6 @@
       t = ai ? '✦ Ailam AI' : label(p, list.indexOf(p));
       v = box(
         x._frame && sm('Рейтинг на ' + pretty(x._frame.day)),
-        sm(comparisonLabel(x)),
-        ai && sm('Локальный разбор по данным рейтинга'),
         ai && '<div class="bubble">' + e(question) + '</div>',
         grid(stat('Место', p.place || '—', 'Из ' + x.people.length), stat('Балл', num(p.score), 'Из 100')),
         table(
@@ -6523,9 +6196,6 @@
         ai
           ? box(
               analysis(x, p),
-              sm(
-                'Расчёт объясняет изменение балла. Причины изменения исходных данных нужно проверять в источнике.',
-              ),
               btn('advice', 'Как улучшить результат?'),
               row(input('ask', '', 'placeholder="Спросите про динамику или рост"'), btn('ask', '↑', 'primary')),
               btn('person', '← К расчёту', '', pid),
@@ -7130,7 +6800,7 @@
             if (a === 'preview') {
               panel = null;
               wStep = wReached = 8;
-            } else toast('Значения обновлены. Результаты появятся на шаге «Проверка».');
+            } else toast('Значения обновлены');
           }
         } finally {
           busy = false;
