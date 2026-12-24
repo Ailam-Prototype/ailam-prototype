@@ -4922,20 +4922,19 @@
     if (isAuthor(x)) return true;
     if (!x._overall && x.frames && !x.latestDay && localFields(x).length && !x.retiredOn) return false;
     if ([0, 2, 4].includes(lifecycle(x)) || x.type === 5) return false;
-    if (student() || x.vis === 'Только свой результат' || !leader()) return x.people.some(current);
-    let scope = reg.scope(me());
-    return x.people.some((p) => scope.includes(p.org));
+    // Published school ratings marked for all participants are readable across the
+    // entire ranked cohort. Organisation scope is for management, not for viewing.
+    if (x.vis === 'Только свой результат') return x.people.some(current);
+    return true;
   }
   function shown(x) {
     if (!visible(x)) return [];
-    let rows = calc(x),
-      scope = reg.scope(me());
+    const rows = calc(x);
     if (x._overall) return rows.filter((p) => x._allowed.has(p.id));
     if (isAuthor(x)) return rows;
-    if (isParent() || x.vis === 'Только свой результат' || (!leader() && !student() && x.type !== 0))
-      return rows.filter(current);
-    if (student()) return rows.filter(current);
-    return rows.filter((p) => scope.includes(p.org));
+    if (x.vis === 'Только свой результат') return rows.filter(current);
+    // A public school rating shows every participant to every authorised viewer.
+    return rows;
   }
   const get = () => (id === overallId ? overallLive() : db.items.find((x) => x.id === id && visible(x))),
     fav = () => db.fav[me().id] || [],
