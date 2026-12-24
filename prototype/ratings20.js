@@ -735,6 +735,7 @@
       vis,
       ms: copy(ms),
       zones: copy(x.zones),
+      zoneOrder: x.zoneOrder || 'asc',
       origins: x.origins,
       people: x.people.map(({ id, name, sub, org, school, person, classId, className }) => ({
         id,
@@ -1025,7 +1026,17 @@
       };
     }
     const snap = await readFrame(live, last);
-    const x = { ...live, ...snap, title: live.title, day: last.day, latestDay: last.day, _published: last };
+    // Use today's colours in the live view only. Dated snapshots keep their own scale.
+    const x = {
+      ...live,
+      ...snap,
+      zones: live.zones,
+      zoneOrder: live.zoneOrder,
+      title: live.title,
+      day: last.day,
+      latestDay: last.day,
+      _published: last,
+    };
     delete x._frame;
     return x;
   }
@@ -1207,7 +1218,8 @@
     // A correction must use the rules of the selected date, even after a later edit.
     const historical = exact || (day < x.latestDay ? baseline || all[0] : null);
     const draft = schemaCopy(x);
-    if (historical) Object.assign(draft, copy(x.epochs[historical.epoch]), { origins: {}, values: {} });
+    if (historical)
+      Object.assign(draft, { zoneOrder: 'asc' }, copy(x.epochs[historical.epoch]), { origins: {}, values: {} });
     draft.title = x.title;
     draft.day = day;
     requireDay(draft, day);
@@ -1275,7 +1287,7 @@
     edit = draft;
     if (resume) {
       const d = s.base.entryDraft;
-      if (d.schema !== entrySchema(edit)) {
+      if (!matchesEntrySchema(d.schema, edit)) {
         edit = null;
         throw Error('Для черновика изменились показатели или состав школ.');
       }
@@ -1301,7 +1313,14 @@
       else paint();
     }
   }
-  const entrySchema = (x) => JSON.stringify([x.people.map((p) => p.id), x.ms, x.start, x.end, x.miss, x.zones]);
+  const entrySchema = (x) => JSON.stringify([x.people.map((p) => p.id), x.ms, x.start, x.end, x.miss]);
+  function matchesEntrySchema(schema, x) {
+    const current = entrySchema(x);
+    if (schema === current) return true;
+    // Earlier drafts appended colour thresholds, which never affect the entered values.
+    const saved = JSON.parse(schema || 'null');
+    return Array.isArray(saved) && saved.length === 6 && JSON.stringify(saved.slice(0, 5)) === current;
+  }
   function openGrid() {
     work = { fields: localFields(edit), dirty: new Map(), search: '', ix: edit.people.map((_, i) => i), page: 0 };
     panel = 'values';
@@ -2984,18 +3003,21 @@
   function rdTableRow(x, p, mask) {
     const s = rdSchool(p),
       c = p.place && p.place <= 3 ? ' rd-color-' + (p.place - 1) : '',
-      n = p.score;
+      n = p.score,
+      z = n == null ? null : zoneAt(x, n);
     const mark =
       n == null
         ? '—'
         : '<div class="rd-score" title="' +
-          zoneNames[zoneAt(x, n)] +
+          zoneNames[z] +
           ' зона"><b>' +
           num(n) +
-          '</b><i><span style="width:' +
+          '</b><i><span ' +
+          (n === 0 ? 'class="sz-zero" ' : '') +
+          'style="width:' +
           Math.min(100, Math.max(0, n)) +
           '%;background:' +
-          zoneColors[zoneAt(x, n)] +
+          zoneColors[z] +
           '"></span></i></div>';
     return tr(
       [
@@ -4574,7 +4596,8 @@
   }
   // An observer sees up-to-date totals without writing to the author's record.
   function liveResults(x) {
-    if (x?.published && !x._frame && !x._rows) return { ...x, ...x.published, title: x.title, day: x.latestDay };
+    if (x?.published && !x._frame && !x._rows)
+      return { ...x, ...x.published, zones: x.zones, zoneOrder: x.zoneOrder, title: x.title, day: x.latestDay };
     if (x && localFields(x).length) return x;
     if (!x || !usesOrders(x) || lifecycle(x) !== 1 || x.reviewRoster || x._frame) return x;
     if (x.day === date() && x.revOrders === orderRevision()) return x;
@@ -6190,9 +6213,12 @@
   function limits(x) {
     return x.zones || defaultZones[3];
   }
+  function zonePalette(x) {
+    const colors = palettes[limits(x).length + 1];
+    return x.zoneOrder === 'desc' ? [...colors].reverse() : colors;
+  }
   function zoneAt(x, n) {
-    const cuts = limits(x);
-    return palettes[cuts.length + 1][cuts.filter((v) => n >= v).length];
+    return zonePalette(x)[limits(x).filter((v) => n >= v).length];
   }
   function zoneScore(x, n) {
     if (n == null) return '—';
@@ -6206,55 +6232,134 @@
       num(n)
     );
   }
-  function zoneError(x) {
-    return limits(x).some((n, i, a) => !Number.isFinite(n) || n <= 0 || n >= 100 || (i && n <= a[i - 1]))
-      ? 'Укажите границы по возрастанию между 0 и 100.'
-      : '';
+  function zoneProblem(x) {
+    const cuts = limits(x);
+    for (const [i, n] of cuts.entries()) {
+      if (n === '' || n == null) return { index: i, message: 'Заполните границу между зонами.' };
+      if (!Number.isFinite(n))
+        return { index: i, message: 'Введите число с точностью до двух знаков после запятой.' };
+      if (n <= 0 || n >= 100) return { index: i, message: 'Укажите границу от 0,01 до 99,99.' };
+      if (i && n <= cuts[i - 1]) return { row: i, message: 'Верхняя граница зоны должна быть больше нижней.' };
+    }
+    return null;
   }
-  function zoneBar(x) {
+  function zoneError(x) {
+    return zoneProblem(x)?.message || '';
+  }
+  function zoneBar(x, legend = true) {
     const cuts = limits(x),
       points = [0, ...cuts, 100];
-    if (zoneError(x)) return '<div role="alert" class="bad">' + zoneError(x) + '</div>';
-    const palette = palettes[cuts.length + 1];
-    return (
-      '<div class="sz-bar">' +
+    const problem = zoneError(x);
+    if (problem) return '<div class="bad" role="alert">' + problem + '</div>';
+    const palette = zonePalette(x);
+    const bar =
+      '<div class="sz-bar" aria-hidden="true">' +
       palette
         .map(
           (z, i) =>
-            '<span style="background:' + zoneColors[z] + ';width:' + (points[i + 1] - points[i]) + '%"></span>',
+            '<span style="background:' +
+            zoneColors[z] +
+            ';width:' +
+            round(points[i + 1] - points[i]) +
+            '%"></span>',
         )
         .join('') +
-      '</div><div class="sz-key">' +
+      '</div>';
+    if (!legend) return bar;
+    return (
+      bar +
+      '<div class="sz-key">' +
       palette
         .map(
           (z, i) =>
-            '<span><i class="sz-dot" style="background:' +
-            zoneColors[z] +
-            '"></i>' +
+            '<span>' +
+            zoneDot(z) +
             zoneNames[z] +
             ' · от ' +
             num(points[i]) +
-            (i === cuts.length ? ' до 100' : ' до ' + num(points[i + 1])) +
+            ' до ' +
+            num(points[i + 1]) +
             '</span>',
         )
         .join('') +
       '</div>'
     );
   }
+  function zoneDot(z) {
+    return '<i class="sz-dot" aria-hidden="true" style="background:' + zoneColors[z] + '"></i>';
+  }
+  function invalidZoneField(problem, cut, row) {
+    return problem?.index === cut || problem?.row === row;
+  }
   function wizardZones(x) {
-    const cuts = limits(x);
-    return box(
-      field('Количество зон', sel('zoneCount', [2, 3, 4, 5], cuts.length + 1)),
-      '<div id="sz-preview">' + zoneBar(x) + '</div>',
-      grid(
-        ...cuts.map((n, i) =>
-          field(
-            zoneNames[palettes[cuts.length + 1][i + 1]] + ' зона от',
-            input('zone' + i, n ?? '', 'type="number" step="0.01" min="0.01" max="99.99" required'),
-          ),
-        ),
-      ),
-    );
+    const cuts = limits(x),
+      palette = zonePalette(x),
+      points = [0, ...cuts, 100],
+      problem = zoneProblem(x);
+    const order = (value, first) =>
+      `<button type="button" data-r="zone-order" data-v="${value}" aria-pressed="${first === palette[0]}">${zoneDot(first)}Сначала ${zoneNames[first].toLowerCase()}</button>`;
+    const bound = (i, lower) => {
+      const j = lower ? i : i + 1;
+      const fixed = j === 0 || j === points.length - 1;
+      const value = points[j];
+      const label = zoneNames[palette[i]] + ' зона, ' + (lower ? 'от' : 'до');
+      return input(
+        (lower ? 'zoneFrom' : 'zone') + i,
+        Number.isFinite(value) ? num(value) : (value ?? ''),
+        'type="text" inputmode="decimal" autocomplete="off" aria-label="' +
+          label +
+          '" ' +
+          (fixed
+            ? 'disabled'
+            : 'required data-cut="' + (j - 1) + '" aria-invalid="' + invalidZoneField(problem, j - 1, i) + '"'),
+      );
+    };
+    return `<div class="sz-editor">
+        <div class="sz-settings">
+          ${field('Количество зон', sel('zoneCount', [2, 3, 4, 5], palette.length))}
+          <div class="sz-order" role="group" aria-labelledby="sz-order-label">
+            <span id="sz-order-label">Порядок зон</span>
+            <div>${order('asc', 0)}${order('desc', 4)}</div>
+          </div>
+        </div>
+        <div id="sz-preview">${zoneBar(x, false)}</div>
+        <div class="sz-ranges">
+          <div class="sz-range-head"><span>Зона</span><span>От</span><span>До</span></div>
+          ${palette
+            .map(
+              (z, i) =>
+                `<div class="sz-range" data-zone="${i}"><span>${zoneDot(z)}${zoneNames[z]}</span>${bound(i, true)}${bound(i, false)}</div>`,
+            )
+            .join('')}
+        </div>
+      </div>`;
+  }
+  function changeZoneBound(el) {
+    // One shared threshold between adjacent zones keeps the full 0–100 scale continuous.
+    const index = Number(el.dataset.cut),
+      raw = el.value.trim();
+    const value = /^-?\d+(?:[.,]\d{1,2})?$/.test(raw) ? Number(raw.replace(',', '.')) : raw;
+    edit.zones[index] = value;
+    const problem = zoneProblem(edit);
+    for (const peer of document.querySelectorAll('#rr .sz-editor [data-cut]')) {
+      if (peer !== el && +peer.dataset.cut === index) peer.value = el.value;
+      peer.setAttribute(
+        'aria-invalid',
+        String(invalidZoneField(problem, +peer.dataset.cut, +peer.parentElement.dataset.zone)),
+      );
+    }
+    $('#sz-preview').innerHTML = zoneBar(edit, false);
+  }
+  document.addEventListener('change', ({ target }) => {
+    if (!edit || !target.matches('#rr .sz-editor [data-cut]')) return;
+    const value = edit.zones[+target.dataset.cut];
+    if (!Number.isFinite(value) || value <= 0 || value >= 100) return;
+    for (const field of target.closest('.sz-editor').querySelectorAll('[data-cut]'))
+      if (field.dataset.cut === target.dataset.cut) field.value = num(value);
+  });
+  function refreshZones(focus) {
+    $('.sz-editor').outerHTML = wizardZones(edit);
+    $(focus)?.focus({ preventScroll: true });
   }
   function wizardAssessment(x) {
     return box(
@@ -7317,6 +7422,11 @@
     }
   }
   function error(err) {
+    const invalidBound = $('.sz-editor [aria-invalid="true"]');
+    if (invalidBound && edit && !panel && err.message === zoneError(edit)) {
+      invalidBound.focus();
+      return;
+    }
     let out = $('#rerror') || $('#wz-error');
     if (!out) {
       out = document.createElement('div');
@@ -7818,6 +7928,10 @@
         startWizard();
         panel = null;
         break;
+      case 'zone-order':
+        if (!edit || wStep !== 5 || panel || !['asc', 'desc'].includes(v)) return;
+        edit.zoneOrder = v;
+        return refreshZones('[data-r="zone-order"][data-v="' + v + '"]');
       case 'w-step':
         if (+v <= wReached) return goWizard(+v);
         return;
@@ -8145,14 +8259,9 @@
       if (notice?.firstChild) notice.replaceChildren();
       if (k === 'zoneCount') {
         edit.zones = [...defaultZones[v]];
-        return paint();
+        return refreshZones('[data-f="zoneCount"]');
       }
-      if (/^zone[0-3]$/.test(k)) {
-        edit.zones ??= [...defaultZones[3]];
-        edit.zones[+k.slice(4)] = v === '' ? null : round(+v);
-        $('#sz-preview').innerHTML = zoneBar(edit);
-        return;
-      }
+      if (el.hasAttribute('data-cut')) return changeZoneBound(el);
       if (k.startsWith('fix-')) return scheduleInput(k, v, el);
       let match = k.match(/^m(\d+)(\w+)$/);
       if (match) {

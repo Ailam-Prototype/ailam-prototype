@@ -754,3 +754,147 @@
     padding-inline: 6px;
   }
 }
+
+.rr .sz-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 15px;
+}
+.rr .sz-settings {
+  display: grid;
+  grid-template-columns: minmax(132px, 1fr) minmax(320px, 2fr);
+  align-items: end;
+  gap: 16px;
+}
+.rr .sz-order {
+  display: grid;
+  gap: 7px;
+  color: #4b4d55;
+  font-size: 13px;
+  font-weight: 500;
+}
+.rr .sz-order > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-radius: 11px;
+  padding: 3px;
+  background: #f3f4f6;
+  gap: 4px;
+}
+.rr .sz-order button {
+  min-height: 36px;
+  padding: 6px;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #53565e;
+  white-space: normal;
+}
+.rr .sz-order button:hover {
+  background: #fff;
+}
+.rr .sz-order button[aria-pressed='true'] {
+  border-color: #efb41a;
+  background: #fff5d8;
+  color: #302608;
+  font-weight: 600;
+}
+.rr .sz-editor .sz-dot {
+  flex: none;
+  margin: 0;
+}
+.rr .sz-editor .sz-bar {
+  margin: 2px 0;
+  height: 12px;
+}
+.rr .sz-editor .bad {
+  font-size: 13px;
+}
+.rr .sz-ranges {
+  border: 1px solid #e6e7ea;
+  border-radius: 12px;
+}
+.rr .sz-range-head,
+.rr .sz-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 16px;
+  padding: 7px 16px;
+}
+.rr .sz-range-head {
+  color: #60656d;
+  font-weight: 500;
+  font-size: 13px;
+  background: #f7f8fa;
+  border-radius: 11px 11px 0 0;
+  padding-block: 9px;
+}
+.rr .sz-range-head span:not(:first-child) {
+  padding-left: 12px;
+}
+.rr .sz-range {
+  border-top: 1px solid #eff0f2;
+}
+.rr .sz-range > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 500;
+}
+.rr .wz .sz-range input {
+  min-height: 36px;
+  height: 36px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.rr .wz .sz-range input:disabled {
+  opacity: 1;
+  color: #62666e;
+  background: #f5f6f8;
+  border-color: #eef0f3;
+}
+.rr .wz .sz-range input[aria-invalid='true'] {
+  border-color: #cf3936;
+}
+@container (max-width:600px) {
+  .rr .sz-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .rr .sz-range-head,
+  .rr .sz-range {
+    padding-inline: 10px;
+    gap: 8px;
+  }
+  .rr .sz-range > span {
+    font-size: 13px;
+    gap: 6px;
+  }
+}
+@container (max-width:420px) {
+  .rr .sz-order button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .rr .sz-range-head,
+  .rr .sz-range {
+    grid-template-columns: minmax(0, 1.45fr) repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    padding-inline: 8px;
+  }
+  .rr .wz .sz-range input {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .rr .sz-range-head span:not(:first-child) {
+    padding-left: 7px;
+  }
+}
+.rr .rd-score i .sz-zero {
+  min-width: 5px;
+  border-radius: 50%;
+}
