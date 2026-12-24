@@ -136,14 +136,17 @@ function createAliRelease(source){
  release.description='Вариант Айлама 1.4 с дизайном Али.';
  return release
 }
-function isCourseRelease(v){return isAliRelease(v)||releaseNumber(v)==='1.4'}
+const isRatings2=v=>v?.id==='ailam-1.4-ratings-2';
+function isCourseRelease(v){return isRatings2(v)||isAliRelease(v)||releaseNumber(v)==='1.4'}
 const staticReleases={
  '1.0':'published-version-1.0.json',
  '1.3':'published-version.json',
  '1.4':'published-version-1.4.json',
+ '1.4-ratings-2':'published-version-1.4-ratings-2.json',
  '1.4-ali':'published-version-1.4-ali.json'
 };
 function releaseNumber(v){
+ if(isRatings2(v))return '1.4-ratings-2';
  if(isAliRelease(v))return '1.4-ali';
  const number=String(v?.name||'').trim().replace(/^Айлам\s*/i,'');
  return Object.hasOwn(staticReleases,number)?number:''
@@ -180,6 +183,7 @@ async function ensureLocalReleases(){
   course=createCourseRelease(source,catalog,id);state.versions.push(course);changed=true
  }
  if(configureStudentRelease(course,catalog))changed=true;
+ if(!state.versions.some(isRatings2)){const r2=await readStaticRelease(staticReleases['1.4-ratings-2']);state.versions.push(r2.snapshot.version);changed=true}
  const ali=state.versions.find(isAliRelease);
  if(!ali){state.versions.push(createAliRelease(course));changed=true}
  else if(configureStudentRelease(ali,catalog))changed=true;

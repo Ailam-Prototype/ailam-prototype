@@ -1,0 +1,314 @@
+.rr .wz .wz-nav {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.rr .wz .wz-scale {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 1.65fr;
+  gap: 12px;
+  align-items: end;
+}
+.rr .wz .wz-scale label {
+  min-width: 0;
+}
+.rr .wz .wz-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rr .wz .wz-choices button {
+  padding: 6px 10px;
+  min-height: 31px;
+  height: auto;
+  white-space: normal;
+  font-weight: 500;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.rr .wz .wz-options button::before {
+  border-radius: 5px;
+}
+.rr .wz .wz-options button[aria-pressed='true']::before {
+  content: '✓';
+  background: #ffbf00;
+  border: 0;
+  text-align: center;
+  line-height: 16px;
+  color: #312400;
+  font-size: 13px;
+  font-weight: 700;
+}
+.rr .wz .wz-scale input:disabled,
+.rr .wz .wz-scale select:disabled {
+  opacity: 1;
+  color: #575c63;
+  background: #f6f7f8;
+}
+@container (max-width:740px) {
+  .rr .wz .wz-scale {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (max-width:400px) {
+  .rr .wz .wz-scale {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.rr .rd-kpi .r2-hint {
+  display: block;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #5c6965;
+  margin: 4px 0 0;
+}
+.rr .r2-hist-note {
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #fff6da;
+  color: #684f12;
+  font-size: 13px;
+}
+.rr .rd-tools .r2period-long select {
+  width: 255px;
+}
+@container (max-width:670px) {
+  .rr .rd-tools .r2period-long select {
+    width: 100%;
+  }
+}
+.rr .rd-board > .rd-only {
+  justify-self: start;
+}
+.rr .r2-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  min-height: clamp(280px, 49vh, 540px);
+  padding: 32px 16px;
+  gap: 14px;
+  text-align: center;
+  border-radius: 17px;
+  border: 1px solid #e3e7e5;
+  background: white;
+}
+.rr .rd-table .r2-empty {
+  border: none;
+  border-top: 1px solid #edf0ee;
+  border-radius: 0;
+}
+.rr .r2-empty .flex {
+  justify-content: center;
+}
+.rr .r2-empty h2 {
+  font-size: 21px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.rr .r2-symbol {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 22px;
+  background: #fff2cb;
+  color: #714f06;
+  margin-bottom: 4px;
+}
+.rr .r2-symbol svg {
+  width: 32px;
+  height: 32px;
+}
+.rr .r2-title {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rr .r2-methods,
+.rr .r2-versions {
+  display: grid;
+  gap: 10px;
+}
+.rr button.r2-method {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 12px;
+  align-items: center;
+  padding: 15px;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+}
+.rr button.r2-method > span {
+  display: grid;
+  place-items: center;
+  background: #fff3d4;
+  color: #5a471c;
+  border-radius: 12px;
+  height: 42px;
+  font-size: 20px;
+}
+.rr button.r2-method:hover {
+  background: #fffbef;
+  border-color: #ffc32b;
+}
+.rr .r2-method b,
+.rr .r2-method small {
+  display: block;
+}
+.rr .r2-method small {
+  font-weight: 400;
+  margin: 3px 0 0;
+}
+.rr .r2-method strong {
+  font-size: 22px;
+  font-weight: 400;
+}
+.rr .r2-versions article {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 15px;
+}
+.rr .r2-versions article small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.rr .r2-versions summary {
+  cursor: pointer;
+  margin-top: 8px;
+  font-weight: 600;
+}
+.rr .r2-versions details .pair {
+  margin-top: 7px;
+}
+.rr .r2-versions .r2-link {
+  padding: 0;
+  min-height: 25px;
+  border: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+.rr .drawer:has(.r2-grid, .r2-stats, .r2-versions, .r2-methods) {
+  color: #172e28;
+}
+.rr .drawer.wide:has(.r2-grid, .r2-stats) {
+  width: min(1220px, 100%);
+}
+.rr .drawer.wide:has(.r2-grid, .r2-stats) .tbl {
+  max-height: calc(100dvh - 335px);
+  min-height: min(160px, 35vh);
+}
+.rr .r2-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.rr .r2-stats > div {
+  background: #f4f6f5;
+  padding: 12px 15px;
+  border-radius: 12px;
+}
+.rr .r2-stats > div:first-child {
+  background: #e5f5ec;
+}
+.rr .r2-stats b {
+  display: block;
+  font-size: 20px;
+  margin-top: 4px;
+}
+.rr .r2-grid {
+  min-width: 0;
+}
+.rr .r2-grid tr[hidden] {
+  display: none;
+}
+.rr .r2-grid td,
+.rr .r2-grid th {
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.rr .r2-grid td:first-child,
+.rr .r2-grid th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 164px;
+  max-width: 230px;
+  white-space: normal;
+  background: #fff;
+  border-right: 1px solid #edf0ee;
+}
+.rr .r2-grid th:first-child {
+  z-index: 4;
+  background: #f6f7f5;
+}
+.rr .r2-grid tr:focus-within td {
+  background: #fffaea;
+}
+.rr .r2-grid td small {
+  display: block;
+  font-size: 11px;
+}
+.rr .r2-grid input.score {
+  width: 128px;
+  padding: 6px 10px;
+  min-height: 36px;
+  font-weight: 550;
+}
+.rr .r2-grid input[aria-invalid='true'] {
+  border: 1px solid #bc4638;
+  background: #fff6f5;
+}
+.rr .r2-old {
+  color: #985800 !important;
+  white-space: nowrap;
+  display: block;
+  font-size: 12px;
+}
+.rr .r2-grid th {
+  font-weight: 600;
+}
+.rr .rd-board .rd-manage button.primary {
+  background: #fff;
+  border-color: #dee3df;
+  color: #1b332f;
+}
+.rr .rd-board .rd-manage button.primary:hover {
+  background: #f5f7f5;
+}
+.rr .drawer > .stack > .pair:first-child h2 {
+  margin-bottom: 0;
+}
+@media (max-width: 650px) {
+  .rr .r2-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .rr .r2-stats > div {
+    padding: 6px 10px;
+  }
+  .rr .r2-stats b {
+    font-size: 15px;
+  }
+  .rr .drawer.wide:has(.r2-grid, .r2-stats) {
+    padding: 14px;
+  }
+  .rr .r2-grid th:first-child,
+  .rr .r2-grid td:first-child {
+    min-width: 108px;
+    max-width: 125px;
+    font-size: 12px;
+  }
+  .rr .r2-grid th,
+  .rr .r2-grid td {
+    padding: 9px;
+  }
+  .rr .r2-grid input.score {
+    width: 98px;
+  }
+  .rr .drawer:has(.r2-grid, .r2-stats) .stack {
+    gap: 10px;
+  }
+  .rr .drawer:has(.r2-grid) input[type='search'] {
+    width: 100%;
+  }
+}
