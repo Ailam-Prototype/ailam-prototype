@@ -28,7 +28,8 @@
     [2, 'Алхасты', 'Школа', 'Школа № 14 · Алхасты'],
     [2, 'Галашки', 'Школа', 'Школа № 15 · Галашки'],
   ];
-  // The extended prototype directory contains school identifiers only.
+  // The additional demo schools have aggregate counts, without fictitious individual pupil records.
+  const demoSizes = [386, 942, 611, 783, 297, 418, 1052, 861, 703, 634, 735, 484, 452, 259, 569];
   for (let n = 16; n <= 150; n++) {
     const [unit, town] = campuses[(n - 16) % 15];
     campuses.push([unit, town, 'Школа', 'Школа № ' + n + ' · ' + town]);
@@ -141,10 +142,11 @@
         id: org,
         name: school,
         sub: base.uo + ' · ' + town,
-        head: n > 15 ? '' : head?.id || '',
+        head: n > 30 ? '' : head?.id || '',
+        ...(n > 15 && n <= 30 ? { demoEnrollment: demoSizes[n - 16] } : {}),
         fullName: record?.name || school,
       });
-      if (n > 15) return;
+      if (n > 30) return;
       if (head)
         index(4, {
           ...base,
@@ -153,6 +155,7 @@
           sub: school,
           appointmentId: org + '-director-' + head.id,
         });
+      if (n > 15) return;
       const c = synthetic ? generatedCatalog(org, n) : A.catalog(org);
       const classes = c.classes.map((k) => {
         pupilsByClass.set(k.id, []);

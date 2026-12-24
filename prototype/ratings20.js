@@ -618,6 +618,7 @@
       title: '',
       desc: '',
       type: t,
+      includeOverall: me().org === 'ministry',
       people: people(t).filter((p) => !teacher() || reg.teacherCan(me(), p, subject)),
       start: A.yearNow() + '-09-01',
       end: A.yearNow() + 1 + '-05-31',
@@ -2057,10 +2058,27 @@
   // Computed views never enter the list of source ratings.
   const overallId = 'overall';
   const overallTitle = 'Общий рейтинг';
-  const common = (r) => r.type === 0 && r.org === 'ministry' && r.vis === 'Все участники';
+  // A local administrator can only add to their own organisation's view.
+  const overallScope = (r) => r.org === 'ministry' || r.org === me().org;
+  const common = (r) => r.type === 0 && overallScope(r) && r.vis === 'Все участники';
+  const includedOn = (r, day) =>
+    r.membership?.findLast((rule) => rule.day <= day)?.on ?? r.includeOverall ?? r.org === 'ministry';
+  function trackMembership(x, old) {
+    if (!old?.status || includedOn(old, date()) === x.includeOverall) return;
+    const day = date();
+    const before = old.membership || [{ day: '', on: includedOn(old, day) }];
+    const history = before.filter((rule) => rule.day < day);
+    if (history.at(-1)?.on !== x.includeOverall) history.push({ day, on: x.includeOverall });
+    x.membership = history;
+  }
+  const membershipDates = (r) =>
+    (r.membership || []).filter((rule) => rule.day && rule.day <= date()).map((rule) => rule.day);
+
   const activeSchools = () =>
     db.items
-      .filter((r) => common(r) && lifecycle(r) === 1 && (r.latestDay || !localFields(r).length))
+      .filter(
+        (r) => common(r) && includedOn(r, date()) && lifecycle(r) === 1 && (r.latestDay || !localFields(r).length),
+      )
       .map(liveResults);
   function coverage(ratings, weights = weightBook(date())) {
     let ids;
@@ -2076,7 +2094,7 @@
     return ids?.size || 0;
   }
   function previewCoverage(x) {
-    if (!common(x) || (x.publishFrom || x.start) > date()) return '';
+    if (!common(x) || !x.includeOverall || (x.publishFrom || x.start) > date()) return '';
     return coverage([...activeSchools().filter((r) => r.id !== x.id), x])
       ? ''
       : info('Нет общих результатов. Вес рейтинга будет равен 0.');
@@ -2110,13 +2128,25 @@
     history.push({ day, values });
     busy = true;
     try {
-      await store({ ...db, schoolWeights: history });
+      // A zero coefficient removes the rating from the composite, exactly like clearing its checkbox.
+      const off = new Set(weightRows.filter((row) => values[row.id] === 0).map((row) => row.id));
+      const items = db.items.map((r) => {
+        if (!off.has(r.id)) return r;
+        const next = { ...r, includeOverall: false };
+        trackMembership(next, r);
+        return next;
+      });
+      await store({ ...db, items, schoolWeights: history });
       weightRows = null;
       panel = pid = null;
       page = 0;
       dateView = null;
       paint();
-      toast('Веса сохранены. Общий рейтинг пересчитан.');
+      toast(
+        off.size
+          ? 'Рейтинги с нулевым весом исключены из общего рейтинга.'
+          : 'Веса сохранены. Общий рейтинг пересчитан.',
+      );
     } finally {
       busy = false;
     }
@@ -2143,6 +2173,7 @@
     const participants = new Map(),
       allowed = new Set(),
       restricted = new Set();
+    const places = [];
     const indexes = input.map((r) => {
       const all = calc(r),
         view = shown({ ...r, _rows: all });
@@ -2152,6 +2183,7 @@
         if (visibleIds.has(row.id)) allowed.add(row.id);
         else restricted.add(row.id);
       }
+      places.push(new Map(all.map((p) => [p.id, p.place])));
       return new Map(all.map((p) => [p.id, p.score]));
     });
     for (const key of restricted) allowed.delete(key);
@@ -2167,7 +2199,13 @@
         points += v * ms[j].factor;
         return round(round(points / sum) - before);
       });
-      return { ...p, vals, part, score: vals.includes(null) ? null : round(points / sum) };
+      return {
+        ...p,
+        vals,
+        positions: places.map((index) => index.get(p.id) ?? null),
+        part,
+        score: vals.includes(null) ? null : round(points / sum),
+      };
     });
     const dates = input.map((r) => r2Day(r) || day);
     const origins = {};
@@ -2185,7 +2223,10 @@
       [
         ...dates,
         (db.schoolWeights || []).findLast((w) => w.day <= day)?.day,
-        ...(db.retired || []).map((r) => r.retiredOn),
+        ...db.items
+          .filter((r) => common(r) && (r.latestDay || !localFields(r).length) && r.status)
+          .flatMap(membershipDates),
+        ...(db.retired || []).filter((r) => common(r) && includedOn(r, r.retiredOn)).map((r) => r.retiredOn),
       ]
         .filter((d) => d && d <= day)
         .sort()
@@ -2228,8 +2269,17 @@
       if (!events.has(day)) events.set(day, []);
       return events.get(day);
     };
-    for (const source of [...db.items, ...(db.retired || [])]) {
-      if (!source.status || source.org !== 'ministry' || !visible(source)) continue;
+    const sources = [...db.items, ...(db.retired || [])];
+    const order = new Map(sources.map((source, index) => [source.id, index]));
+    for (const source of sources) {
+      if (
+        !source.status ||
+        !overallScope(source) ||
+        !visible(source) ||
+        (!includedOn(source, date()) && !source.membership?.some((r) => r.on))
+      )
+        continue;
+      for (const day of membershipDates(source)) event(day);
       for (const frame of r2Frames(source)) {
         const meta = source.epochs[frame.epoch];
         if (meta.type !== 0 || meta.vis !== 'Все участники' || source.vis === 'Только свой результат') continue;
@@ -2247,7 +2297,11 @@
         if (link.frame.kind === 'no-orders') recent.delete(link.source.id);
         else recent.set(link.source.id, link);
       }
-      const links = [...recent.values()].filter((l) => !l.source.retiredOn || l.source.retiredOn > day);
+      const links = [...recent.values()].filter(
+        (l) => includedOn(l.source, day) && (!l.source.retiredOn || l.source.retiredOn > day),
+      );
+      // Retain the same column order for current and historical results with staggered first submissions.
+      links.sort((a, b) => order.get(a.source.id) - order.get(b.source.id));
       const ms = overallColumns(
         links.map((l) => l.meta),
         day,
@@ -2283,12 +2337,10 @@
       overallCache.rev === rev
     )
       return overallCache.live;
-    const sources = activeSchools()
-      .map(liveResults)
-      .filter((x) => calc(x).some((p) => p.place && p.vals.some(Number.isFinite)));
-    if (!sources.length && !(db.retired || []).length && !activeSchools().length) return;
+    const candidates = activeSchools();
+    const sources = candidates.filter((x) => calc(x).some((p) => p.place && p.vals.some(Number.isFinite)));
     const live = overallHistory(overallResult(sources, day));
-    live._inputs = activeSchools();
+    live._inputs = candidates;
     overallCache = { db, actor, day, rev, live };
     return live;
   }
@@ -2366,7 +2418,11 @@
     const fields = weightFields();
     const { shares, message } = weightsState(fields.map((el) => el.valueAsNumber));
     root.querySelector('#rerror').replaceChildren();
-    root.querySelector('.rw-note').textContent = message;
+    root.querySelector('.rw-note').textContent =
+      message ||
+      (fields.some((el) => el.valueAsNumber === 0)
+        ? 'Рейтинги с нулевым весом будут исключены из общего рейтинга.'
+        : '');
     root.querySelector('.rw-total strong:last-child').textContent = message ? '—' : '100%';
     fields.forEach((field, i) => {
       field.setAttribute('aria-invalid', String(!field.validity.valid));
@@ -2498,7 +2554,7 @@
     return {
       town: o.town || p.town || '',
       schoolType: o.schoolType || p.schoolType || '',
-      size: rdSizes.counts.get(o.org) ?? null,
+      size: rdSizes.counts.get(o.org) ?? o.demoEnrollment ?? null,
       headName: reg.get(o.head)?.name || '',
       district: o.district || '',
       uo: o.uo || '',
@@ -2750,6 +2806,9 @@
         rdMove(placeChange(x, p)),
         ...p.vals.map(
           (v, j) =>
+            (x._overall && p.positions?.[j]
+              ? '<span class="r2-component-place" title="Место в рейтинге">№' + p.positions[j] + '</span> '
+              : '') +
             num(v) +
             (v != null &&
             (x.ms[j].unit === 'percent' ||
@@ -2785,7 +2844,9 @@
       'Населённый пункт',
       'Балл',
       'Динамика места',
-      ...x.ms.map(metricLabel),
+      ...x.ms.flatMap((m) =>
+        x._overall ? ['Место · ' + metricLabel(m), 'Балл · ' + metricLabel(m)] : [metricLabel(m)],
+      ),
       'Тип организации',
       'Число учеников',
       'ID участника',
@@ -2806,7 +2867,7 @@
         s.town,
         p.score,
         placeChange(x, p),
-        ...p.vals,
+        ...p.vals.flatMap((v, j) => (x._overall ? [p.positions?.[j] ?? null, v] : [v])),
         s.schoolType,
         s.size,
         p.id,
@@ -3226,11 +3287,10 @@
       chips = rdChips(),
       filtered = !!(chips || find),
       ratings = rdRatings();
-    if (activeSchools().length || db.retired?.length)
-      ratings.unshift({ id: overallId, title: overallTitle, status: 1 });
-    if (!ratings.some((t) => t.id === x.id)) ratings.push(get());
+    if (x.id !== overallId && !ratings.some((t) => t.id === x.id)) ratings.push(get());
     const favorites = new Set(fav());
     ratings.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id)));
+    ratings.unshift({ id: overallId, title: overallTitle, status: 1 });
     const selectRating =
       '<label class="rd-select">' +
       sel(
@@ -3323,7 +3383,13 @@
         ? rankingTable(x, list, page, 'results', ([p]) => rdTableRow(x, p))
         : '<div class="rd-blank">' +
           box(
-            '<b>' + (filtered ? 'Школы не найдены' : 'В рейтинге пока нет доступных школ') + '</b>',
+            '<b>' +
+              (filtered
+                ? 'Школы не найдены'
+                : x._overall && !x.ms.length
+                  ? 'Нет включённых рейтингов с результатами'
+                  : 'В рейтинге пока нет доступных школ') +
+              '</b>',
             filtered && btn('rd-reset', 'Сбросить фильтры и поиск'),
           ) +
           '</div>') +
@@ -3346,9 +3412,6 @@
         ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
         : '') +
       (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
-      (x._overall && !x.ms.length && !x._frame
-        ? info('Нет рейтингов с положительным весом и результатами.')
-        : '') +
       (leaders.length
         ? '<div class="rd-leaders">' + leaders.map((p, i) => rdLeader(x, p, i)).join('') + '</div>'
         : matched.length
@@ -3847,7 +3910,14 @@
     if (list.length < 2)
       return (
         '<div class="rd-p-profile">' +
-        items.map((item) => pair(e(metricLabel(item.m)), num(item.score))).join('') +
+        items
+          .map((item) =>
+            pair(
+              e(metricLabel(item.m)),
+              (x._overall && p.positions?.[item.j] ? '№' + p.positions[item.j] + ' · ' : '') + num(item.score),
+            ),
+          )
+          .join('') +
         '</div>'
       );
     return (
@@ -3863,6 +3933,7 @@
             '</i>' +
             e(name) +
             '</span><b>' +
+            (x._overall && p.positions?.[i] ? '№' + p.positions[i] + ' · ' : '') +
             num(score) +
             '<small> / ' +
             num(mean) +
@@ -3880,7 +3951,10 @@
       const v = p.vals?.[j],
         valueText =
           num(v) +
-          ((m.method === 'percent' || ['share', 'ontime'].includes(m.kind)) && Number.isFinite(v) ? ' %' : '');
+          ((m.unit === 'percent' || m.method === 'percent' || ['share', 'ontime'].includes(m.kind)) &&
+          Number.isFinite(v)
+            ? ' %'
+            : '');
 
       const raw = calculated(m) && p.raw;
       const formula = raw
@@ -3902,7 +3976,9 @@
             ),
           )
         : '';
-      const result = table(['Показатель', 'Значение', 'Балл'], [tr([e(name), valueText, num(score)])]);
+      const result = x._overall
+        ? table(['Рейтинг', 'Место', 'Балл'], [tr([e(name), num(p.positions?.[j]), num(score)])])
+        : table(['Показатель', 'Значение', 'Балл'], [tr([e(name), valueText, num(score)])]);
       return (
         '<details class="rd-p-detail"' +
         (j === 0 ? ' open' : '') +
@@ -3949,6 +4025,173 @@
   function directoryStamp() {
     return native.map((o) => window.AilamPassport?.revision(o) || 0).join('|');
   }
+  function seedRatings30(db, store) {
+    if (db.seededRatings30 || !me()?.id || !reg || !D.people.rankadmin) return false;
+    const owner = D.people.rankadmin;
+    const roster = people(0, owner).slice(0, 30);
+    if (roster.length !== 30 || new Set(roster.map((p) => p.id)).size !== 30) return false;
+    const dates = ['2026-09-30', '2026-10-31', '2026-11-30', '2026-12-23'];
+    const label = 'Демонстрационные данные';
+    const samples = [
+      {
+        id: 'demo30-orders',
+        title: 'Исполнение поручений',
+        metric: 'Доля поручений, исполненных в срок',
+        unit: 'percent',
+        max: 100,
+        zones: [75, 90],
+        values: [
+          [
+            90.91, 96.3, 82.61, 69.23, 100, 79.17, 93.1, 78.26, 85.71, 74.07, 89.29, 61.54, 95.83, 91.3, 80, 68,
+            96.43, 82.14, 70.83, 86.96, 76, 84.62, 92.59, 77.78, 60.87, 87.5, 88.46, 75, 72.73, 83.33,
+          ],
+          [
+            92.16, 96.23, 85.11, 72.55, 98.15, 80.85, 94.55, 76.6, 83.64, 77.36, 90.91, 65.38, 94.12, 89.36, 82,
+            72, 96.49, 83.93, 73.47, 89.13, 74, 86.54, 92.73, 81.48, 63.04, 86, 90.38, 76.47, 70.45, 80.85,
+          ],
+          [
+            90.79, 97.5, 83.1, 75.32, 98.77, 84.51, 95.18, 78.87, 85.37, 76.25, 92.68, 68.35, 96.1, 90.14, 80.26,
+            74.67, 95.35, 86.9, 71.62, 91.43, 77.63, 84.81, 93.98, 82.72, 66.67, 87.34, 89.87, 79.22, 72.73, 83.1,
+          ],
+          [
+            92.08, 97.14, 86.17, 74.51, 99.07, 83.16, 95.45, 81.91, 86.24, 78.3, 93.58, 70.48, 96.12, 89.36, 82.18,
+            76.24, 96.49, 86.61, 72.45, 92.47, 79.21, 86.67, 94.55, 85.19, 65.59, 88.57, 91.43, 77.67, 74.16,
+            84.04,
+          ],
+        ],
+      },
+      {
+        id: 'demo30-attendance',
+        title: 'Посещаемость занятий',
+        metric: 'Посещаемость занятий',
+        unit: 'percent',
+        max: 100,
+        zones: [88, 94],
+        values: [
+          [
+            96.4, 97.7, 91.2, 88.9, 94.5, 93.3, 96.9, 89.4, 93.7, 95.4, 94.6, 86.2, 98.2, 94.1, 89.2, 88.4, 97.1,
+            92.7, 87.6, 96.2, 91.5, 94.8, 95.9, 93.8, 84.7, 90.5, 95.3, 87.1, 87.9, 92.1,
+          ],
+          [
+            95.3, 97.9, 92.6, 86.5, 93.1, 94.7, 96.2, 90.1, 92.8, 93.5, 95.6, 84.7, 98.5, 92.7, 90.4, 86.9, 96.4,
+            93.2, 88.1, 96.5, 89.6, 93.7, 95.8, 92.4, 85.3, 91.2, 95.1, 88.5, 86.8, 90.7,
+          ],
+          [
+            94.1, 96.2, 91.8, 85.3, 92.7, 93.1, 94.9, 88.9, 91.1, 92.8, 95.2, 83.6, 97.1, 91.5, 88.6, 87.3, 96.6,
+            91.9, 86.7, 95.6, 90.3, 91.7, 96.1, 91.4, 83.4, 90.2, 94.6, 87.6, 85.4, 92.4,
+          ],
+          [
+            95.2, 97.3, 91.5, 87.8, 94.2, 92.4, 96.3, 89.7, 93.8, 95.1, 94.6, 84.7, 98.1, 93.1, 89.4, 88.5, 96.8,
+            94.4, 85.9, 96.1, 90.8, 92.5, 95.7, 93.4, 82.5, 91.7, 95.4, 89.2, 86.3, 91.2,
+          ],
+        ],
+      },
+      {
+        id: 'demo30-marks',
+        title: 'Количество оценок на занятие',
+        metric: 'Оценок в среднем за занятие',
+        unit: 'number',
+        max: 10,
+        zones: [45, 70],
+        values: [
+          [
+            6.45, 7.72, 5.35, 4.12, 7.25, 4.86, 8.67, 5.74, 6.35, 4.58, 7.84, 3.17, 7.48, 6.71, 5.15, 4.27, 8.15,
+            5.68, 3.86, 7.84, 4.87, 5.91, 7.27, 6.26, 3.65, 5.74, 6.84, 4.13, 5.24, 6.42,
+          ],
+          [
+            6.82, 7.95, 5.46, 4.78, 7.02, 5.15, 8.41, 5.92, 6.11, 4.33, 7.65, 3.52, 7.61, 6.84, 5.34, 4.61, 8.29,
+            6.06, 3.92, 7.67, 4.96, 6.22, 7.58, 6.73, 3.79, 5.47, 6.61, 4.52, 5.13, 6.23,
+          ],
+          [
+            6.64, 8.16, 5.37, 5.02, 7.35, 5.57, 8.73, 5.88, 6.34, 4.16, 7.83, 3.89, 7.95, 6.68, 5.04, 4.86, 8.58,
+            6.22, 4.23, 7.96, 5.14, 6.03, 7.66, 6.47, 3.48, 5.63, 6.97, 4.72, 5.53, 6.54,
+          ],
+          [
+            7.03, 8.32, 5.86, 4.73, 7.64, 5.43, 8.91, 6.31, 6.72, 4.58, 7.95, 4.06, 8.14, 6.53, 5.29, 5.06, 8.48,
+            6.76, 4.17, 7.72, 5.56, 6.27, 8.07, 6.35, 3.71, 5.48, 7.22, 4.37, 5.74, 6.18,
+          ],
+        ],
+      },
+    ];
+    const writes = [],
+      added = [];
+    const known = new Set([...db.items, ...(db.retired || [])].map((x) => x.id));
+    const titles = new Set(db.items.map((x) => norm(x.title)));
+    for (const sample of samples) {
+      if (known.has(sample.id)) continue;
+      let title = sample.title;
+      for (let k = 1; titles.has(norm(title)); k++) title = sample.title + (k === 1 ? ' · Демо' : ' · Демо ' + k);
+      const m = {
+        ...manualMetric(sample.metric),
+        id: sample.id + '-value',
+        unit: sample.unit,
+        max: sample.max,
+        fixed: true,
+      };
+      const x = {
+        id: sample.id,
+        demo30: true,
+        includeOverall: true,
+        owner: owner.id,
+        org: owner.org,
+        title,
+        desc: '',
+        type: 0,
+        people: copy(roster),
+        dynamic: false,
+        start: '2026-09-01',
+        end: '2027-05-31',
+        period: 'Учебный год',
+        publishFrom: '',
+        publishTo: '',
+        captureFrom: dates[0],
+        schedule: { mode: 'off', dates: [] },
+        subject: '',
+        status: 1,
+        vis: 'Все участники',
+        miss: 'Без места',
+        tie: 'Одинаковое место',
+        ms: [m],
+        zones: sample.zones,
+        source: label,
+        history: [],
+        epochs: [],
+        frames: [],
+        nextMethod: false,
+      };
+      markData(x);
+      dates.forEach((day, i) => {
+        x.day = day;
+        x.at = pretty(day) + ' 18:0' + (added.length + 1) + ':00';
+        x.values = {};
+        x.origins = {};
+        const stamp = { day, at: x.at, by: owner.id, label };
+        x.people.forEach((school, j) => {
+          x.values[school.id] = { [m.id]: sample.values[i][j] };
+          x.origins[school.id] = { [m.id]: stamp };
+        });
+        addEntry(x, x, day, writes, label);
+        Object.assign(x.frames.at(-1), {
+          by: owner.id,
+          at: x.at,
+          total: roster.length,
+          complete: roster.length,
+          reason: '',
+          fileIds: [],
+        });
+      });
+      x.published = { ...framePeriod(x), day: x.day, values: copy(x.values) };
+      added.push(x);
+    }
+    for (const { key, buffer } of writes) store.add(buffer, key);
+    // Preserve user-created ratings as separate sources until explicitly selected.
+    for (const item of db.items) item.includeOverall ??= false;
+    db.items.unshift(...added);
+    db.seededRatings30 = true;
+    db.rev = (db.rev || 0) + 1;
+    return true;
+  }
+
   async function boot() {
     if (booting || db || loadError) return;
     booting = true;
@@ -3975,7 +4218,7 @@
       req.onsuccess = () => {
         try {
           db = req.result || { items: [], fav: {}, rev: 0, ratingFiles: [] };
-          if (!req.result) st.put(db, 'db');
+          if (seedRatings30(db, st) || !req.result) st.put(db, 'db');
         } catch (err) {
           console.error(err);
           tx.abort();
@@ -4270,7 +4513,14 @@
       refresh(x);
     }
     delete x.entryDay;
-    const next = { ...db, items: [x, ...db.items.filter((t) => t.id !== x.id)] };
+    trackMembership(x, old);
+    const next = { ...db, items: old ? db.items.map((r) => (r.id === x.id ? x : r)) : [x, ...db.items] };
+    if (x.includeOverall && !old?.includeOverall && weightBook(date())[x.id] === 0) {
+      next.schoolWeights = [
+        ...(db.schoolWeights || []).filter((r) => r.day < date()),
+        { day: date(), values: { ...weightBook(date()), [x.id]: 1 } },
+      ];
+    }
     busy = true;
     try {
       await store(next, writes);
@@ -5597,6 +5847,7 @@
         field('Начало периода', input('start', x.start, dateAttrs)),
         field('Конец периода', input('end', x.end, dateAttrs)),
       ),
+      tick('includeOverall', 'Учитывается в главном рейтинге', !!x.includeOverall),
     );
   }
   function wizardRoster(x) {
@@ -5817,6 +6068,7 @@
         box(
           pair('<h3>' + e(x.title) + '</h3>', btn('w-step', 'Изменить', 'bare', 1)),
           x.desc && sm(x.desc),
+          pair('Учитывается в главном рейтинге', '<b>' + (x.includeOverall ? 'Да' : 'Нет') + '</b>'),
           pair(pretty(x.start) + ' – ' + pretty(x.end), btn('w-step', 'Школы · ' + x.people.length, 'bare', 2)),
         ) +
         '</div>',
@@ -6788,7 +7040,7 @@
       boot();
       return '<div id="rr" class="rr">' + e(loadError || 'Загружаем рейтинги и участников…') + '</div>';
     }
-    if (!edit && !id && !rdInList) id = rdFirst()?.id || (!student() && db.retired?.length ? overallId : null);
+    if (!edit && !id && !rdInList) id = student() ? rdFirst()?.id || null : overallId;
     let x = get();
     if (id && !x) {
       id = null;
@@ -7202,6 +7454,8 @@
         edit.values = {};
         edit.origins = {};
         delete edit.latestDay;
+        delete edit.membership;
+        delete edit.demo30;
         delete edit.day;
         delete edit.dataPeriod;
         delete edit.entryDay;
@@ -7246,7 +7500,7 @@
         for (const target of targets) {
           const kept = { ...target };
           inheritDates(target, kept, writes);
-          if (kept.frames.length && target.org === 'ministry' && target.type === 0) {
+          if (kept.frames.length && target.type === 0) {
             const { values, history, origins, ...archive } = kept;
             retired.push({ ...archive, status: 3, retiredOn: date() });
           } else remove.push(target.id);
