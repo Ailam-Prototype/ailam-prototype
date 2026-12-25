@@ -3515,21 +3515,25 @@
     const d = countedPlace(x,p);
     return label + (x.includeOverall && !d.passed ? sm('В общий расчёт · ' + d.value + '-е') : '');
   }
-  function priorValueNote(x,p,j) {
+  // Дату источника показываем только в подробном расчёте школы.
+  function sourceDateDetail(x,p,j) {
     if (expiryHint(x,p,j)) return '<small class="pr-prior">Истёк срок · ' + pretty(sourceDate(x,p,x.ms[j])) + '</small>';
     if (p.vals[j] == null) return '';
     const observed = sourceDate(x,p,x.ms[j]);
     return observed && observed < r2Day(x)
       ? '<small class="pr-prior">Данные от ' + pretty(observed) + '</small>' : '';
   }
+  function expiryStatus(x,p,j) {
+    return expiryHint(x,p,j) ? '<small class="pr-prior">Истёк срок</small>' : '';
+  }
   function metricCell(x,p,j) {
     if (!x._overall) {
       const z = singleMeasure(x) ? zoneAt(x,p) : null;
-      return (x.includeOverall && z != null ? zoneDot(z) : '') + metricValue(x.ms[j],p.vals[j]) + priorValueNote(x,p,j);
+      return (x.includeOverall && z != null ? zoneDot(z) : '') + metricValue(x.ms[j],p.vals[j]) + expiryStatus(x,p,j);
     }
     const d = p.decisions[j];
     return '<span title="' + e(d.reason) + '">' + (p.positions[j] ? p.positions[j] + '-е' : '—') + '</span>' +
-      (d.passed ? '' : '<small class="pr-fail">В расчёт · ' + d.value + '-е</small>') + priorValueNote(x,p,j);
+      (d.passed ? '' : '<small class="pr-fail">В расчёт · ' + d.value + '-е</small>');
   }
   function placeBreakdown(x,p,details) {
     const overall = x._overall;
@@ -3537,7 +3541,7 @@
       ['Показатель','Значение','Место',...(singleMeasure(x) ? [] : ['Вес','Вклад'])];
     const rows = x.ms.map((m,j) => {
       const name = '<b>' + e(metricLabel(m)) + '</b>' + (details ? sm(overall ?
-        m.standardText : (m.dir === -1 ? 'Меньше — лучше' : 'Больше — лучше')) : '') + priorValueNote(x,p,j);
+        m.standardText : (m.dir === -1 ? 'Меньше — лучше' : 'Больше — лучше')) + sourceDateDetail(x,p,j) : expiryStatus(x,p,j));
       const weight = [weightPercent(m.w),num(p.part[j])];
       return tr(overall ? [name,num(p.positions[j]),decisionLabel(p.decisions[j]),...weight] :
         [name,metricValue(m,p.vals[j]),num(p.metricPlaces?.[j] ?? (singleMeasure(x) ? p.place : null)),...(singleMeasure(x) ? [] : weight)]);
@@ -4150,8 +4154,8 @@
     const values = rows.map((p) => {
       if (byPlace(x)) return tr([num(p.place),e(p.name),...(overall ?
         [resultValue(x,p),...p.part.map((v,j) => '<b>' + num(v) + '</b>' + sm('Место ' + num(p.positions[j]) +
-          ' · в расчёте ' + num(p.decisions[j].value) + ' · ' + p.decisions[j].reason) + priorValueNote(x,p,j))] :
-        [...p.vals.map((v,j) => metricValue(x.ms[j],v) + priorValueNote(x,p,j)),...(singleMeasure(x) ? [] : [resultValue(x,p)]),
+          ' · в расчёте ' + num(p.decisions[j].value) + ' · ' + p.decisions[j].reason))] :
+        [...p.vals.map((v,j) => metricValue(x.ms[j],v) + expiryStatus(x,p,j)),...(singleMeasure(x) ? [] : [resultValue(x,p)]),
           v.share ? decisionLabel(countedPlace(x,p)) : '—'])], '', '', current(p) ? 'hl' : '');
       const cells = [num(p.place), e(p.name), num(p.score)];
       if (overall) {
