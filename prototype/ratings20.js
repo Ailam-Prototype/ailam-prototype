@@ -753,6 +753,7 @@
       placeMode: byPlace(x),
       // Older editions allowed partially filled rows to rank in individual columns.
       completeRowsOnly: byPlace(x) && (!x._frame || !!x.completeRowsOnly),
+      validDays: x.validDays ?? null,
       unitBounds: byPlace(x) && (!x._frame || !!x.unitBounds),
       standard: copy(x.standard || null),
       includeOverall: !!x.includeOverall,
@@ -786,7 +787,7 @@
     const inputs = derivedInputs(base);
     const width = 3 + base.ms.length * 2 + inputs.length;
     const buffer = new Float64Array(people.length * width);
-    calc(base).forEach((p, i) => {
+    calc(base.validDays == null ? base : {...base, _asOf:day}).forEach((p, i) => {
       const offset = i * width;
       buffer[offset] = ix.get(p.id);
       buffer[offset + 1] = p.place ?? NaN;
@@ -1005,7 +1006,7 @@
     const rule = gate && (gate.points || gate.excluded?.length || gate.metric || gate.top != null || gate.full)
       ? [gate, ...(gate.points || gate.excluded?.length ? [x.zoneBasis, x.zoneOrder, x.zones] : [])] : null;
     return JSON.stringify([x.type, x._overall ? '' : x.start, x._overall ? '' : x.end, x.miss, x.tie, cols, rule,
-      byPlace(x), x.standard ?? null, !!x._legacyPartial]);
+      byPlace(x), x.standard ?? null, !!x._legacyPartial, x.validDays ?? null]);
   }
   function r2Roster(x) {
     return JSON.stringify(
@@ -1084,7 +1085,8 @@
     const snap = await readFrame(live, last);
     const active = liveResults(live);
     if (live.published) {
-      return { ...active, _rows: calc(active), day: last.day, latestDay: last.day, _published: last };
+      const day = active._asOf || last.day;
+      return { ...active, _rows: calc(active), day, latestDay:day, _published: last };
     }
     const x = { ...live, ...snap, ...liveZoneSettings(live, snap), title: live.title,
       standard: live.standard, placeMode: true, includeOverall: live.includeOverall,
@@ -1143,6 +1145,21 @@
   // Entry drafts never replace published results. Stored versions own their schema and per-cell provenance.
   const sourceDate = (x, p, m) =>
     x.origins?.[p.id]?.[m.id]?.day || x._dates?.[x.ms.indexOf(m)] || x._frame?.day || x.latestDay || x.day;
+  function ageLimitLabel(x) {
+    return x.validDays == null ? 'Без ограничения' : x.validDays === 0 ? 'Только на дату расчёта' :
+      'До ' + num(x.validDays) + ' дн. включительно';
+  }
+  function checkAgeLimit(x) {
+    if (x.validDays != null && (!Number.isSafeInteger(x.validDays) || x.validDays < 0))
+      throw Error('Укажите целое число дней от нуля или оставьте поле пустым.');
+  }
+  function expiredOn(x,stamp,day) {
+    return x.validDays != null && !!stamp && Date.parse(day) - Date.parse(stamp) > x.validDays * 86400000;
+  }
+  function expiryHint(x,p,j) {
+    if (p.vals[j] != null || x._overall || x.validDays == null) return false;
+    return expiredOn(x,x.origins?.[p.id]?.[x.ms[j].id]?.day,x._asOf || r2Day(x));
+  }
   const entryMethods = { manual: 'Ручной ввод', excel: 'Импорт из таблицы', same: 'Подтверждение' };
   const readValue = (x, p, m) => x?.values?.[p.id]?.[m.id] ?? null;
   const frameFor = (x, d) => entryFrames(x).find((f) => f.day === d);
@@ -1222,7 +1239,8 @@
   function modeHelp(s) {
     return s.mode === 'full'
       ? 'У школ без новых значений в этой версии не будет данных.'
-      : 'Остальные значения сохранятся с исходными датами.';
+      : 'Остальные значения сохранятся с исходными датами.' +
+        (s.base.validDays != null ? ' Срок действия — ' + ageLimitLabel(s.base).toLowerCase() + '. Просроченные значения не переносятся.' : '');
   }
   function updatePanel() {
     const s = updateSession,
@@ -1294,6 +1312,7 @@
     const more = exact && baseline ? await readFrame(x, baseline) : null;
     const orig = {};
     const oldDays = {};
+    s.expired = 0;
     for (const p of draft.people) {
       const row = previous.get(p.id);
       if (!row) continue;
@@ -1304,6 +1323,10 @@
         const stamp = before.origins?.[p.id]?.[m.id] || { day: prior.day, label: 'Предыдущая версия' };
         (orig[p.id] ??= {})[m.id] = v;
         (oldDays[p.id] ??= {})[m.id] = stamp.day || prior.day;
+        if (s.mode === 'partial' && s.method !== 'same' && expiredOn(draft,stamp.day || prior.day,day)) {
+          s.expired++;
+          continue;
+        }
         if (s.mode === 'partial' || s.method === 'same') {
           (draft.values[p.id] ??= {})[m.id] = v;
           rememberSource(
@@ -1329,7 +1352,7 @@
       s.method === 'same' &&
       (!before ||
         exact ||
-        !r2Compare({ ...draft, values: orig }, before).method ||
+        !r2Compare({ ...draft, values: orig, validDays:before.validDays }, before).method ||
         draft.people.length !== previous.size ||
         draft.people.some((p) => !previous.has(p.id)))
     )
@@ -1621,6 +1644,7 @@
     ];
     return box(
       r2EntryTitle(),
+      s.expired && info('Значений за пределами срока действия — ' + s.expired + '. Они не перенесены.'),
       '<div class="r2-stats">' +
         details.map(([title, n]) => '<div>' + sm(title) + '<b>' + n + '</b></div>').join('') +
         '</div>',
@@ -2377,6 +2401,29 @@
       .filter((rule) => rule.day && rule.day <= date())
       .map((rule) => rule.day);
 
+  // Reserved shares stay in the denominator. They never enter a school's
+  // results as a place, a missing value or a reason to restrict visibility.
+  function reservedShares(items, day, weights, participating, historical = false) {
+    const active = new Set(participating.map((r) => r.id));
+    const reserved = [];
+    for (const r of items) {
+      if (!r.status || !canJoinOverall(r) || !includedOn(r,day) || active.has(r.id) ||
+        (r.retiredOn && r.retiredOn <= day)) continue;
+      const paused = historical ? !availableOn(r, day) : lifecycle(r) === 2;
+      const planned = r.allocatedFrom && r.allocatedFrom <= day;
+      if (!paused && !planned) continue;
+      if (paused && !planned && !r.latestDay && localFields(r).length) continue;
+      const factor = weights[r.id] ?? 1;
+      if (factor > 0) reserved.push({ id:r.id, name:r.title, factor, paused });
+    }
+    const total = reserved.reduce((n,r) => n + r.factor, 0) +
+      participating.reduce((n,r) => n + (weights[r.id] ?? 1),0);
+    return reserved.map((r) => ({...r, share:100 * r.factor / total}));
+  }
+  function reservedText(rows) {
+    return (rows || []).map((r) => '«' + r.name + '» · ' + (r.paused ? 'на паузе' : 'до первых данных') +
+      ' · вес ' + num(r.share) + '% · вклад 0').join('. ');
+  }
   const activeSchools = (items = db.items) =>
     items
       .filter(
@@ -2400,10 +2447,12 @@
   // Use the same scores, missing-value rule, visibility and weights as the live dashboard.
   function overallImpact(x, weights = weightBook(date())) {
     const current = overallLive();
-    const sources = activeSchools([x, ...db.items.filter((r) => r.id !== x.id)]).filter((r) => r.latestDay || hasScores(r));
+    const items = [x, ...db.items.filter((r) => r.id !== x.id)];
+    const sources = activeSchools(items).filter((r) => r.latestDay || hasScores(r));
     const on = sources.some((r) => r.id === x.id && (weights[r.id] ?? 1) > 0);
-    if (!on && !current.ms.some((m) => m.id === x.id)) return null;
-    const projected = overallResult(sources, date(), null, weights);
+    if (!on && !current.ms.some((m) => m.id === x.id) &&
+      !current._reserved.some((r) => r.id === x.id) && !(x.includeOverall && x.allocatedFrom)) return null;
+    const projected = overallResult(sources, date(), null, weights, items);
     const change = changeOfPlaces(shown(current), shown(projected));
     change.blocked = on && !change.after && (change.before > 0 || projected.ms.length > 1);
     change.summary = 'Общий рейтинг · школ с местом ' + change.before + ' из ' + change.totalBefore +
@@ -2413,10 +2462,12 @@
     if (change.moved) effects.push('Сменят место ' + change.moved);
     if (change.gained) effects.push('Получат место ' + change.gained);
     change.effects = effects.join(' · ');
-    if (current.ms.length !== projected.ms.length || current.ms.some((m) => !projected.ms.some((n) => n.id === m.id))) {
+    if (current.ms.length !== projected.ms.length || reservedText(current._reserved) !== reservedText(projected._reserved) ||
+        current.ms.some((m) => !projected.ms.some((n) => n.id === m.id && Math.abs(m.w - n.w) < 1e-8))) {
       change.shares = projected.ms.length
         ? 'Новые доли в общем рейтинге — ' + projected.ms.map((m) => m.name + ' ' + num(m.w) + '%').join(', ') + '.'
         : 'В общем рейтинге не останется активных рейтингов с данными.';
+      if (projected._reserved.length) change.shares += ' ' + reservedText(projected._reserved) + '.';
     }
     change.warning = change.blocked
       ? 'Ни у одной школы не будет места в общем рейтинге. Проверьте состав школ и данные или измените состав в разделе «Настройка рейтинга».'
@@ -2442,11 +2493,10 @@
     const candidate = { ...x, status: x.status === 2 ? 2 : 1 };
     if (lifecycle(candidate) !== 1) return '';
     if (x.includeOverall && localFields(x).length && !x.latestDay)
-      return info('Влияние на общий рейтинг будет видно при проверке первых данных.');
+      return info('До первой публикации данных доля этого рейтинга сохранится. Его вклад для всех школ будет равен нулю.');
     if (localFields(x).length) candidate.published = old?.published;
     trackMembership(candidate, old);
-    const weights = { ...weightBook(date()) };
-    if (x.includeOverall && !old?.includeOverall && weights[x.id] === 0) weights[x.id] = 1;
+    const weights = allocation(x)?.weights || weightBook(date());
     return impactPanel(overallImpact(candidate, weights));
   }
   const canSetWeights = () => me().id === 'rankadmin' && can('edit');
@@ -2456,16 +2506,18 @@
     return ratings.map((r) => ({ id: r.id, title: r.title, weight: saved[r.id] ?? 1 }));
   }
   const configurableSchools = () => db.items.filter((r) =>
-    canJoinOverall(r) && lifecycle(r) === 1 && (r.latestDay || (!localFields(r).length && hasScores(liveResults(r)))));
+    canJoinOverall(r) && (lifecycle(r) === 1 || (lifecycle(r) === 2 && includedOn(r,date())) ||
+      (lifecycle(r) === 4 && r.allocatedFrom && includedOn(r,date()))) &&
+    (r.latestDay || r.allocatedFrom || (!localFields(r).length && hasScores(liveResults(r)))));
   // Round cumulative percentages, keeping the sum exactly 100 even for thirds.
-  function percentages(values) {
+  function percentages(values, budget = 100) {
     const total = values.reduce((n, v) => n + v, 0);
     let sum = 0;
     return values.map((v) => {
       if (!total) return 0;
-      const before = round(100 * sum / total);
+      const before = round(budget * sum / total);
       sum += v;
-      return round(round(100 * sum / total) - before);
+      return round(round(budget * sum / total) - before);
     });
   }
   function settingsRows() {
@@ -2474,7 +2526,74 @@
     const weights = percentages(factors);
     const total = factors.reduce((a,b) => a+b, 0);
     return rows.map((r, i) => ({ id: r.id, title: r.title, weight: weights[i],
+      paused: lifecycle(r) === 2, pending: !r.latestDay && !!r.allocatedFrom,
       rounded: total > 0 && Math.abs(weights[i] - 100 * factors[i] / total) > 1e-10 }));
+  }
+  // The wizard keeps a local proposal. No other rating changes until the final save.
+  function allocation(x) {
+    if (!canJoinOverall(x) || !canSetWeights()) return null;
+    const saved = db.items.find((r) => r.id === x.id);
+    const wasIncluded = !!(saved?.status && includedOn(saved,date()));
+    if (wasIncluded === !!x.includeOverall) return null;
+    const others = settingsRows().filter((r) => r.id !== x.id && r.weight > 0);
+    if (!x.includeOverall) {
+      const unlocked = others.filter((r) => !r.paused);
+      const free = 100 - others.reduce((n,r) => n + (r.paused ? r.weight : 0),0);
+      percentages(unlocked.map((r) => r.weight),free).forEach((v,i) => unlocked[i].weight = v);
+    }
+    const rows = x.includeOverall ? [{ id:x.id, title:x.title, weight:others.length ? '' : 100 }, ...others] : others;
+    const raw = rows.map((r) => r.paused ? r.weight : x.shareDraft?.[r.id] ?? r.weight);
+    const numbers = raw.map((v) => typeof v === 'number' ? v :
+      /^\d+(?:[.,]\d{1,2})?$/.test(v) ? Number(v.replace(',', '.')) : NaN);
+    const valid = numbers.every((v) => v > 0 && v <= 100 && v === round(v));
+    const total = round(numbers.reduce((s,n) => s+(Number.isFinite(n) ? n : 0),0));
+    const remaining = round(100-total);
+    const message = !rows.length ? '' : !valid ? 'Укажите вес каждого рейтинга больше нуля с точностью до сотых.' :
+      remaining > 0 ? 'Осталось распределить ' + num(remaining) + '%.' :
+      remaining < 0 ? 'Уменьшите доли на ' + num(-remaining) + '%.' : '';
+    const weights = {...weightBook(date()), [x.id]:0};
+    rows.forEach((r,j) => weights[r.id] = numbers[j]);
+    return {rows, raw, numbers, total, message, weights};
+  }
+  function allocationEditor(x) {
+    const plan = allocation(x);
+    if (!plan) {
+      if (!x.includeOverall || !canSeeWeights()) return '';
+      const row = settingsRows().find((r) => r.id === x.id);
+      return row ? sm('Вес в общем рейтинге — ' + num(row.weight) + '%' + (row.paused ? ' · на паузе, вклад 0' : '')) : '';
+    }
+    if (!plan.rows.length) return sm('В общем расчёте не останется рейтингов.');
+    return '<div class="pr-allocation">' +
+      pair('<strong>Веса в общем рейтинге</strong>', '<b id="pr-total">' + num(plan.total) + '% из 100%</b>') +
+      plan.rows.map((r,j) => '<label class="pr-share"><span>' + e(r.title) +
+        (r.paused ? sm('На паузе · вклад 0') : '') + '</span><span>' +
+        input('pr-weight',plan.raw[j], 'type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-share="' +
+          e(r.id) + '" aria-label="Вес в общем рейтинге · ' + e(r.title) + '"' + (r.paused ? ' readonly' : '')) +
+        ' %</span></label>').join('') +
+      pair('<span id="pr-balance" role="status">' + e(plan.message || 'Распределено 100%.') + '</span>',
+        plan.rows.some((r) => !r.paused && r.id !== x.id)
+          ? btn('pr-spread','Распределить остаток','bare') : '') + '</div>';
+  }
+  function spreadShares() {
+    const plan = allocation(edit);
+    if (!plan) return;
+    const rest = plan.rows.filter((r) => !r.paused && r.id !== edit.id);
+    const assigned = plan.rows.reduce((n,r,j) => n + (r.paused || r.id === edit.id ? plan.numbers[j] : 0),0);
+    if (edit.includeOverall && !(plan.numbers[0] > 0 && plan.numbers[0] === round(plan.numbers[0])))
+      throw Error('Сначала укажите вес этого рейтинга.');
+    const shares = percentages(rest.map((r) => r.weight), round(100-assigned));
+    if (shares.some((v) => v <= 0)) throw Error('Оставьте положительную долю для каждого действующего рейтинга.');
+    edit.shareDraft ??= {};
+    rest.forEach((r,i) => edit.shareDraft[r.id] = shares[i]);
+    $('.pr-allocation').outerHTML = allocationEditor(edit);
+  }
+  function shareInput(el) {
+    const key = el.dataset.share;
+    if (!allocation(edit)?.rows.some((r) => r.id === key && !r.paused)) return;
+    (edit.shareDraft ??= {})[key] = el.value.trim();
+    const plan = allocation(edit);
+    $('#pr-total').textContent = num(plan.total) + '% из 100%';
+    $('#pr-balance').textContent = plan.message || 'Распределено 100%.';
   }
   let weightRows = null;
   async function commitWeights() {
@@ -2487,6 +2606,8 @@
       weightRows.some((r) => !available.includes(r.id))
     )
       throw Error('Список рейтингов изменился. Откройте настройки заново.');
+    if (weightRows.some((r,i) => r.paused && numbers[i] !== r.weight))
+      throw Error('Вес приостановленного рейтинга сохраняется до возобновления.');
     // Saving a rounded view of a ratio (e.g. 35/101) must not change the
     // underlying ratio, break ties or create a spurious historical edition.
     if (numbers.every((v, j) => v === weightRows[j].weight)) {
@@ -2523,9 +2644,9 @@
       busy = false;
     }
   }
-  function overallColumns(sources, day, weights) {
+  function overallColumns(sources, day, weights, reserved = []) {
     const included = weightedSchools(sources, day, weights).filter((x) => x.weight > 0);
-    const total = included.reduce((sum, r) => sum + r.weight, 0);
+    const total = included.reduce((sum, r) => sum + r.weight, 0) + reserved.reduce((n,r) => n+r.factor,0);
     return included.map((r) => ({
       id: r.id,
       name: r.title,
@@ -2538,8 +2659,9 @@
       factor: r.weight,
     }));
   }
-  function overallResult(sources, day, frame, weights) {
-    const ms = overallColumns(sources, day, weights);
+  function overallResult(sources, day, frame, weights = weightBook(day), items = db.items) {
+    const reserved = frame ? frame.reserved || [] : reservedShares(items, day, weights, sources);
+    const ms = overallColumns(sources, day, weights, reserved);
     const included = new Set(ms.map((m) => m.id));
     const input = sources.filter((r) => included.has(r.id));
     const participants = new Map(),
@@ -2565,7 +2687,8 @@
     const roster = [...participants.values()];
     const sum = ms.reduce((n, m) => n + m.factor, 0);
     const units = ms.map((m) => Math.round(m.factor * 100));
-    const denominator = units.reduce((a,b) => a+b, 0);
+    const denominator = units.reduce((a,b) => a+b, 0) +
+      reserved.reduce((n,r) => n + Math.round(100 * r.factor),0);
     const rows = roster.map((p) => {
       const vals = indexes.map((index) => index.get(p.id) ?? null);
       if (placeMode) {
@@ -2592,7 +2715,7 @@
         score: vals.includes(null) ? null : round(points / sum),
       };
     });
-    const dates = input.map((r) => r._frame?.dataDay || r2Day(r) || day);
+    const dates = input.map((r) => r._frame?.dataDay || r._asOf || r2Day(r) || day);
     const origins = {};
     input.forEach((source, j) => {
       if (placeMode) Object.assign(ms[j], { source: 'Место в рейтинге', min: 1, max: roster.length + 1,
@@ -2645,6 +2768,7 @@
       people: roster,
       _overall: true,
       _frame: frame,
+      _reserved: reserved,
       _legacyPartial: input.some((r) => r._legacyPartial),
       _allowed: allowed,
       _dates: dates,
@@ -2699,29 +2823,36 @@
       );
       // Retain the same column order for current and historical results with staggered first submissions.
       links.sort((a, b) => order.get(a.source.id) - order.get(b.source.id));
-      const ms = overallColumns(
-        links.map((l) => l.meta),
-        day,
-        (book.schoolWeights || []).findLast((w) => w.day <= day)?.values || {},
-      );
+      const weights = (book.schoolWeights || []).findLast((w) => w.day <= day)?.values || {};
+      const metas = links.map((l) => l.meta);
+      const reserved = reservedShares(sources, day, weights, metas, true);
+      const ms = overallColumns(metas, day, weights, reserved);
       const ids = new Set(ms.map((m) => m.id)),
         parts = links.filter((l) => ids.has(l.source.id));
       for (const [j, l] of parts.entries()) ms[j]._rules = r2Method(l.meta);
-      const signature = JSON.stringify(parts.map((l, i) => [l.source.id, l.frame.day, l.frame.key, ms[i].factor]));
+      const signature = JSON.stringify([parts.map((l, i) => [l.source.id, l.frame.day, l.frame.key, ms[i].factor]), reserved]);
       if (signature === previous || (!parts.length && !previous)) continue;
       previous = signature;
       const epoch = live.epochs.length;
       live.epochs.push({ type: 0, ms, period: overallTitle, start: day, end: day, _overall: true,
         placeMode: parts.some((l) => l.meta.placeMode) });
       const kind = parts.some((l) => l.frame.kind === 'demo') ? 'demo' : 'overall';
-      live.frames.push({ day, epoch, key: 'overall/' + day, kind, parts });
+      live.frames.push({ day, epoch, key: 'overall/' + day, kind, parts, weights, reserved });
     }
     return live;
   }
   async function readOverallFrame(frame) {
     const inputs = await Promise.all(frame.parts.map((link) => readFrame(link.source, link.frame)));
     if (inputs.some((r) => !visible(r))) throw Error('Состав доступных рейтингов изменился.');
-    return overallResult(inputs, frame.day, frame, frame.weights);
+    // A composite may use an earlier publication. Apply the limit as it stood
+    // on that composite date, never against today's date when opening history.
+    const dated = inputs.map((x) => {
+      if (x.validDays == null || !byPlace(x) || x._frame.day >= frame.day) return x;
+      const values = Object.fromEntries(x._rows.map((p) => [p.id,
+        Object.fromEntries(x.ms.map((m,j) => [m.id,p.vals[j]]))]));
+      return {...x, values, _asOf:frame.day, _rows:null};
+    });
+    return overallResult(dated, frame.day, frame, frame.weights);
   }
   let overallCache;
   function overallLive() {
@@ -2746,6 +2877,7 @@
   function overallInfo(x) {
     return box(
       byPlace(x) && sm(ruleExplanation(x)),
+      x._reserved?.length && sm(reservedText(x._reserved)),
       table(
         ['Рейтинг', 'Вес', 'Доля', 'Данные на'],
         x.ms.map((m, i) => tr([e(m.name) + (m.standardText ? sm(m.standardText) : ''), num(m.factor), weightPercent(m.w), pretty(x._dates[i])])),
@@ -2770,8 +2902,8 @@
       .map(
         (r, i) =>
           `<div class="rw-row">
-        <label class="tick"><input type="checkbox" data-f="weight-enabled" ${r.weight ? 'checked' : ''}>${e(r.title)}</label>
-        ${input('weight-value', r.weight || '', 'aria-label="Доля · ' + e(r.title) + '" id="rw-' + i + '" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" required ' + (r.weight ? '' : 'disabled'))}
+        <label class="tick"><input type="checkbox" data-f="weight-enabled" ${r.weight ? 'checked' : ''} ${r.paused ? 'disabled' : ''}>${e(r.title)}${r.paused ? ' · на паузе, вклад 0' : r.pending ? ' · до первых данных' : ''}</label>
+        ${input('weight-value', r.weight || '', 'aria-label="Доля · ' + e(r.title) + '" id="rw-' + i + '" type="number" inputmode="decimal" min="0.01" max="100" step="0.01" required ' + (r.paused ? 'readonly' : r.weight ? '' : 'disabled'))}
         <div class="rw-share" style="--rw-size:${shares[i]}%">
           <i aria-hidden="true"></i><output for="rw-${i}">${message ? '—' : weightPercent(shares[i])}</output>
         </div>
@@ -2829,8 +2961,10 @@
     });
   }
   function weightsEqual() {
-    const fields = weightFields().filter((el) => !el.disabled);
-    percentages(fields.map(() => 1)).forEach((v, i) => { fields[i].value = String(v); });
+    const enabled = weightFields().filter((el) => !el.disabled);
+    const fields = enabled.filter((el) => !el.readOnly);
+    const available = 100 - enabled.reduce((n,el) => n+(el.readOnly ? el.valueAsNumber : 0),0);
+    percentages(fields.map(() => 1),available).forEach((v, i) => { fields[i].value = String(v); });
     weightsRecalc();
   }
 
@@ -3382,6 +3516,7 @@
     return label + (x.includeOverall && !d.passed ? sm('В общий расчёт · ' + d.value + '-е') : '');
   }
   function priorValueNote(x,p,j) {
+    if (expiryHint(x,p,j)) return '<small class="pr-prior">Истёк срок · ' + pretty(sourceDate(x,p,x.ms[j])) + '</small>';
     if (p.vals[j] == null) return '';
     const observed = sourceDate(x,p,x.ms[j]);
     return observed && observed < r2Day(x)
@@ -3413,6 +3548,7 @@
     const incomplete = !overall && !singleMeasure(x) && !p.place && p.vals.some(Number.isFinite) &&
       (!x._frame || x.completeRowsOnly);
     return box(details && sm(ruleExplanation(x)), table(head,rows), calculation,
+      x._reserved?.length && sm(reservedText(x._reserved)),
       incomplete && sm('Данные неполные. Места по показателям будут рассчитаны после заполнения всех значений.'),
       !overall && x.includeOverall && pair('Для общего расчёта',decisionLabel(countedPlace(x,p))),
       !overall && !x.includeOverall && x.standard?.value != null && sm(countedPlace(x,p).reason));
@@ -3508,6 +3644,7 @@
       'Период с',
       'Период по',
       ...x.ms.map((m) => 'Данные на · ' + metricLabel(m)),
+      ...(x._reserved || []).flatMap((r) => ['Сохранённый вес, % · ' + r.name, 'Вклад · ' + r.name, 'Статус · ' + r.name]),
     ];
     const values = rows.map(([p]) => {
       const s = rdSchool(p);
@@ -3533,6 +3670,7 @@
         windowDates ? pretty(windowDates.from) : '',
         windowDates ? pretty(windowDates.to) : '',
         ...x.ms.map((m, i) => (p.vals[i] == null ? '' : pretty(sourceDate(x, p, m) || x.day || date()))),
+        ...(x._reserved || []).flatMap((r) => [r.share, 0, r.paused ? 'На паузе' : 'До первых данных']),
       ];
     });
     fdWrite([header, ...values], (schoolLab ? 'Ailam-DEMO-' : 'Ailam-Schools-') + (x._frame?.day || x.day || date()) + '.xlsx', 'Рейтинг школ');
@@ -3932,7 +4070,7 @@
         return { id: source.id, name: meta.title, w: frame.share, metrics: meta.ms };
       });
       all.push({ ...edition, id: overallId, title: overallTitle, kind: edition.kind || 'overall',
-        ms, frame: { day: edition.day, parts, weights, kind: 'overall' } });
+        ms, frame: { day: edition.day, parts, weights, reserved:edition.reserved, kind: 'overall' } });
     }
     for (const r of records) {
       const append = (f, kind) => {
@@ -3980,8 +4118,8 @@
         '<b>' + pretty(v.day) + '</b>' + sm(historyTypes[v.kind] || 'Версия') +
           (v.at ? sm(v.at) : '') + (v.rev ? sm('Версия № ' + v.rev) : ''),
         '<b>' + e(v.title) + '</b>' + (v.source?.retiredOn ? sm('Удалён') : ''),
-        historyWeights(v.ms) || '—',
-        v.id === overallId ? '—' : v.share ? weightPercent(v.share) : 'Не включён',
+        (historyWeights(v.ms) || '—') + (v.reserved?.length ? sm(reservedText(v.reserved)) : ''),
+        v.id === overallId ? '—' : archiveShare(v),
         rdIcon('chevron', 16),
       ], 'archive-detail', i));
     });
@@ -3989,13 +4127,19 @@
       ? table(['Дата и версия', 'Рейтинг', 'Показатели или рейтинги и их веса', 'Доля в общем', ''], rows)
       : info('Нет сохранённых версий по выбранным условиям.');
   }
+  function archiveShare(v) {
+    if (v.heldShare) return '0% ' + sm((v.heldShare.paused ? 'На паузе' : 'До первых данных') +
+      ' · сохранено ' + num(v.heldShare.share) + '%');
+    return v.share ? weightPercent(v.share) : 'Не включён';
+  }
   function historicalResults(v, x) {
     const overall = v.id === overallId;
     const weights = overall ? v.ms.map((m) =>
       '<section class="r2-method">' + pair('<b>' + e(m.name) + '</b>', '<b>' + weightPercent(m.w) + '</b>') +
       historyWeights(m.metrics) + (byPlace(x) ? sm(x.ms.find((r) => r.id === m.id)?.standardText || '') : '') + '</section>').join('') :
-      box(pair('<b>Доля в общем рейтинге</b>', '<b>' + (v.share ? weightPercent(v.share) : 'Не включён') + '</b>'),
-        historyWeights(x.ms), byPlace(x) && sm(normText(x)), zoneBar(x), x.creditRule && gateDescription(x),
+      box(pair('<b>Доля в общем рейтинге</b>', '<b>' + archiveShare(v) + '</b>'),
+        historyWeights(x.ms), byPlace(x) && sm(normText(x)),
+        x.validDays != null && sm('Срок действия данных — ' + ageLimitLabel(x)), zoneBar(x), x.creditRule && gateDescription(x),
         v.settings?.length && box('<b>Для следующей публикации</b>', historyWeights(v.settings)));
     const rows = shown(x);
     const headers = byPlace(x) ?
@@ -4027,6 +4171,7 @@
       sm([historyTypes[v.kind], v.at, v.by && D.people[v.by]?.title, v.rev && 'Версия № ' + v.rev].filter(Boolean).join(' · ')),
       v.dataDay && v.dataDay !== v.day && sm('Данные на ' + pretty(v.dataDay)),
       x._legacyPartial && info(legacyPartialNote),
+      x._reserved?.length && info(e(reservedText(x._reserved))),
       v.reason && sm(v.reason), weights, v.noData || !values.length ? info('Нет опубликованных данных.') : table(headers, values));
   }
   async function openEdition(i) {
@@ -4356,6 +4501,7 @@
       sub +
       schoolExamples(x) +
       (dateBanner(x) || '') +
+      (x._reserved?.length ? info(e(reservedText(x._reserved))) : '') +
       (x.reviewRoster && writable
         ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
         : '') +
@@ -5310,7 +5456,7 @@
         id: source.id, epoch: frame.epoch, key: frame.key, day: frame.day,
         dataDay: frame.dataDay, factor: ms[i].factor, share: ms[i].w,
       }));
-      return { day: f.day, parts };
+      return { day: f.day, parts, ...(f.reserved?.length ? { reserved:f.reserved } : {}) };
     });
   }
   function recordChanges(next, writes, kind) {
@@ -5322,11 +5468,13 @@
     next.items = next.items.map((item) => {
       const old = previous.get(item.id);
       if (!item.status || item.type !== 0) return item;
+      const reweighted = old === item && kind === 'settings' && next.schoolWeights !== db.schoolWeights &&
+        canJoinOverall(item) && lifecycle(item) === 1 && includedOn(item,day);
       if (kind === 'weights') {
         if (!common(item) || lifecycle(item) !== 1 || (!includedOn(item, day) && !includedOn(old, day))) return item;
-      } else if (old === item) return item;
+      } else if (old === item && !reweighted) return item;
       const r = { ...item, epochs: [...(item.epochs || [])] };
-      if (kind === 'weights' || kind === 'undo') inheritDates(kind === 'undo' ? old : item, r, writes);
+      if (reweighted || kind === 'weights' || kind === 'undo') inheritDates(kind === 'undo' ? old : item, r, writes);
       if (kind === 'undo') r.frames = item.frames;
       if (kind === 'data') {
         const f = r.frames.find((f) => f.key === r.lastUpdateKey);
@@ -5334,7 +5482,7 @@
       } else if (kind !== 'scheduled' && kind !== 'removed') {
         const effective = liveResults(r);
         const pending = r.nextMethod ? r.ms.map(({name,w}) => ({name,w})) : null;
-        const f = addState(r, effective, day, writes, kind, pending);
+        const f = addState(r, effective, day, writes, reweighted ? 'weights' : kind, pending);
         if (!r.published && localFields(r).length) f.noData = true;
         f.rev = rev;
         changed.push([r, f]);
@@ -5345,10 +5493,13 @@
     for (const [r,f] of changed) {
       const edition = dates.findLast((d) => d.day <= f.day);
       f.share = edition?.parts.find((m) => m.id === r.id)?.share || 0;
+      const heldShare = edition?.reserved?.find((m) => m.id === r.id);
+      if (heldShare) f.heldShare = heldShare;
     }
     const latest = new Map(before.map((edition) => [edition.day, edition]));
     const appended = dates.filter((edition) =>
-      JSON.stringify(edition.parts) !== JSON.stringify(latest.get(edition.day)?.parts)
+      JSON.stringify(edition.parts) !== JSON.stringify(latest.get(edition.day)?.parts) ||
+      JSON.stringify(edition.reserved) !== JSON.stringify(latest.get(edition.day)?.reserved)
     ).map((edition) => ({ ...edition, rev, kind, at: now() }));
     next.composites = [...before, ...appended];
   }
@@ -5474,6 +5625,8 @@
       if (compatible) current.ms = x.ms;
       current.standard = compatible ? x.standard : x.published.standard;
       current.includeOverall = x.includeOverall;
+      current.validDays = x.validDays ?? null;
+      if (current.validDays != null && lifecycle(x) === 1) current._asOf = lastDay(x);
       current.placeMode = true;
       current.miss = 'Без места';
       if (x.includeOverall || compatible && !x.nextMethod) current.people = x.people;
@@ -5602,6 +5755,7 @@
     if (old?.status && s === 0) throw Error('Нельзя заменить опубликованный рейтинг черновиком.');
     const local = localFields(x).length > 0;
     if (s !== 0) {
+      checkAgeLimit(x);
       checkScope(x);
       checkDates(x);
       validateSchedule(x, old);
@@ -5611,6 +5765,15 @@
         throw Error(zoneError(x) || 'Проверьте участников и веса.');
       if (old?.entryDraft && !sameInputs(x, old))
         throw Error('Сначала опубликуйте или удалите черновик данных.');
+    }
+    if (old?.status === 2 && !!x.includeOverall !== !!old.includeOverall)
+      throw Error('Сначала возобновите рейтинг.');
+    const plan = s === 1 || s === 2 ? allocation(x) : null;
+    if (plan?.message) throw Error(plan.message);
+    if (s !== 0) delete x.shareDraft;
+    if (plan && x.includeOverall && !x.latestDay && local) {
+      x.allocatedFrom = date();
+      if (!old?.status) x.membership = [{day:'',on:false},{day:date(),on:true}];
     }
     const writes = [];
     inheritDates(old, x, writes);
@@ -5647,10 +5810,10 @@
     delete x.entryDay;
     trackMembership(x, old);
     const next = { ...db, items: old ? db.items.map((r) => (r.id === x.id ? x : r)) : [x, ...db.items] };
-    if (x.includeOverall && !old?.includeOverall && weightBook(date())[x.id] === 0) {
+    if (plan) {
       next.schoolWeights = [
         ...(db.schoolWeights || []).filter((r) => r.day < date()),
-        { day: date(), values: { ...weightBook(date()), [x.id]: 1 } },
+        { day: date(), values: plan.weights },
       ];
     }
     if (s !== 0 && record &&
@@ -5811,7 +5974,8 @@
   }
   function countedPlace(x, p, n = x.people.length) {
     const rule = x.standard;
-    if (!p?.place) return { value: n + 1, passed: false, missing: true, reason: 'Нет данных' };
+    if (!p?.place) return { value: n + 1, passed: false, missing: true,
+      reason: p && x.ms.some((m,j) => expiryHint(x,p,j)) ? 'Истёк срок данных' : 'Нет данных' };
     if (rule?.value != null) {
       const j = x.ms.findIndex((m) => m.id === rule.id);
       const actual = p.vals[j];
@@ -5841,7 +6005,12 @@
     const rows = x.people.map((school) => {
       const row = x.values?.[school.id];
       const raw = inputs.length ? Object.fromEntries(inputs.map((a) => [a.id, row?.[a.id] ?? null])) : undefined;
-      return { ...school, vals: plans.map((fn) => fn(row)), raw };
+      const vals = plans.map((fn,j) => {
+        if (x.validDays != null && expiredOn(x, x.origins?.[school.id]?.[x.ms[j].id]?.day,
+          x._asOf || x.day || x.latestDay || date())) return null;
+        return fn(row);
+      });
+      return { ...school, vals, raw };
     });
     metricPlaces(rows, x.ms);
     const weights = x.ms.map((m) => Math.round(m.w * 100));
@@ -7543,7 +7712,7 @@
   function participation(x) {
     const count = x.people.length;
     return '<div class="pr-scope">' +
-      (canSetWeights() && canJoinOverall(x)
+      (canSetWeights() && canJoinOverall(x) && x.status !== 2
         ? tick('includeOverall','Применяется для расчёта общего рейтинга', x.includeOverall)
         : '<b>' + (x.includeOverall ? 'Входит в общий рейтинг' : 'Самостоятельный рейтинг') + '</b>') +
       sm((x.includeOverall ? 'Все ' : '') + count + ' ' + plural(count,['школа','школы','школ'])) + '</div>';
@@ -7552,10 +7721,14 @@
   const scheduleLabel = (x) => wizardModes(x).find(([key]) => key === x.schedule?.mode)?.[1] || 'Без расписания';
   function wizardAssessment(x) {
     alignZones(x);
-    return '<div class="pr-settings">' + participation(x) + standardFields(x) +
+    return '<div class="pr-settings"><div class="pr-overall">' + participation(x) + allocationEditor(x) + '</div>' + standardFields(x) +
       '<div class="pr-example" aria-live="polite">' + standardPreview(x) + '</div>' +
       '<div class="pr-folds"><details class="pr-zones"' + (zoneProblem(x) ? ' open' : '') +
       '><summary>Цветовые зоны<span class="pr-dots">' + zoneDots(x) + '</span></summary>' + wizardZones(x) +
+      '</details><details class="pr-life"><summary>Срок действия данных<span id="pr-years">' + e(ageLimitLabel(x)) + '</span></summary>' +
+      field('Максимальный возраст данных, дней',input('validDays',x.validDays ?? '',
+        'type="number" step="1" min="0" placeholder="Без ограничения"')) +
+      sm('Пустое поле разрешает использовать прошлые данные без ограничения. При значении 0 учитываются только данные на дату расчёта. Если срок истёк, значение считается отсутствующим.') +
       '</details><details class="pr-dates"><summary>Напоминания и фиксация результатов<span class="pr-schedule">' +
       e(scheduleLabel(x)) + '</span></summary>' + scheduleUI(x) + '</details></div></div>';
   }
@@ -7571,9 +7744,11 @@
         edit.people = copy(allSchools());
       } else if (beforeOverall.has(edit)) edit.people = beforeOverall.get(edit);
       edit.includeOverall = v;
-      $('.pr-scope').outerHTML = participation(edit);
+      delete edit.shareDraft;
+      $('.pr-overall').innerHTML = participation(edit) + allocationEditor(edit);
       $('[data-f=includeOverall]')?.focus({preventScroll:true});
       refreshZones('[data-f=includeOverall]');
+      if (v) $('[data-f=pr-weight]')?.focus({preventScroll:true});
     } else if (k === 'normMetric') {
       if (!edit.ms.some((m) => m.id === v)) return;
       edit.standard = { id: v, value: null };
@@ -7597,6 +7772,7 @@
   }
 
   function wizardReview(x) {
+    const plan = allocation(x);
     const sched = wizardModes(x).find(([key]) => key === x.schedule.mode)?.[1];
     const label = 'Фиксация результатов';
     return box(
@@ -7605,6 +7781,7 @@
           pair('<h3>' + e(x.title) + '</h3>', btn('w-step', 'Изменить', 'bare', 1)),
           x.desc && sm(x.desc),
           pair('Учитывается в общем рейтинге', '<b>' + (x.includeOverall ? 'Да' : 'Нет') + '</b>'),
+          plan && plan.rows.map((r,j) => pair(e(r.title) + (r.paused ? ' · на паузе' : ''), '<b>' + num(plan.numbers[j]) + '%</b>')).join(''),
           previewCoverage(x),
           pair(pretty(x.start) + ' – ' + pretty(x.end), btn('w-step', 'Участники · ' + x.people.length, 'bare', 2)),
         ) +
@@ -7629,6 +7806,7 @@
       pair('<h3>Система оценивания</h3>', btn('w-step', 'Изменить', 'bare', 5)),
       zoneBar(x),
       pair('Норматив', '<b>' + e(normText(x)) + '</b>'),
+      pair('Срок действия данных','<b>' + e(ageLimitLabel(x)) + '</b>'),
       x.includeOverall && sm('Если нет данных или норматив не выполнен, в общем расчёте учитывается ' + (x.people.length + 1) + '-е место.'),
       pair(
         '<span>' + label + '</span>',
@@ -7709,6 +7887,9 @@
       alignZones(x);
     }
     if (n === 5) {
+      checkAgeLimit(x);
+      const plan = allocation(x);
+      if (plan?.message) throw Error(plan.message);
       if (normProblem(x)) throw Error(normProblem(x));
       if (zoneError(x)) throw Error(zoneError(x));
       checkPublication(x);
@@ -8311,7 +8492,7 @@
       v = box(
         table(
           ['Рейтинг', 'В общем рейтинге', 'Доля'],
-          weightRows.map((r, j) => tr([e(r.title), r.weight ? 'Да' : 'Нет', weightPercent(weights.shares[j])])),
+          weightRows.map((r, j) => tr([e(r.title), r.paused ? 'На паузе · вклад 0' : r.weight ? 'Да' : 'Нет', weightPercent(weights.shares[j])])),
         ),
       );
     }
@@ -8456,6 +8637,7 @@
               ),
             ),
             byPlace(x) && sm(ruleExplanation(x)),
+      x._reserved?.length && sm(reservedText(x._reserved)),
             zoneBar(x),
             x._frame && x.creditRule && gateDescription(x),
           );
@@ -8731,6 +8913,9 @@
         break;
       case 'weights-save':
         return commitWeights();
+      case 'pr-spread':
+        if (edit && wStep === 5 && !panel) spreadShares();
+        return;
       case 'weights-equal':
         if (panel === 'weights' && canSetWeights()) weightsEqual();
         return;
@@ -9044,6 +9229,8 @@
         delete edit.lastUpdateKey;
         delete edit.cancelledEntries;
         edit.includeOverall = false;
+        delete edit.shareDraft;
+        delete edit.allocatedFrom;
         delete edit.membership;
         delete edit.availability;
         delete edit.demo30;
@@ -9521,6 +9708,12 @@
       }
       const notice = $('#wz-error');
       if (notice?.firstChild) notice.replaceChildren();
+      if (k === 'validDays') {
+        edit.validDays = !v && !el.validity.badInput ? null : el.valueAsNumber;
+        $('#pr-years').textContent = el.validity.valid ? ageLimitLabel(edit) : 'Проверьте срок';
+        return;
+      }
+      if (k === 'pr-weight') return shareInput(el);
       if (['includeOverall','normMetric','normValue'].includes(k)) return standardInput(k, v, el);
       if (k === 'zoneBasis') {
         alignZones(edit, v);
