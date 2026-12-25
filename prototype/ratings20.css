@@ -1344,3 +1344,129 @@
     font-size: 11px;
   }
 }
+
+/* Common dialog position for all screens in the second edition. */
+.rr .shade {
+  align-items: center;
+  justify-content: center;
+  background: #18243059;
+  padding: min(2vh, 18px) min(2vw, 18px);
+}
+.rr .shade > .drawer {
+  height: auto;
+  max-height: 94dvh;
+  max-width: 100%;
+  border-radius: 18px;
+  box-shadow: 0 16px 54px #10263430;
+  overscroll-behavior: contain;
+}
+.rr .shade > .drawer:not(.rd-modal) > .stack > .pair:first-child {
+  position: sticky;
+  top: -25px;
+  background: white;
+  z-index: 6;
+  padding: 12px 0;
+}
+dialog.rr.r2-confirm {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  background: white;
+  width: min(460px, 92vw);
+  max-height: 92dvh;
+  padding: 24px;
+  border: none;
+  border-radius: 18px;
+  box-shadow: 0 16px 54px #10263430;
+}
+dialog.rr.r2-confirm::backdrop { background: #10213063 }
+.rr.r2-confirm h3 { margin: 0 }
+.rr.r2-confirm p { white-space: pre-line; margin: 14px 0 24px }
+.rr.r2-confirm .flex { justify-content: flex-end }
+@keyframes rating-open {
+  from { opacity: .25; scale: .988 }
+  to { opacity: 1; scale: 1 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rr #rd-columns-popup:popover-open,
+  .rr.r2-confirm[open],
+  .rr #rd-actions:not([hidden]) { animation: rating-open .17s ease-out }
+}
+.rr .wz .sz-range-head, .rr .wz .sz-range {
+  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) 74px;
+}
+.rr .sz-range-head span:last-child { padding: 0; text-align: center }
+.rr .wz .sz-range input[type=checkbox], .rr .rw-row .tick input[type=checkbox] {
+  justify-self: center;
+  accent-color: #23755b;
+  flex: none;
+  min-height: 18px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.rr .rw-row .tick { display: flex; align-items: center; gap: 12px; line-height: 1.45 }
+.rr .rw-row:has(:disabled) { background: #f9fafb; color: #78838b }
+.rr .rw-row input:disabled { background: #eef0f3; border-color: transparent }
+.rr .rw-dialog .rd-modal-header > .pair { width: 100% }
+.rr .r2-goal {
+  display: grid;
+  gap: 12px;
+  background: #f7faf9;
+  padding: 16px;
+  border: 1px solid #dfeae4;
+  border-radius: 12px;
+}
+.rr .r2-goal > small { line-height: 1.55; margin: 0 }
+.rr .rd-table .r2-fail { display: block; color: #ac3d29; white-space: nowrap; font-size: 11px }
+.rr .rd-list-row[data-r] { cursor: pointer; transition: background-color .15s }
+.rr .rd-list-row[data-r]:is(:hover,:focus-visible) { background: #fff7df }
+.rr .rd-list-row[data-r] > b::after { content: '  ›'; color: #9b7500 }
+.rr .drawer.r2-archive {
+  width: min(1090px,100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.rr .r2-archive .rd-content { overflow: auto; min-height: 0; display: block }
+.rr .r2-archive .rd-modal-header { display: flex; align-items: center; gap: 12px }
+.rr .r2-archive h2 { flex: 1 }
+.rr .r2-archive .rd-modal-header button[data-r=archive-back] { font-size: 14px }
+.rr .r2-archive-filters {
+  display: grid;
+  grid-template-columns: minmax(0,1.5fr) minmax(0,1.2fr) 155px 155px auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.rr .r2-archive-filters :is(input,select) { width: 100%; padding-inline: 8px; min-width: 0 }
+.rr .r2-archive .tbl { max-height: 56dvh; overflow: auto; border-radius: 12px }
+.rr .r2-archive td { padding: 12px; white-space: normal; min-width: 84px }
+.rr .r2-archive th { padding: 12px; white-space: normal; position: sticky; top: 0; z-index: 1; background: #f6f7f9 }
+.rr #archive-table td:first-child { width: 180px }
+.rr #archive-table td:nth-child(2) { width: 23% }
+.rr #archive-table td:nth-child(3) { min-width: 270px }
+.rr #archive-table td:last-child { width: 34px; min-width: 34px }
+.rr #archive-table td small { display: block; font-size: 12px }
+.rr .r2-weight-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 13px }
+.rr .r2-weight-line span { overflow-wrap: anywhere }
+.rr .r2-weight-line b { white-space: nowrap; color: #166149 }
+.rr .r2-method { padding: 14px 16px; background: #f6f8fa; border-radius: 12px }
+.rr .r2-method > .pair { margin-bottom: 6px }
+@media (max-width: 820px) {
+  .rr .r2-archive-filters { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px }
+  .rr .r2-archive-filters > button { grid-column: span 2; justify-self: end; min-height: 26px; padding: 0 }
+  .rr .r2-archive .rd-modal-header { padding: 12px; gap: 6px }
+  .rr .r2-archive .rd-content { padding: 14px }
+}
+@container (max-width: 520px) {
+  .rr .wz .sz-range-head, .rr .wz .sz-range {
+    grid-template-columns: minmax(0,1.6fr) repeat(2, minmax(0,1fr)) 44px;
+    gap: 5px;
+  }
+  .rr .wz .sz-range > span { font-size: 12px; overflow-wrap: anywhere; gap: 3px }
+  .rr .sz-range-head span:last-child { padding: 0; font-size: 11px }
+  .rr .r2-goal .grid2 { grid-template-columns: 1fr }
+}
