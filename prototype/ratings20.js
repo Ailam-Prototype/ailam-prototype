@@ -347,26 +347,41 @@
           ? !Number.isSafeInteger(v) || v < 0
           : false;
   }
+  // Scale endpoints from older versions are retained for rendering their colour
+  // thresholds. A manual value is checked against its selected unit throughout.
+  const unitRules = {
+    number: { min: -Infinity, max: Infinity, label: 'Число', error: 'Введите число.' },
+    count: { min: 0, max: Infinity, label: 'Целое от 0', error: 'Введите целое число от нуля.' },
+    percent: { min: 0, max: 100, label: '0–100 %', error: 'Введите число от 0 до 100 %.' },
+    grade: { min: 1, max: 5, label: 'Оценка 1–5', error: 'Введите число от 1 до 5.' },
+  };
+  function unitRule(m) {
+    if (m.key === 'orders' || isRaw(m)) return null;
+    return Object.hasOwn(unitRules, m.unit) ? unitRules[m.unit] : null;
+  }
+  function valueRange(m) {
+    return unitRule(m) || { min: m.min, max: inputMax(m) };
+  }
+  function rangeLabel(m) {
+    return unitRule(m)?.label || (isRaw(m) ? 'Число' : num(m.min) + '…' + num(inputMax(m)));
+  }
   function dataError(m, v) {
     if (v == null) return false;
-    return countError(m, v) || !Number.isFinite(v) || (!isRaw(m) && (v < m.min || v > inputMax(m)));
+    if (!Number.isFinite(v) || countError(m, v)) return true;
+    if (isRaw(m)) return false;
+    const { min, max } = valueRange(m);
+    return v < min || v > max;
   }
-  const entryLabel = (m) =>
-    inputTitle(m) + (isRaw(m) ? '' : ' · ' + m.min + '…' + inputMax(m));
-  const inputError = (m) =>
-    m.unit === 'count'
-      ? 'Введите целое число от ' + m.min + ' до ' + m.max + '.'
-      : m.unit
-        ? 'Требуется число от ' + m.min + ' до ' + m.max + '.'
-        : countRule(m) === 'students'
-          ? 'Число учеников должно быть целым и больше нуля.'
-          : countRule(m) === 'grades'
-            ? 'Введите целое число оценок от нуля в пределах шкалы.'
-            : countRule(m) === 'average'
-              ? 'Укажите неотрицательное среднее в пределах шкалы.'
-              : isRaw(m)
-                ? 'Укажите числовое значение.'
-                : 'Требуется число от ' + m.min + ' до ' + inputMax(m) + '.';
+  const entryLabel = (m) => inputTitle(m) + (isRaw(m) ? '' : ' · ' + rangeLabel(m));
+  function inputError(m) {
+    const rule = unitRule(m);
+    if (rule) return rule.error;
+    if (countRule(m) === 'students') return 'Число учеников должно быть целым и больше нуля.';
+    if (countRule(m) === 'grades') return 'Введите целое число оценок от нуля в пределах шкалы.';
+    if (countRule(m) === 'average') return 'Укажите неотрицательное среднее в пределах шкалы.';
+    return isRaw(m) ? 'Укажите числовое значение.' : 'Требуется число от ' + m.min + ' до ' + inputMax(m) + '.';
+  }
+
   function validateCalculation(x) {
     const fields = dataFields(x);
     if (fields.some((a) => !a.name?.trim()) || new Set(fields.map((a) => norm(a.name))).size !== fields.length)
@@ -423,6 +438,7 @@
       id: uid(),
       key: 'manual',
       name,
+      unit: 'number',
       min: 0,
       max: 100,
       w,
@@ -734,6 +750,7 @@
       vis,
       ms: copy(ms),
       placeMode: byPlace(x),
+      unitBounds: byPlace(x) && (!x._frame || !!x.unitBounds),
       standard: copy(x.standard || null),
       includeOverall: !!x.includeOverall,
       zones: copy(x.zones),
@@ -5364,14 +5381,12 @@
           !m.name.trim() ||
           !Number.isFinite(m.w) ||
           m.w <= 0 ||
-          !Number.isFinite(m.min) ||
-          !Number.isFinite(m.max) ||
-          m.min >= m.max,
+          (!unitRule(m) && (!Number.isFinite(m.min) || !Number.isFinite(m.max) || m.min >= m.max)),
       ) ||
       new Set(x.ms.map((m) => norm(m.name))).size !== x.ms.length
     )
       throw Error(
-        'Проверьте названия, веса и диапазоны. Показатели должны быть уникальными, вес положительным, минимум ниже максимума.',
+        'Проверьте названия и веса. Показатели должны быть уникальными, вес положительным.',
       );
     if (!full) return;
     checkDates(x);
@@ -5385,9 +5400,8 @@
     for (let p of x.people)
       for (let m of inputs) {
         let v = x.values[p.id]?.[m.id];
-        if (countError(m, v)) throw Error(p.name + ' · ' + inputError(m));
-        if (v != null && (!Number.isFinite(v) || (m.key !== 'orders' && !isRaw(m) && (v < m.min || v > m.max))))
-          throw Error(p.name + ' · ' + m.name + ' вне диапазона ' + m.min + '…' + m.max);
+        if (m.key === 'orders' ? v != null && !Number.isFinite(v) : dataError(m, v))
+          throw Error(p.name + ' · ' + m.name + ' · ' + inputError(m));
       }
     if (inputs.every((m) => m.key === 'orders')) {
       if (x.start <= date() && !calc(x).some((p) => p.place && p.vals.some(Number.isFinite)))
@@ -5429,6 +5443,7 @@
     if (x.includeOverall && (!canJoinOverall(x) || !old?.includeOverall && !canSetWeights()))
       throw Error('Включать рейтинги в общий расчёт может администратор министерства.');
     x = fullCohort(x);
+    singleWeight(x);
     if (!own(x) || (old && !own(old))) throw Error('Недостаточно прав');
     if (!x.title.trim()) throw Error('Введите название рейтинга.');
     uniqueTitle(x);
@@ -5633,10 +5648,7 @@
     if (!rule || rule.value == null) return '';
     const m = normMetric(x);
     if (!m) return 'Выберите показатель для норматива заново.';
-    if (!Number.isFinite(rule.value) || rule.value < m.min || rule.value > m.max ||
-        (m.unit === 'count' && !Number.isSafeInteger(rule.value)))
-      return 'Укажите ' + (m.unit === 'count' ? 'целое число' : 'значение') +
-        ' от ' + num(m.min) + ' до ' + num(m.max) + unitOf(m) + '.';
+    if (dataError(m, rule.value)) return inputError(m);
     return '';
   }
   function normText(x) {
@@ -6151,14 +6163,12 @@
         (m) =>
           !String(m.name || '').trim() ||
           !m.id ||
-          !Number.isFinite(m.min) ||
-          !Number.isFinite(m.max) ||
-          m.min >= m.max,
+          (!unitRule(m) && (!Number.isFinite(m.min) || !Number.isFinite(m.max) || m.min >= m.max)),
       ) ||
       new Set(x.ms.map((m) => norm(m.name))).size !== x.ms.length
     )
       throw Error(
-        'Перед вводом данных проверьте названия и диапазоны показателей. Названия должны быть уникальными.',
+        'Перед вводом данных проверьте показатели. Названия должны быть уникальными.',
       );
   }
   function startFile() {
@@ -6285,12 +6295,7 @@
     if (v == null) return '';
     if (!Number.isFinite(v)) return 'Введите число.';
     if (isPercent && m.unit && m.unit !== 'percent') return 'Для этого показателя проценты недопустимы.';
-    if (m.unit === 'count' && (!Number.isSafeInteger(v) || v < 0)) return 'Требуется целое неотрицательное число.';
-    const lo = Math.max(m.min, m.unit === 'percent' ? 0 : m.unit === 'grade' ? 1 : -Infinity);
-    const hi = Math.min(m.max, m.unit === 'percent' ? 100 : m.unit === 'grade' ? 5 : Infinity);
-    if (v < lo || v > hi)
-      return 'Допустимо от ' + num(lo) + ' до ' + num(hi) + (m.unit === 'percent' ? ' %.' : '.');
-    return '';
+    return dataError(m,v) ? inputError(m) : '';
   }
   function fdMetrics() {
     return imp.ms.map((m, k) =>
@@ -6441,8 +6446,7 @@
     if (!imp.rows) return box(...head);
     const result = fdInspect(),
       opts = [[-1, 'Пропустить'], ...imp.h.map((t, j) => [j, XLSX.utils.encode_col(imp.offset + j) + ' · ' + t])];
-    const units = { percent: '%', grade: 'оценка', count: 'количество', number: 'число' };
-    const label = (m) => m.name + ' · ' + num(m.min) + '–' + num(m.max) + (m.unit ? ' · ' + units[m.unit] : '');
+    const label = (m) => m.name + ' · ' + rangeLabel(m);
     const unmatched = edit.people.length - result.updates.length;
     return box(
       ...head,
@@ -6718,7 +6722,7 @@
   }
   const wzUnits = [
     ['percent', 'Проценты, %'],
-    ['grade', 'Оценка, 1–5'],
+    ['grade', 'Средняя оценка, 1–5'],
     ['count', 'Количество, шт.'],
     ['number', 'Число'],
   ];
@@ -6754,7 +6758,11 @@
     }
     return wzUnit(m, m.unit, false);
   }
+  function singleWeight(x) {
+    if (x.type === 0 && x.ms.length === 1) x.ms[0].w = 100;
+  }
   function wzSwitch(x, wasLocal) {
+    singleWeight(x);
     const local = !!localFields(x).length && !x.chooseSource;
     if (wasLocal !== local || !x.schedule || (!local && x.schedule.mode === 'off'))
       x.schedule = { mode: local ? 'off' : 'daily', dates: [] };
@@ -6925,12 +6933,6 @@
   }
   const weightSum = (x) => round(x.ms.reduce((sum, m) => sum + m.w, 0));
   function wzScale(m, i) {
-    const fixed = ['grade', 'percent'].includes(m.unit);
-    const attr =
-      'type="number" step="' +
-      (m.unit === 'count' ? '1' : 'any') +
-      '" ' +
-      (fixed ? 'disabled' : m.unit === 'count' ? 'min="0"' : '');
     const unitPicker = sel('m' + i + 'unit', wzUnits, m.unit);
     return (
       '<div class="wz-scale" id="wz-scale-' +
@@ -6940,8 +6942,6 @@
         'Единица измерения',
         m.key === 'orders' ? unitPicker.replace('<select', '<select disabled') : unitPicker,
       ) +
-      field('Минимум', input('m' + i + 'min', Number.isFinite(m.min) ? m.min : '', attr)) +
-      field('Максимум', input('m' + i + 'max', Number.isFinite(m.max) ? m.max : '', attr)) +
       field(
         'Лучший результат',
         sel(
@@ -6957,6 +6957,7 @@
     );
   }
   function wizardMetrics(x) {
+    singleWeight(x);
     const sum = weightSum(x),
       many = x.ms.length > 1;
     const sources = [...new Set(x.ms.map(sourceOf))];
@@ -6970,14 +6971,11 @@
             sourceFields(x, m, i),
             '<div class="wz-name">' +
               field('Название показателя', input('m' + i + 'name', m.name, 'maxlength="70" required')) +
-              field(
+              (many ? field(
                 'Вес, %',
-                input(
-                  'm' + i + 'w',
-                  Number.isFinite(m.w) ? m.w : '',
-                  'type="number" min="0.01" max="100" step="0.01" ' + (!many ? 'disabled' : ''),
-                ),
-              ) +
+                input('m' + i + 'w', Number.isFinite(m.w) ? m.w : '',
+                  'type="number" min="0.01" max="100" step="0.01"'),
+              ) : '') +
               '</div>',
             wzScale(m, i),
           ) +
@@ -7010,15 +7008,31 @@
   const metricZones = (x) => x.zoneBasis === 'metric' && x.ms.length === 1;
   const zoneUnit = (m) => m.unit === 'percent' ? ' %' : m.unit === 'count' ? ' шт.' : '';
   const zoneNumber = (n) => n.toLocaleString('ru-RU', { useGrouping: false, maximumFractionDigits: 8 });
+  // Finite reference scales are used only to suggest the initial colour cuts
+  // or convert older percentage-based cuts. They never cap entered values.
   function zoneAxis(x) {
     if (x.zoneBasis === 'place') return { min: 0, max: Math.max(x.people.length, 1), reversed: true };
     if (!metricZones(x)) return scoreAxis;
     const { min, max, dir } = x.ms[0];
     return { min, max, reversed: dir === -1 };
   }
+  function zoneBounds(x) {
+    if (metricZones(x) && byPlace(x) && (!x._frame || x.unitBounds) && unitRule(x.ms[0]))
+      return valueRange(x.ms[0]);
+    return zoneAxis(x);
+  }
+  function zoneInterval(x, from, to) {
+    if (x.zoneBasis === 'place') return 'от ' + zoneNumber(from + 1) + ' до ' + zoneNumber(to);
+    if (!Number.isFinite(from) && !Number.isFinite(to)) return 'Все значения';
+    const reverse = zoneAxis(x).reversed;
+    if (!Number.isFinite(from)) return (reverse ? 'не более ' : 'меньше ') + zoneNumber(to);
+    if (!Number.isFinite(to)) return (reverse ? 'больше ' : 'от ') + zoneNumber(from);
+    return 'от ' + zoneNumber(from) + ' до ' + zoneNumber(to);
+  }
   function currentScale(x) {
     if (x.type !== 0 || x._frame) return x;
     const active = { ...x, placeMode: true, miss: 'Без места', creditRule: null };
+    if (active.ms?.length === 1 && active.ms[0].w !== 100) active.ms = [{ ...active.ms[0], w: 100 }];
     if (active.includeOverall && !canJoinOverall(x)) active.includeOverall = false;
     if (active.ms?.length && active.people?.length) alignZones(active);
     return active;
@@ -7052,6 +7066,13 @@
       count ||= limits(x).length + 1;
     }
     const axis = zoneAxis(x);
+    // Keep absolute cuts intact on an open-ended scale when reversing the direction.
+    if (!count && !Number.isFinite(zoneBounds(x).max) && previous.min === axis.min &&
+        previous.max === axis.max && previous.reversed !== axis.reversed) {
+      x.zoneOrder = x.zoneOrder === 'desc' ? 'asc' : 'desc';
+      x.zoneDomain = axis;
+      return;
+    }
     if (!count && previous.min === axis.min && previous.max === axis.max && previous.reversed === axis.reversed)
       return;
     const fresh = count || !limits(x).every(Number.isFinite);
@@ -7167,14 +7188,16 @@
     );
   }
   function zoneProblem(x) {
-    const cuts = limits(x), { min, max } = zoneAxis(x);
+    const cuts = limits(x), { min, max } = zoneBounds(x);
     for (const [i, n] of cuts.entries()) {
       if (n === '' || n == null) return { index: i, message: 'Заполните границу между зонами.' };
       if (!Number.isFinite(n))
         return { index: i, message: 'Введите числовую границу зоны.' };
       if (x.zoneBasis === 'place' && !Number.isInteger(n)) return { index: i, message: 'Укажите целое место.' };
-      if (n <= min || n >= max)
-        return { index: i, message: 'Граница должна быть больше ' + zoneNumber(min) + ' и меньше ' + zoneNumber(max) + '.' };
+      const includeZero = metricZones(x) && x.ms[0].unit === 'count' && x.ms[0].dir === -1;
+      if (n < min || (!includeZero && n === min))
+        return { index: i, message: 'Граница должна быть ' + (includeZero ? 'не меньше ' : 'больше ') + zoneNumber(min) + '.' };
+      if (n >= max) return { index: i, message: 'Граница должна быть меньше ' + zoneNumber(max) + '.' };
       if (i && n <= cuts[i - 1]) return { row: i, message: 'Верхняя граница зоны должна быть больше нижней.' };
     }
     return null;
@@ -7183,7 +7206,7 @@
     return zoneProblem(x)?.message || '';
   }
   function zoneBar(x, legend = true) {
-    const cuts = limits(x), { min, max } = zoneAxis(x),
+    const cuts = limits(x), { min, max } = zoneBounds(x),
       points = [min, ...cuts, max];
     const problem = zoneProblem(x)?.message;
     if (problem) return '<div class="bad" role="alert">' + problem + '</div>';
@@ -7196,7 +7219,8 @@
             '<span style="background:' +
             zoneColors[z] +
             ';width:' +
-            round(100 * (points[i + 1] - points[i]) / (max - min)) +
+            (Number.isFinite(max - min) ? round(100 * (points[i + 1] - points[i]) / (max - min)) :
+              100 / palette.length) +
             '%"></span>',
         )
         .join('') +
@@ -7212,10 +7236,7 @@
             '<span>' +
             zoneDot(z) +
             zoneNames[z] +
-            ' · от ' +
-            zoneNumber(points[i] + (x.zoneBasis === 'place' ? 1 : 0)) +
-            ' до ' +
-            zoneNumber(points[i + 1]) +
+            ' · ' + zoneInterval(x, points[i], points[i+1]) +
             (x.creditRule?.points?.[z] ? ' → ' + [...new Set(x.creditRule.points[z])].map(num).join('–') + ' б.' : '') +
             '</span>',
         )
@@ -7233,7 +7254,7 @@
     alignZones(x);
     const cuts = limits(x),
       palette = zonePalette(x),
-      { min, max } = zoneAxis(x),
+      { min, max } = zoneBounds(x),
       points = [min, ...cuts, max],
       problem = zoneProblem(x);
     const place = x.zoneBasis === 'place';
@@ -7251,7 +7272,7 @@
       const label = zoneNames[palette[i]] + ' зона, ' + (lower ? 'от' : 'до');
       return input(
         (lower ? 'zoneFrom' : 'zone') + i,
-        Number.isFinite(value) ? zoneNumber(value) : (value ?? ''),
+        fixed && !Number.isFinite(value) ? 'Без границы' : Number.isFinite(value) ? zoneNumber(value) : (value ?? ''),
         'type="text" inputmode="decimal" autocomplete="off" aria-label="' +
           label +
           '" ' +
@@ -7306,7 +7327,7 @@
   document.addEventListener('change', ({ target }) => {
     if (!edit || !target.matches('#rr .sz-editor [data-cut]')) return;
     const value = edit.zones[+target.dataset.cut];
-    const { min, max } = zoneAxis(edit);
+    const { min, max } = zoneBounds(edit);
     if (!Number.isFinite(value) || value <= min || value >= max) return;
     for (const field of target.closest('.sz-editor').querySelectorAll('[data-cut]'))
       if (field.dataset.cut === target.dataset.cut) field.value = zoneNumber(value + (edit.zoneBasis === 'place' ? Number(field.dataset.lower) : 0));
@@ -7333,12 +7354,13 @@
     const rows = [];
     if (has) {
       const v = x.standard.value;
-      const limit = m.dir === -1 ? m.max : m.min;
-      const step = m.unit === 'count' || m.unit === 'percent' ? 2 : (m.max - m.min) / 20;
+      const { min, max } = valueRange(m);
+      const limit = m.dir === -1 ? max : min;
+      const step = m.unit === 'grade' ? 0.2 : m.unit === 'number' ? Math.max(1, Math.abs(v) / 10) : 2;
       const fail = Math.abs(limit - v) < step ? limit : +(v - m.dir * step).toFixed(8);
-      const first = x.ms.length === 1 && v === (m.dir === -1 ? m.min : m.max) ? 1 : Math.min(n, 2);
+      const first = x.ms.length === 1 && v === (m.dir === -1 ? min : max) ? 1 : Math.min(n, 2);
       rows.push(sample(v, first));
-      if (fail !== v && n > first) rows.push(sample(fail, Math.min(n, 4)));
+      if (fail !== v && !dataError(m,fail) && n > first) rows.push(sample(fail, Math.min(n, 4)));
       if (count) rows.push(sample(null, null));
     }
     const note = count ? (has
@@ -7444,14 +7466,10 @@
                 ' · ' +
                 wzUnits.find(([u]) => u === m.unit)[1] +
                 ' · ' +
-                num(m.min) +
-                ' – ' +
-                num(m.max) +
-                ' · ' +
                 (m.dir === 1 ? 'Больше — лучше' : 'Меньше — лучше'),
             ) +
             '</div>',
-          '<b>' + num(m.w) + '%</b>',
+          x.ms.length > 1 ? '<b>' + num(m.w) + '%</b>' : '',
         ),
       ),
       pair('<h3>Система оценивания</h3>', btn('w-step', 'Изменить', 'bare', 5)),
@@ -7521,6 +7539,7 @@
       if (usesOrders(x)) throw Error('Выберите ручной ввод или импорт из таблицы.');
     }
     if (n === 4) {
+      singleWeight(x);
       if (x.ms.some((m) => m.key === 'orders' && !availableKinds.includes(m.kind)) || x.ms.some(calculated))
         throw Error('Проверьте показатели рейтинга.');
       if (x.ms.some((m) => !m.name.trim())) throw Error('Укажите название для каждого показателя.');
@@ -7530,15 +7549,6 @@
         throw Error('Задайте каждому показателю положительный вес. Сумма весов должна быть равна 100%.');
       for (const m of x.ms) {
         wzMetric(m);
-        if (![m.min, m.max].every(Number.isFinite) || m.min >= m.max)
-          throw Error('Максимум должен быть больше минимума у каждого показателя.');
-        if (m.unit === 'count' && (!Number.isSafeInteger(m.min) || !Number.isSafeInteger(m.max) || m.min < 0))
-          throw Error('Количество задаётся целыми числами от нуля.');
-        if (
-          (m.unit === 'grade' && (m.min !== 1 || m.max !== 5)) ||
-          (m.unit === 'percent' && (m.min !== 0 || m.max !== 100))
-        )
-          throw Error('Проверьте границы шкалы показателя «' + m.name + '».');
         if (![1, -1].includes(m.dir)) throw Error('Укажите лучший результат.');
       }
       validate(x, false);
@@ -7813,7 +7823,7 @@
         h.ms
           .map(
             (m) =>
-              metricLabel(m) + ' · ' + m.w + '% ' + (m.dir == 1 ? '↑' : '↓') + ' [' + m.min + '…' + m.max + ']',
+              metricLabel(m) + ' · ' + m.w + '% ' + (m.dir == 1 ? '↑' : '↓') + ' [' + rangeLabel(m) + ']',
           )
           .join(' / '),
       ),
@@ -8280,14 +8290,14 @@
         ? overallInfo(x)
         : box(
             table(
-              ['Показатель', 'Диапазон', 'Вес'],
+              ['Показатель', 'Допустимые значения', ...(x.ms.length > 1 ? ['Вес'] : [])],
               x.ms.map((m) =>
                 tr([
                   e(metricLabel(m)) +
                     sm([...new Set(fieldsOf(m).map((f) => sourceSummary(x, f)))].join(', ')) +
                     (calculated(m) ? sm(methodNote(m)) : ''),
-                  num(m.min) + '…' + num(m.max) + (m.dir == 1 ? ' ↑' : ' ↓'),
-                  num(m.w) + '%',
+                  (byPlace(x) ? rangeLabel(m) : num(m.min) + '…' + num(m.max)) + (m.dir == 1 ? ' ↑' : ' ↓'),
+                  ...(x.ms.length > 1 ? [num(m.w) + '%'] : []),
                 ]),
               ),
             ),
@@ -9375,7 +9385,11 @@
         if (key === 'key' || key === 'kind') return;
         if (key === 'unit') {
           if (m.key !== 'orders' && wzUnits.some(([u]) => u === v)) {
+            const changedUnit = m.unit !== v;
             wzUnit(m, v);
+            if (changedUnit && metricZones(edit) && zoneProblem(edit)) {
+              alignZones(edit, 'metric', limits(edit).length + 1);
+            }
             m.explicitUnit = true;
             const block = $('#wz-scale-' + match[1]);
             if (block) block.outerHTML = wzScale(m, +match[1]);
@@ -9386,12 +9400,10 @@
           m.dir = +v;
           return paint();
         }
-        if (key === 'max' && m.key === 'orders') m.customMax = true;
-        if (key === 'min' || key === 'max') m.fixed = true;
+        if (key !== 'name' && key !== 'w') return;
         m[key] = key === 'name' ? v : v === '' ? NaN : +v;
         let s = round(edit.ms.reduce((sum, z) => sum + z.w, 0)),
           out = $('#rsum');
-        if (key === 'min' || key === 'max') m.explicitUnit = true;
         if (!out) return;
         out.textContent = 'Итого ' + num(s) + '%';
         out.className = s === 100 ? 'good' : 'bad';
