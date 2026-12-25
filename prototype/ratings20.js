@@ -1570,7 +1570,7 @@
               ? sm('от ' + pretty(edit.origins[p.id][edit.ms[i].id].day))
               : ''),
         ),
-        zoneScore(edit, p) + creditNote(creditFor(edit, p)),
+        zoneScore(edit, p),
         rdMove(move),
       ]);
     });
@@ -2502,7 +2502,8 @@
     const participants = new Map(),
       allowed = new Set(),
       restricted = new Set();
-    const places = [], credits = [];
+    const places = [];
+    const credits = frame && input.some((r) => r.creditRule) ? [] : null;
     const indexes = input.map((r) => {
       const all = calc(r),
         view = shown({ ...r, _rows: all });
@@ -2513,7 +2514,7 @@
         else restricted.add(row.id);
       }
       places.push(new Map(all.map((p) => [p.id, p.place])));
-      credits.push(new Map(all.map((p) => [p.id, creditFor(r, p)])));
+      if (credits) credits.push(new Map(all.map((p) => [p.id, archivedCredit(r, p)])));
       return new Map(all.map((p) => [p.id, p.score]));
     });
     for (const key of restricted) allowed.delete(key);
@@ -2521,13 +2522,13 @@
     const sum = ms.reduce((n, m) => n + m.factor, 0);
     const rows = roster.map((p) => {
       const vals = indexes.map((index) => index.get(p.id) ?? null);
-      const decisions = credits.map((index) => index.get(p.id) || null);
+      const decisions = credits?.map((index) => index.get(p.id) || null);
       // Round the accumulated contribution, not each component of the final score.
       let points = 0;
       const part = vals.map((v, j) => {
         if (v == null) return null;
         const before = round(points / sum);
-        points += decisions[j].value * ms[j].factor;
+        points += (decisions ? decisions[j].value : v) * ms[j].factor;
         return round(round(points / sum) - before);
       });
       return {
@@ -3314,7 +3315,7 @@
           '</b>' +
           sm(s.town) +
           '</div></div>',
-        mark + (x._overall || x.includeOverall === false ? '' : creditNote(creditFor(x, p))),
+        mark + (x._frame && x.creditRule ? creditNote(archivedCredit(x, p)) : ''),
         rdMove(placeChange(x, p)),
         ...p.vals.map(
           (v, j) =>
@@ -3354,9 +3355,8 @@
       'Населённый пункт',
       'Балл',
       'Динамика места',
-      ...(x._overall ? [] : ['За зону', 'Премия за место', 'В зачёт до применения веса', 'Правило начисления']),
       ...x.ms.flatMap((m) =>
-        x._overall ? ['Место · ' + metricLabel(m), 'Балл · ' + metricLabel(m), 'За зону · ' + metricLabel(m), 'Премия · ' + metricLabel(m), 'В зачёт · ' + metricLabel(m), 'Вклад · ' + metricLabel(m), 'Зачёт · ' + metricLabel(m)] : [metricLabel(m)],
+        x._overall ? ['Место · ' + metricLabel(m), 'Балл · ' + metricLabel(m)] : [metricLabel(m)],
       ),
       'Тип организации',
       'Число учеников',
@@ -3372,20 +3372,13 @@
     ];
     const values = rows.map(([p]) => {
       const s = rdSchool(p);
-      const award = x._overall ? null : creditFor(x, p);
       return [
         p.place,
         p.name,
         s.town,
         p.score,
         placeChange(x, p),
-        ...(award ? [award.base ?? null, award.bonus ?? null, award.value, award.reason] : []),
-        ...p.vals.flatMap((v, j) => {
-          if (!x._overall) return [v];
-          const d = p.decisions?.[j];
-          return [p.positions?.[j] ?? null, v, d?.base ?? null, d?.bonus ?? null, d?.value ?? null,
-            p.part[j], (d?.passed === false ? 'Не зачтено · ' : '') + (d?.reason || '')];
-        }),
+        ...p.vals.flatMap((v, j) => (x._overall ? [p.positions?.[j] ?? null, v] : [v])),
         s.schoolType,
         s.size,
         p.id,
@@ -3859,23 +3852,23 @@
       '<section class="r2-method">' + pair('<b>' + e(m.name) + '</b>', '<b>' + weightPercent(m.w) + '</b>') +
       historyWeights(m.metrics) + '</section>').join('') :
       box(pair('<b>Доля в общем рейтинге</b>', '<b>' + (v.share ? weightPercent(v.share) : 'Не включён') + '</b>'),
-        historyWeights(x.ms), zoneBar(x), gateDescription(x),
+        historyWeights(x.ms), zoneBar(x), x.creditRule && gateDescription(x),
         v.settings?.length && box('<b>Для следующей публикации</b>', historyWeights(v.settings)));
     const rows = shown(x);
     const headers = overall
       ? ['Место', 'Школа', 'Балл', ...x.ms.map((m) => m.name + ' · вклад')]
-      : ['Место', 'Школа', 'Балл', ...x.ms.map(metricLabel), 'Зачёт', 'Вклад'];
+      : ['Место', 'Школа', 'Балл', ...x.ms.map(metricLabel), ...(x.creditRule ? ['Зачёт'] : []), 'Вклад'];
     const values = rows.map((p) => {
       const cells = [num(p.place), e(p.name), num(p.score)];
       if (overall) {
         p.part.forEach((part, j) => {
-          const d = p.decisions[j];
+          const d = p.decisions?.[j];
           cells.push('<b>' + num(part) + '</b>' + sm('Место ' + num(p.positions[j]) + ' · балл ' + num(p.vals[j])) +
             (d?.passed === false ? sm('Не зачтено · ' + d.reason) : d?.base != null ? sm(d.reason) : ''));
         });
       } else {
-        const decision = creditFor(x, p);
-        cells.push(...p.vals.map(num), e(decision.passed === false ? 'Нет · ' + decision.reason : decision.reason),
+        const decision = archivedCredit(x, p);
+        cells.push(...p.vals.map(num), ...(x.creditRule ? [e(decision.passed === false ? 'Нет · ' + decision.reason : decision.reason)] : []),
           v.share && decision.value != null ? num(round(decision.value * v.share / 100)) : '—');
       }
       return tr(cells, '', '', current(p) ? 'hl' : '');
@@ -4761,10 +4754,9 @@
           )
         : '';
       const result = x._overall
-        ? table(['Рейтинг', 'Место', 'Балл', 'В зачёт', 'Доля', 'Вклад'], [
-          tr([e(name), num(p.positions?.[j]), num(score), num(p.decisions?.[j]?.value), weightPercent(m.w), num(credit)]),
-        ]) +
-          sm((p.decisions?.[j]?.passed === false ? 'Не зачтено · ' : '') + (p.decisions?.[j]?.reason || ''))
+        ? table(['Рейтинг', 'Место', 'Балл', 'Доля', 'Вклад'], [
+          tr([e(name), num(p.positions?.[j]), num(score), weightPercent(m.w), num(credit)]),
+        ]) + (p.decisions?.[j] ? sm(p.decisions[j].reason) : '')
         : table(['Показатель', 'Значение', 'Балл'], [tr([e(name), valueText, num(score)])]);
       return (
         '<details class="rd-p-detail"' +
@@ -4785,7 +4777,7 @@
         '</div></details>'
       );
     });
-    const award = x._overall ? null : creditFor(x, p);
+    const award = x._frame && x.creditRule ? archivedCredit(x, p) : null;
     return (
       '<div class="rd-p-accrual">' +
       (award && (x.creditRule?.points || award.passed === false) ?
@@ -5012,6 +5004,7 @@
       req.onsuccess = () => {
         try {
           db = req.result || { items: [], fav: {}, rev: 0, ratingFiles: [] };
+          db.items = db.items.map(currentScale);
           if (seedRatings30(db, st) || !req.result) st.put(db, 'db');
         } catch (err) {
           console.error(err);
@@ -5221,6 +5214,7 @@
   }
   // An observer sees up-to-date totals without writing to the author's record.
   function liveResults(x) {
+    if (x && !x._frame) x = currentScale(x);
     if (x?.published && !x._frame && !x._rows) {
       const current = { ...x, ...x.published, ...liveZoneSettings(x, x.published), title: x.title, day: x.latestDay };
       // A pure change of weights is safe to apply to the existing published values.
@@ -6625,6 +6619,7 @@
     wReached = 1;
   function startWizard(step = 1, ready = false) {
     if (edit) {
+      edit = currentScale(edit);
       edit.zones ??= [...defaultZones[3]];
       // Preserve the last known values and IDs when editing a legacy automatic source.
       for (const m of edit.ms.filter((m) => m.key === 'orders')) {
@@ -6829,51 +6824,32 @@
     const { min, max, dir } = x.ms[0];
     return { min, max, reversed: dir === -1 };
   }
+  // The retired place scale used participant counts. They are not 0–100 score thresholds.
+  // Read only the active configuration this way. Archived epochs retain their original rules.
+  function currentScale(x) {
+    if (x.zoneBasis !== 'place' && !x.creditRule) return x;
+    const active = { ...x, creditRule: null };
+    if (x.zoneBasis === 'place') {
+      const earlier = x.epochs?.findLast((r) => (!r.zoneBasis || r.zoneBasis === 'score') && r.zones?.length);
+      active.zoneBasis = 'score';
+      active.zoneOrder = earlier?.zoneOrder || 'asc';
+      active.zones = [...(earlier?.zones || defaultZones[3])];
+      active.zoneDomain = scoreAxis;
+    }
+    return active;
+  }
   function liveZoneSettings(live, data) {
-    const sameRoster = live.people.length === data.people.length && live.people.every((p,i) => data.people[i].id === p.id);
-    const sameMetrics = live.ms.length === data.ms.length && live.ms.every((m,i) =>
-      ['id', 'min', 'max', 'unit', 'dir'].every((k) => m[k] === data.ms[i][k]));
-    const settings = sameMetrics && sameRoster ? live : data;
-    return { zones: settings.zones, zoneOrder: settings.zoneOrder, zoneBasis: settings.zoneBasis || 'score',
-      creditRule: settings.creditRule || null };
+    // A changed single metric only takes effect when the new inputs are published.
+    const useSaved = metricZones(live) && (data.ms.length !== 1 ||
+      ['id', 'min', 'max', 'unit', 'dir'].some((k) => live.ms[0][k] !== data.ms[0][k]));
+    const settings = currentScale(useSaved ? data : live);
+    return { creditRule: null, zones: settings.zones, zoneOrder: settings.zoneOrder, zoneBasis: settings.zoneBasis || 'score' };
   }
   function alignZones(x, basis, count) {
-    const changed = basis && x.zoneBasis !== basis;
-    alignBoundaries(x, basis, count);
-    preparePoints(x, changed);
-  }
-  function alignBoundaries(x, basis, count) {
-    const previous = x.zoneDomain || zoneAxis(x);
-    const preferred = basis || x.zoneBasis;
-    const place = preferred === 'place' || x.ms.length !== 1;
-    const switchScale = place !== (x.zoneBasis === 'place');
-    x.zoneBasis = place ? 'place' : 'metric';
-    const rule = x.creditRule ??= { excluded: [] };
-    const previousPalette = zonePalette(x);
-    const greenOnly = previousPalette.length > 1 && previousPalette.every((z) =>
-      !!rule.excluded?.includes(z) === (z !== 4));
-    const syncExclusions = () => {
-      if (rule.points) return;
-      const palette = zonePalette(x);
-      rule.excluded = greenOnly ? palette.filter((z) => z !== 4).sort() :
-        (rule.excluded || []).filter((z) => palette.includes(z));
-    };
-    if (place) {
-      const size = Math.max(1, x.people.length);
-      const n = Math.min(size, count || Math.max(2, limits(x).length + 1));
-      if (switchScale || count || previous.max !== size || limits(x).length !== n - 1) {
-        x.zones = Array.from({length: n - 1}, (_, i) => Math.round(size * (i + 1) / n));
-        if (switchScale) x.zoneOrder = 'desc';
-      }
-      x.zoneDomain = zoneAxis(x);
-      syncExclusions();
-      return;
-    }
-    if (!limits(x).length) count ||= 3;
-    if (switchScale) {
-      x.zoneOrder = x.ms[0].dir === -1 ? 'desc' : 'asc';
-      count ||= limits(x).length + 1;
-    }
+    // Legacy ratings always used points. New single metrics start in their actual units.
+    const previous = x.zoneDomain || scoreAxis;
+    const preferred = basis || x.zoneBasis || (x.status || x.wizardStep === 5 ? 'score' : 'metric');
+    x.zoneBasis = x.ms.length === 1 ? preferred : 'score';
     const axis = zoneAxis(x);
     if (!count && previous.min === axis.min && previous.max === axis.max && previous.reversed === axis.reversed)
       return;
@@ -6881,14 +6857,13 @@
     const from = fresh ? scoreAxis : previous;
     const cuts = fresh ? defaultZones[count || limits(x).length + 1] : limits(x);
     const flip = from.reversed !== axis.reversed;
-    if (!switchScale && previous.reversed !== axis.reversed) x.zoneOrder = x.zoneOrder === 'desc' ? 'asc' : 'desc';
+    if (previous.reversed !== axis.reversed) x.zoneOrder = x.zoneOrder === 'desc' ? 'asc' : 'desc';
     x.zones = cuts.map((cut) => {
       const ratio = (cut - from.min) / (from.max - from.min);
       return +(axis.min + (flip ? 1 - ratio : ratio) * (axis.max - axis.min)).toFixed(8);
     });
     if (flip) x.zones.reverse();
     x.zoneDomain = axis;
-    syncExclusions();
   }
   function limits(x) {
     return x.zones || defaultZones[3];
@@ -6910,57 +6885,7 @@
       : x.zoneBasis === 'place' ? ' · место ' + num(p.place) : '');
   }
 
-  // Only initialise the wizard draft. Published records and archived frames keep their own rules.
-  const defaultBonus = [5, 3, 1];
-  const exampleScales = new WeakMap();
-  const bonusDrafts = new WeakMap();
-  function preparePoints(x, reset = false) {
-    const rule = x.creditRule ??= {};
-    const palette = zonePalette(x);
-    const place = x.zoneBasis === 'place';
-    // An old score-based rule with place bands cannot be converted losslessly.
-    if (!reset && !rule.points && place && x.status && !rule.full) return;
-    const scale = (five) => [[0, 0], [10, 50], [50, 80], [80, 90], [five ? 90 : 80, 100]];
-    const defaults = scale(palette.length === 5);
-    const { min, max, reversed } = zoneAxis(x);
-    const edges = [min, ...limits(x), max];
-    const normalized = (n) => round(100 * (reversed ? max - n : n - min) / (max - min));
-    const prior = rule.points;
-    const original = scale(!!prior?.[3]);
-    const preset = prior && Object.entries(prior).every(([z, pair]) =>
-      pair.every((v, j) => v === original[z][j]));
-    rule.points = Object.fromEntries(palette.map((z, i) => {
-      if (preset) return [z, defaults[z]];
-      if (prior?.[z]) return [z, prior[z]];
-      if (rule.excluded?.includes(z)) return [z, [0, 0]];
-      if (rule.full) return [z, [100, 100]];
-      if (!reset && !prior && x.status && !place)
-        return [z, [normalized(edges[i]), normalized(edges[i + 1])].sort((a, b) => a - b)];
-      if (prior) {
-        // Fit any added colours between the neighbouring user-defined awards.
-        const lower = palette.filter((a) => a < z && prior[a]).sort().at(-1);
-        const upper = palette.filter((a) => a > z && prior[a]).sort()[0];
-        if (lower != null && upper != null && prior[lower][1] <= prior[upper][0]) {
-          const a = prior[lower][1], b = prior[upper][0];
-          return [z, defaults[z].map((v) => Math.min(b, Math.max(a, v)))];
-        }
-      }
-      return [z, defaults[z]];
-    }));
-    delete rule.excluded;
-    delete rule.full;
-  }
-  function pointError(rule, palette) {
-    const valid = (n) => Number.isFinite(n) && n >= 0 && n <= 100 && round(n) === n;
-    for (const z of palette) {
-      const [low, high] = rule.points[z] || [];
-      if (!valid(low) || !valid(high)) return zoneNames[z] + ' зона. Введите баллы от 0 до 100 с точностью до сотых.';
-      if (low > high) return zoneNames[z] + ' зона. «Баллы до» должны быть больше или равны «Баллы от».';
-    }
-    if (rule.bonus && (rule.bonus.length !== 3 || !rule.bonus.every(valid)))
-      return 'Укажите премию за каждое место от 0 до 100. Если премия не нужна, поставьте 0.';
-    return '';
-  }
+  // Compatibility for dated results created with the short-lived award rules.
   function pointsFor(x, p, z) {
     const rule = x.creditRule, range = rule.points[z];
     if (!range || !p.vals.some(Number.isFinite))
@@ -6990,10 +6915,10 @@
       (failed ? 'Не зачтено · 0' : 'В зачёт · ' + num(d.value) +
         (d.bonus ? ' (' + num(d.base) + ' + ' + num(d.bonus) + (round(d.base + d.bonus) > 100 ? ', макс. 100' : '') + ')' : '')) + '</small>';
   }
-  // This gate changes the contribution only. The source place and score remain factual.
-  function creditFor(x, p) {
+  function archivedCredit(x, p) {
     if (p.score == null) return { value: null, reason: 'Нет результата' };
-    const rule = x.creditRule || {};
+    if (!x._frame || !x.creditRule) return { value: p.score, passed: true, reason: 'Пропорционально баллу' };
+    const rule = x.creditRule;
     const z = zoneAt(x, p);
     const reasons = [];
     if (rule.excluded?.includes(z)) reasons.push(zoneNames[z] + ' зона');
@@ -7026,111 +6951,6 @@
     }
     return sm([...conditions, rule.full ? 'Начисляется полная доля' : 'Начисление пропорционально баллу'].join(' · '));
   }
-  function ruleError(x) {
-    const rule = x.creditRule || {}, m = x.ms.find((m) => m.id === rule.metric);
-    if (rule.points) {
-      const problem = pointError(rule, zonePalette(x));
-      if (problem) return problem;
-    }
-    if (zonePalette(x).every((z) => rule.excluded?.includes(z))) return 'Оставьте хотя бы одну зону для зачёта.';
-    if (rule.top != null && (!Number.isInteger(rule.top) || rule.top < 1 || rule.top > x.people.length))
-      return 'Укажите целое место от 1 до ' + x.people.length + '.';
-    if (rule.metric && (!m || !Number.isFinite(rule.target) || rule.target < m.min || rule.target > m.max ||
-      (m.unit === 'count' && !Number.isInteger(rule.target))))
-      return m ? 'Укажите цель в пределах шкалы показателя от ' + num(m.min) + ' до ' + num(m.max) + '.' : 'Выберите целевой показатель заново.';
-    if (rule.full && !rule.excluded?.length && rule.top == null && !rule.metric)
-      return 'Чтобы начислять максимум, ограничьте зачёт по зонам, месту или показателю.';
-    return '';
-  }
-  function pointField(key, label, amount) {
-    const good = Number.isFinite(amount) && amount >= 0 && amount <= 100 && round(amount) === amount;
-    return input(key, Number.isFinite(amount) ? zoneNumber(amount) : amount ?? '',
-      'type="text" inputmode="decimal" autocomplete="off" required aria-label="' + e(label) +
-        '" aria-invalid="' + !good + '"');
-  }
-  function pointPair(x, z) {
-    return x.creditRule.points[z].map((v, j) => {
-      const label = j ? 'Баллы до' : 'Баллы от';
-      return '<div class="sz-amount" data-label="' + label + '">' +
-        pointField('points-' + z + '-' + j, zoneNames[z] + ' зона, ' + label.toLowerCase(), v) + '</div>';
-    }).join('');
-  }
-  function scoreExample(x) {
-    if (zoneProblem(x)) return '';
-    const error = ruleError(x);
-    if (error) return '<div class="bad" role="alert">' + e(error) + '</div>';
-    const metric = metricZones(x) && x.ms[0];
-    const actual = calc(x).filter((p) => p.place && p.vals.some(Number.isFinite)).slice(0, 3);
-    const rows = actual.length ? actual : rankRows({ tie: 'Одинаковое место' }, Array.from({ length: Math.min(3, x.people.length) }, (_, i) => {
-      const vals = x.ms.map((m) => {
-        const part = [0.985, 0.97, 0.95][i];
-        const raw = m.min + (m.max - m.min) * (m.dir === -1 ? 1 - part : part);
-        return m.unit === 'count' ? Math.round(raw) : round(raw);
-      });
-      const score = round(x.ms.reduce((sum, m, j) => sum + m.w *
-        (m.dir === -1 ? m.max - vals[j] : vals[j] - m.min) / (m.max - m.min), 0));
-      return { name: 'Школа ' + (i + 1), vals, score };
-    }));
-    const items = rows.map((p) => {
-      const d = creditFor(x, p), z = zoneAt(x, p);
-      return '<div class="sz-trial-row" title="' + e(d.reason) + '">' +
-        '<span class="sz-sample-name">' + zoneDot(z) + e(p.name) + '</span>' +
-        '<span>' + p.place + '-е' + (metric ? ' · ' + num(p.vals[0]) + zoneUnit(metric) : '') + '</span>' +
-        '<span>' + (d.passed ? num(d.base) + (d.bonus ? ' + ' + num(d.bonus) : '') : 'Нет зачёта') +
-        '</span><b>' + num(d.value) + '</b></div>';
-    });
-    return '<div class="sz-trial">' +
-      '<div class="sz-trial-row sz-trial-head"><b>' + (actual.length ? 'Первые места' : 'Пример') +
-      '</b><span>' + (metric ? 'Место · результат' : 'Место') + '</span><span>' +
-      (x.creditRule.bonus ? 'Баллы + премия' : 'За зону') + '</span><span>В зачёт</span></div>' +
-      items.join('') + '</div>' +
-      (x.includeOverall ? sm('Суммы указаны до применения веса рейтинга.') :
-        sm('Пример расчёта. Этот рейтинг пока не включён в общий рейтинг.'));
-  }
-  function updateCreditHint() {
-    const hint = $('#r2-credit-hint');
-    if (hint) hint.innerHTML = scoreExample(edit);
-  }
-  function creditControls(x) {
-    const rule = x.creditRule;
-    const bonus = rule.bonus;
-    const toggle = tick('bonusOn', 'Премия за призовые места', !!bonus);
-    const fields = bonus ? '<div class="sz-awards">' +
-      bonus.map((v, i) => {
-        const label = (i + 1) + '-е место';
-        return field(label, pointField('bonus-' + i, 'Премия за ' + label, v));
-      }).join('') + '</div>' +
-      sm('При равном месте премия одинаковая. Зона с 0–0 баллов премии не даёт. Максимум с премией — 100 баллов.') : '';
-    return '<div class="sz-award-box">' + toggle + fields + '</div>' +
-      '<div id="r2-credit-hint" aria-live="polite">' + scoreExample(x) + '</div>' +
-      extraConditions(x);
-  }
-  function exampleButton(x) {
-    if (!metricZones(x) || x.ms[0].unit !== 'percent' || x.ms[0].dir !== 1) return '';
-    return btn('score-example', exampleScales.has(x) ? 'Вернуть мои настройки' : 'Пример с премией', 'bare');
-  }
-  function extraConditions(x) {
-    const rule = x.creditRule;
-    const single = x.ms.length === 1 && (!rule.metric || x.ms[0].id === rule.metric);
-    const metric = single ? x.ms[0] : x.ms.find((m) => m.id === rule.metric);
-    const active = rule.metric || rule.top != null;
-    const choices = [['', 'Без ограничения'], ...x.ms.map((m) => [m.id, m.name])];
-    if (rule.metric && !metric) choices.push([rule.metric, 'Выберите показатель заново']);
-    const threshold = metric && field(
-      (single ? metric.name + ' · ' : '') + (metric.dir === 1 ? 'Не менее' : 'Не более') + zoneUnit(metric),
-      input('goalValue', rule.target ?? '', 'type="number" step="' + (metric.unit === 'count' ? '1' : 'any') +
-        '" min="' + metric.min + '" max="' + metric.max + '" placeholder="' +
-        (single ? 'Без ограничения' : 'Введите значение') + '"'));
-    const place = field('Место от 1 до', input('goalTop', rule.top ?? '',
-      'type="number" min="1" step="1" max="' + x.people.length + '" placeholder="Без ограничения"'));
-    return `
-      <details class="r2-conditions" ${active ? 'open' : ''}>
-        <summary>Дополнительные условия</summary>
-        ${!single ? field('Показатель', sel('goalMetric', choices, rule.metric || '')) : ''}
-        ${grid(threshold, place)}
-        ${sm('Оставьте поле пустым, если ограничение не нужно.')}
-      </details>`;
-  }
   function zoneScore(x, p) {
     if (p.score == null) return '—';
     const z = zoneAt(x, p);
@@ -7158,7 +6978,7 @@
     return null;
   }
   function zoneError(x) {
-    return zoneProblem(x)?.message || ruleError(x);
+    return zoneProblem(x)?.message || '';
   }
   function zoneBar(x, legend = true) {
     const cuts = limits(x), { min, max } = zoneAxis(x),
@@ -7181,7 +7001,7 @@
       '</div>';
     if (!legend) return bar;
     return (
-      sm(metricZones(x) ? 'По значению показателя · ' + metricLabel(x.ms[0]) + zoneUnit(x.ms[0]) : x.zoneBasis === 'place' ? 'По месту в рейтинге' : 'Баллы · архивная шкала') +
+      sm(metricZones(x) ? 'По значению показателя · ' + metricLabel(x.ms[0]) + zoneUnit(x.ms[0]) : x.zoneBasis === 'place' ? 'По месту в рейтинге' : 'По итоговому баллу') +
       bar +
       '<div class="sz-key">' +
       palette
@@ -7207,6 +7027,19 @@
   function invalidZoneField(problem, cut, row) {
     return problem?.index === cut || problem?.row === row;
   }
+  function zonePreview(x) {
+    const bar = zoneBar(x, false);
+    if (zoneError(x) || x.ms.length !== 1) return bar;
+    const m = x.ms[0];
+    const value = m.min + (m.max - m.min) * (m.dir === -1 ? 0.05 : 0.95);
+    const sample = Math.max(m.min, Math.min(m.max, m.unit === 'count' ? Math.round(value) : round(value)));
+    const row = calc({ ...x, _rows: null, people: [{ id: 'example' }], values: { example: { [m.id]: sample } } })[0];
+    const z = zoneAt(x, row);
+    if (z == null) return bar;
+    return bar + '<div class="sz-example"><span>Пример</span><b>' +
+      zoneNumber(sample) + zoneUnit(m) + '</b> → <b>' + num(row.score) + ' ' +
+      plural(row.score, ['балл', 'балла', 'баллов']) + '</b> → <b>' + zoneDot(z) + zoneNames[z] + ' зона</b></div>';
+  }
   function wizardZones(x) {
     alignZones(x);
     const cuts = limits(x),
@@ -7214,19 +7047,19 @@
       { min, max } = zoneAxis(x),
       points = [min, ...cuts, max],
       problem = zoneProblem(x);
-    const place = x.zoneBasis === 'place';
-    const scoring = !!x.creditRule.points;
-    const scale = field('Как определять зону', sel('zoneBasis', [
-      ...(x.ms.length === 1 ? [['metric', 'По значению показателя']] : []),
-      ['place', 'По месту в рейтинге'],
-    ], x.zoneBasis));
+    const scale = x.ms.length === 1
+      ? field('Как определять зону', sel('zoneBasis', [
+          ['metric', 'По значению показателя'],
+          ['score', 'По итоговому баллу'],
+        ], x.zoneBasis))
+      : '<b>Зоны по итоговому баллу</b>';
     const unit = metricZones(x) ? zoneUnit(x.ms[0]) : '';
     const order = (value, first) =>
       `<button type="button" data-r="zone-order" data-v="${value}" aria-pressed="${first === palette[0]}">${zoneDot(first)}Сначала ${zoneNames[first].toLowerCase()}</button>`;
     const bound = (i, lower) => {
       const j = lower ? i : i + 1;
       const fixed = j === 0 || j === points.length - 1;
-      const value = place && lower && Number.isFinite(points[j]) ? points[j] + 1 : points[j];
+      const value = points[j];
       const label = zoneNames[palette[i]] + ' зона, ' + (lower ? 'от' : 'до');
       return input(
         (lower ? 'zoneFrom' : 'zone') + i,
@@ -7236,37 +7069,28 @@
           '" ' +
           (fixed
             ? 'disabled'
-            : 'required data-lower="' + Number(lower) + '" data-cut="' + (j - 1) + '" aria-invalid="' + invalidZoneField(problem, j - 1, i) + '"'),
+            : 'required data-cut="' + (j - 1) + '" aria-invalid="' + invalidZoneField(problem, j - 1, i) + '"'),
       );
     };
     return `<div class="sz-editor">
         ${scale}
         <div class="sz-settings">
-          ${field('Количество зон', sel('zoneCount', place && max === 1 ? [1] : [2, 3, 4, 5].filter((n) => !place || n <= max), palette.length))}
+          ${field('Количество зон', sel('zoneCount', [2, 3, 4, 5], palette.length))}
           <div class="sz-order" role="group" aria-labelledby="sz-order-label">
             <span id="sz-order-label">Порядок зон</span>
             <div>${order('asc', 0)}${order('desc', 4)}</div>
           </div>
         </div>
-        <div id="sz-preview" aria-live="polite">${zoneBar(x, false)}</div>
-        ${scoring ? pair('<h3>Баллы в общий рейтинг</h3>', exampleButton(x)) :
-          box(sm('Сейчас в общий рейтинг идёт исходный балл школы. Можно настроить баллы отдельно для каждого диапазона мест.'),
-            gateDescription(x), btn('score-places', 'Настроить баллы по местам'))}
-        ${scoring ? sm('Укажите одинаковые баллы для всей зоны или диапазон. Чем лучше результат внутри зоны, тем больше баллов. Для незачёта укажите 0 и 0.') : ''}
-        <div class="sz-ranges${scoring ? ' sz-points' : ''}">
-          <div class="sz-range-head"><span>Зона</span><span>${place ? 'Место от' : 'От' + unit}</span><span>${place ? 'Место до' : 'До' + unit}</span>${scoring ? '<span>Баллы от</span><span>Баллы до</span>' : ''}</div>
+        <div id="sz-preview" aria-live="polite">${zonePreview(x)}</div>
+        <div class="sz-ranges">
+          <div class="sz-range-head"><span>Зона</span><span>От${unit}</span><span>До${unit}</span></div>
           ${palette
             .map(
               (z, i) =>
-                `<div class="sz-range" data-zone="${i}"><span>${zoneDot(z)}${zoneNames[z]}</span>${bound(i, true)}${bound(i, false)}
-                ${scoring ? pointPair(x, z) : ''}</div>`,
+                `<div class="sz-range" data-zone="${i}"><span>${zoneDot(z)}${zoneNames[z]}</span>${bound(i, true)}${bound(i, false)}</div>`,
             )
             .join('')}
         </div>
-        ${sm(place ? 'Обе границы включены. За единственное место в зоне начисляется максимум этой зоны.' :
-          zoneAxis(x).reversed ? 'Значение на границе входит в зону, где оно указано в столбце «До».' :
-            'Значение на границе входит в зону, где оно указано в столбце «От».')}
-        ${scoring ? creditControls(x) : ''}
       </div>`;
   }
   function changeZoneBound(el) {
@@ -7274,19 +7098,16 @@
     const index = Number(el.dataset.cut),
       raw = el.value.trim();
     const value = /^-?\d+(?:[.,]\d{1,8})?$/.test(raw) ? Number(raw.replace(',', '.')) : raw;
-    const place = edit.zoneBasis === 'place';
-    const cut = place && Number.isFinite(value) ? value - Number(el.dataset.lower) : value;
-    edit.zones[index] = cut;
+    edit.zones[index] = value;
     const problem = zoneProblem(edit);
     for (const peer of document.querySelectorAll('#rr .sz-editor [data-cut]')) {
-      if (peer !== el && +peer.dataset.cut === index) peer.value = place && Number.isFinite(cut) ? cut + Number(peer.dataset.lower) : el.value;
+      if (peer !== el && +peer.dataset.cut === index) peer.value = el.value;
       peer.setAttribute(
         'aria-invalid',
         String(invalidZoneField(problem, +peer.dataset.cut, +peer.parentElement.dataset.zone)),
       );
     }
-    $('#sz-preview').innerHTML = zoneBar(edit, false);
-    updateCreditHint();
+    $('#sz-preview').innerHTML = zonePreview(edit);
   }
   document.addEventListener('change', ({ target }) => {
     if (!edit || !target.matches('#rr .sz-editor [data-cut]')) return;
@@ -7294,21 +7115,16 @@
     const { min, max } = zoneAxis(edit);
     if (!Number.isFinite(value) || value <= min || value >= max) return;
     for (const field of target.closest('.sz-editor').querySelectorAll('[data-cut]'))
-      if (field.dataset.cut === target.dataset.cut) field.value = zoneNumber(value + (edit.zoneBasis === 'place' ? Number(field.dataset.lower) : 0));
+      if (field.dataset.cut === target.dataset.cut) field.value = zoneNumber(value);
   });
   function refreshZones(focus) {
-    const open = $('.r2-conditions')?.open;
     $('.sz-editor').outerHTML = wizardZones(edit);
-    if (open && $('.r2-conditions')) $('.r2-conditions').open = true;
     $(focus)?.focus({ preventScroll: true });
   }
   function wizardAssessment(x) {
     return box(
       wizardZones(x),
-      field('Если у школы нет данных', sel('miss', [
-        ['Без места', 'Оставить школу без места'],
-        ['Ноль за показатель', 'Начислить 0 за пропущенный показатель'],
-      ], x.miss)),
+      field('Если нет значения', sel('miss', ['Без места', 'Ноль за показатель'], x.miss)),
       scheduleUI(x),
     );
   }
@@ -7348,8 +7164,6 @@
       ),
       pair('<h3>Система оценивания</h3>', btn('w-step', 'Изменить', 'bare', 5)),
       zoneBar(x),
-      gateDescription(x),
-      x.creditRule?.points && scoreExample(x),
       pair('<span>Если нет значения</span>', '<b>' + e(x.miss) + '</b>'),
       pair(
         '<span>' + label + '</span>',
@@ -8174,7 +7988,7 @@
               ),
             ),
             zoneBar(x),
-            gateDescription(x),
+            x._frame && x.creditRule && gateDescription(x),
           );
     }
     if (panel === 'history') {
@@ -8907,26 +8721,6 @@
         startWizard();
         panel = null;
         break;
-      case 'score-places':
-        if (!edit || wStep !== 5 || panel || edit.zoneBasis !== 'place') return;
-        preparePoints(edit, true);
-        return refreshZones('.sz-amount input');
-      case 'score-example': {
-        if (!edit || wStep !== 5 || panel || !exampleButton(edit)) return;
-        const prior = exampleScales.get(edit);
-        if (prior) {
-          Object.assign(edit, prior);
-          exampleScales.delete(edit);
-        } else {
-          const { zones, zoneOrder, creditRule } = edit;
-          exampleScales.set(edit, copy({ zones, zoneOrder, creditRule }));
-          edit.zones = [80, 90, 95];
-          edit.zoneOrder = 'asc';
-          edit.creditRule = { bonus: [...defaultBonus] };
-          preparePoints(edit, true);
-        }
-        return refreshZones('[data-r="score-example"]');
-      }
       case 'zone-order':
         if (!edit || wStep !== 5 || panel || !['asc', 'desc'].includes(v)) return;
         edit.zoneOrder = v;
@@ -9256,37 +9050,6 @@
       }
       const notice = $('#wz-error');
       if (notice?.firstChild) notice.replaceChildren();
-      if (k === 'bonusOn') {
-        const rule = edit.creditRule;
-        if (rule.bonus) bonusDrafts.set(rule, rule.bonus);
-        rule.bonus = v ? bonusDrafts.get(rule) || [...defaultBonus] : null;
-        return refreshZones('[data-f="bonusOn"]');
-      }
-      const amount = k.match(/^(?:points-([0-4])-([01])|bonus-([0-2]))$/);
-      if (amount) {
-        const raw = v.trim();
-        const n = /^\d+(?:[.,]\d{1,2})?$/.test(raw) ? Number(raw.replace(',', '.')) : raw;
-        const rule = edit.creditRule;
-        if (amount[3] != null) rule.bonus[amount[3]] = n;
-        else rule.points[amount[1]][amount[2]] = n;
-        el.setAttribute('aria-invalid', String(!Number.isFinite(n) || n < 0 || n > 100));
-        return updateCreditHint();
-      }
-      if (k === 'goalMetric') {
-        edit.creditRule.metric = v;
-        edit.creditRule.target = null;
-        return refreshZones('[data-f="' + (v ? 'goalValue' : 'goalMetric') + '"]');
-      }
-      if (k === 'goalValue' || k === 'goalTop') {
-        const rule = edit.creditRule;
-        const value = v === '' && !el.validity.badInput ? null : el.valueAsNumber;
-        if (k === 'goalTop') rule.top = value;
-        else {
-          if (edit.ms.length === 1) rule.metric = value == null ? '' : edit.ms[0].id;
-          rule.target = value;
-        }
-        return updateCreditHint();
-      }
       if (k === 'zoneBasis') {
         alignZones(edit, v);
         return refreshZones('[data-f="zoneBasis"]');
@@ -9368,7 +9131,6 @@
       }
       if (k === 'period' && edit.period === 'Свой период') customDates.set(edit, [edit.start, edit.end]);
       edit[k] = v;
-      if (k === 'miss') updateCreditHint();
       if (['start', 'publishFrom', 'publishTo'].includes(k)) refreshScheduleUI();
       if (k === 'period') {
         updatePeriod(edit);
