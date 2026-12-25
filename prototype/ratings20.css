@@ -1411,15 +1411,72 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
 .rr .rw-row:has(:disabled) { background: #f9fafb; color: #78838b }
 .rr .rw-row input:disabled { background: #eef0f3; border-color: transparent }
 .rr .rw-dialog .rd-modal-header > .pair { width: 100% }
+.rr .r2-zone-choices { flex-wrap: wrap; gap: 8px; }
+.rr .r2-zone-choices .flex { gap: 6px; }
+.rr .r2-zone-choices button {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 6px;
+}
+.rr .r2-zone-choices button[aria-pressed='true'] {
+  border-color: #efb41a;
+  background: #fff5d8;
+  color: #654908;
+}
 .rr .r2-goal {
   display: grid;
   gap: 12px;
+  min-width: 0;
   background: #f7faf9;
   padding: 16px;
   border: 1px solid #dfeae4;
   border-radius: 12px;
 }
-.rr .r2-goal > small { line-height: 1.55; margin: 0 }
+.rr #r2-credit-hint { color: #414e4b; font-size: 13px; overflow-wrap: anywhere; }
+.rr #r2-credit-hint strong { color: #186049; font-weight: 600; }
+.rr #r2-credit-hint small { margin-top: 3px; }
+.rr .r2-credit-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.rr .wz .r2-credit-option {
+  background: #fff;
+  border: 1px solid #dfe4e3;
+  border-radius: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  cursor: pointer;
+  padding: 12px;
+  color: #252d2a;
+}
+.rr .wz .r2-credit-option:hover { border-color: #9ab7ac; }
+.rr .wz .r2-credit-option:has(:checked) {
+  border-color: #308166;
+  background: #f1faf6;
+}
+.rr .wz .r2-credit-option input[type=radio] {
+  flex: none;
+  padding: 0;
+  margin: 2px 0 0;
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+  accent-color: #23755b;
+}
+.rr .r2-credit-option small { margin-top: 4px; font-weight: 400; line-height: 1.4; }
+.rr .r2-conditions { border-top: 1px solid #dfeae4; padding-top: 10px; }
+.rr .r2-conditions summary { cursor: pointer; color: #235d4a; font-weight: 550; font-size: 13px; }
+.rr .r2-conditions > :not(summary) { margin-top: 10px; }
+.rr .r2-conditions .grid2 { align-items: end; }
+@container (max-width: 590px) {
+  .rr .r2-credit-options, .rr .r2-conditions .grid2 { grid-template-columns: 1fr; }
+  .rr .r2-goal { padding: 12px; }
+  .rr .r2-zone-choices button { padding-inline: 9px; }
+}
 .rr .rd-table .r2-fail { display: block; color: #ac3d29; white-space: nowrap; font-size: 11px }
 .rr .rd-list-row[data-r] { cursor: pointer; transition: background-color .15s }
 .rr .rd-list-row[data-r]:is(:hover,:focus-visible) { background: #fff7df }

@@ -2068,7 +2068,7 @@
       '<div class="rr-fix-card">' +
       card(
         field(
-          reminder ? 'Напоминания и фиксация результатов' : 'Автоматическая фиксация',
+          reminder ? 'Когда напоминать об обновлении и сохранять результаты' : 'Когда сохранять результаты',
           sel('fix-mode', modes, schedule.mode),
         ),
         add,
@@ -6831,6 +6831,14 @@
     const switchScale = place !== (x.zoneBasis === 'place');
     x.zoneBasis = place ? 'place' : 'metric';
     const rule = x.creditRule ??= { excluded: [] };
+    const previousPalette = zonePalette(x);
+    const greenOnly = previousPalette.length > 1 && previousPalette.every((z) =>
+      !!rule.excluded?.includes(z) === (z !== 4));
+    const syncExclusions = () => {
+      const palette = zonePalette(x);
+      rule.excluded = greenOnly ? palette.filter((z) => z !== 4).sort() :
+        (rule.excluded || []).filter((z) => palette.includes(z));
+    };
     if (place) {
       const size = Math.max(1, x.people.length);
       const n = Math.min(size, count || Math.max(2, limits(x).length + 1));
@@ -6839,7 +6847,7 @@
         if (switchScale) x.zoneOrder = 'desc';
       }
       x.zoneDomain = zoneAxis(x);
-      rule.excluded = (rule.excluded || []).filter((z) => zonePalette(x).includes(z));
+      syncExclusions();
       return;
     }
     if (!limits(x).length) count ||= 3;
@@ -6861,7 +6869,7 @@
     });
     if (flip) x.zones.reverse();
     x.zoneDomain = axis;
-    rule.excluded = (rule.excluded || []).filter((z) => zonePalette(x).includes(z));
+    syncExclusions();
   }
   function limits(x) {
     return x.zones || defaultZones[3];
@@ -6922,19 +6930,93 @@
       (m.unit === 'count' && !Number.isInteger(rule.target))))
       return m ? 'Укажите цель в пределах шкалы показателя от ' + num(m.min) + ' до ' + num(m.max) + '.' : 'Выберите целевой показатель заново.';
     if (rule.full && !rule.excluded?.length && rule.top == null && !rule.metric)
-      return 'Для начисления полной доли задайте условие зачёта.';
+      return 'Чтобы начислять максимум, ограничьте зачёт по зонам, месту или показателю.';
     return '';
   }
+  function creditHint(x) {
+    const rule = x.creditRule;
+    const problem = ruleError(x);
+    if (problem) return '<span class="bad">' + e(problem) + '</span>';
+    const palette = zonePalette(x);
+    const accepted = palette.filter((z) => !rule.excluded?.includes(z));
+    const conditions = [];
+    if (accepted.length !== palette.length) {
+      if (accepted.length === 1) {
+        const color = accepted[0], i = palette.indexOf(color);
+        let zone = 'Только ' + zoneNames[color].toLowerCase() + ' зона';
+        if (!zoneProblem(x)) {
+          const cuts = limits(x);
+          if (x.zoneBasis === 'place') {
+            const start = i ? cuts[i - 1] + 1 : 1, end = cuts[i] ?? x.people.length;
+            zone += start === end ? ' (место ' + start + ')' : ' (места ' + start + '–' + end + ')';
+          } else if (metricZones(x)) {
+            const reversed = zoneAxis(x).reversed;
+            if (i === 0 && reversed) zone += ' (до ' + zoneNumber(cuts[0]) + zoneUnit(x.ms[0]) + ' включительно)';
+            if (i === cuts.length && !reversed) zone += ' (от ' + zoneNumber(cuts[i - 1]) + zoneUnit(x.ms[0]) + ')';
+          }
+        }
+        conditions.push(zone);
+      } else {
+        conditions.push('Зоны в зачёте — ' + accepted.map((z) => zoneNames[z].toLowerCase()).join(', '));
+      }
+    }
+    if (rule.metric) conditions.push(goalLabel(x));
+    if (rule.top != null) conditions.push(rule.top === 1 ? 'Только первое место' : 'Места 1–' + rule.top);
+    if (!conditions.length) return 'Баллы получают все школы с результатом.';
+    return '<strong>' + e(conditions.join(' · ')) + '</strong>' +
+      sm('Если ' + (conditions.length > 1 ? 'хотя бы одно условие' : 'условие') +
+        ' не выполнено, школа получает 0 баллов в общий рейтинг и сохраняет своё место.');
+  }
   function creditControls(x) {
-    const rule = x.creditRule, metric = x.ms.find((m) => m.id === rule.metric);
-    return `<div class="r2-goal">
-      <b>Зачёт в общем рейтинге</b>
-      ${sm('Школа должна выполнить все выбранные условия. Иначе вклад равен нулю, место в этом рейтинге сохраняется, а доля не распределяется между другими рейтингами.')}
-      ${grid(field('Целевой показатель', sel('goalMetric', [['', 'Без условия'], ...x.ms.map((m) => [m.id, m.name])], rule.metric || '')),
-        metric && field((metric.dir === 1 ? 'Не менее' : 'Не более') + zoneUnit(metric),
-          input('goalValue', rule.target ?? '', 'type="number" step="any" min="' + metric.min + '" max="' + metric.max + '" required')))}
-      ${grid(field('Место не ниже', input('goalTop', rule.top ?? '', 'type="number" min="1" step="1" max="' + x.people.length + '" placeholder="Без условия"')),
-        field('При выполнении условий', sel('goalMode', [['scale','Пропорционально баллу'],['full','Полная доля рейтинга']], rule.full ? 'full' : 'scale')))}
+    const rule = x.creditRule;
+    const single = x.ms.length === 1 && (!rule.metric || x.ms[0].id === rule.metric);
+    const metric = single ? x.ms[0] : x.ms.find((m) => m.id === rule.metric);
+    const active = rule.metric || rule.top != null;
+    const choices = [['', 'Без ограничения'], ...x.ms.map((m) => [m.id, m.name])];
+    if (rule.metric && !metric) choices.push([rule.metric, 'Выберите показатель заново']);
+    const threshold = metric && field(
+      (single ? metric.name + ' · ' : '') + (metric.dir === 1 ? 'Не менее' : 'Не более') + zoneUnit(metric),
+      input('goalValue', rule.target ?? '', 'type="number" step="' + (metric.unit === 'count' ? '1' : 'any') +
+        '" min="' + metric.min + '" max="' + metric.max + '" placeholder="' +
+        (single ? 'Без ограничения' : 'Введите значение') + '"'));
+    const place = field('Место от 1 до', input('goalTop', rule.top ?? '',
+      'type="number" min="1" step="1" max="' + x.people.length + '" placeholder="Без ограничения"'));
+    const option = (value, label, note) =>
+      `<label class="r2-credit-option"><input type="radio" name="credit-mode" data-f="goalMode" value="${value}"
+        ${!!rule.full === (value === 'full') ? 'checked' : ''}><span><b>${label}</b>${sm(note)}</span></label>`;
+    return `<section class="r2-goal">
+      <h3>Баллы в общем рейтинге</h3>
+      <div id="r2-credit-hint" aria-live="polite">${creditHint(x)}</div>
+      <div class="r2-credit-options" role="radiogroup" aria-label="Как начислять баллы">
+        ${option('scale', 'По результату', 'Чем выше балл школы, тем больше её вклад.')}
+        ${option('full', 'Максимум за выполнение цели', 'За выполнение условий школа получает все доступные баллы.')}
+      </div>
+      <details class="r2-conditions" ${active ? 'open' : ''}>
+        <summary>Дополнительные условия</summary>
+        ${!single ? field('Показатель', sel('goalMetric', choices, rule.metric || '')) : ''}
+        ${grid(threshold, place)}
+        ${sm('Оставьте поле пустым, если ограничение не нужно.')}
+      </details>
+    </section>`;
+  }
+  function updateCreditHint() {
+    const hint = $('#r2-credit-hint');
+    if (hint) hint.innerHTML = creditHint(edit);
+    const included = zonePalette(edit).filter((z) => !edit.creditRule.excluded?.includes(z));
+    const preset = included.length === zonePalette(edit).length ? 'all' :
+      included.length === 1 && included[0] === 4 ? 'green' : '';
+    for (const button of document.querySelectorAll('#rr [data-r="credit-preset"]'))
+      button.setAttribute('aria-pressed', String(button.dataset.v === preset));
+  }
+  function creditPresets(x, palette) {
+    if (palette.length < 2) return '';
+    const included = palette.filter((z) => !x.creditRule.excluded?.includes(z));
+    const preset = (key, label, pressed) =>
+      `<button type="button" data-r="credit-preset" data-v="${key}" aria-pressed="${pressed}">${label}</button>`;
+    return `<div class="pair r2-zone-choices">
+      <b>Какие зоны засчитывать?</b>
+      <div class="flex">${preset('all', 'Все зоны', included.length === palette.length)}
+        ${preset('green', zoneDot(4) + 'Только зелёную', included.length === 1 && included[0] === 4)}</div>
     </div>`;
   }
   function zoneScore(x, p) {
@@ -7066,6 +7148,7 @@
           </div>
         </div>
         <div id="sz-preview" aria-live="polite">${zonePreview(x)}</div>
+        ${creditPresets(x, palette)}
         <div class="sz-ranges">
           <div class="sz-range-head"><span>Зона</span><span>От${unit}</span><span>До${unit}</span><span>В зачёт</span></div>
           ${palette
@@ -7076,8 +7159,9 @@
             )
             .join('')}
         </div>
-        ${sm(place ? 'Обе границы включены. Школы с одинаковым местом попадают в одну зону.' :
-          'На общей границе значение относится к зоне с ' + (zoneAxis(x).reversed ? 'меньшими' : 'большими') + ' значениями.')}
+        ${sm(place ? 'Обе границы включены. Одинаковые места всегда в одной зоне.' :
+          zoneAxis(x).reversed ? 'Значение на границе входит в зону, где оно указано в столбце «До».' :
+            'Значение на границе входит в зону, где оно указано в столбце «От».')}
         ${creditControls(x)}
       </div>`;
   }
@@ -7098,6 +7182,7 @@
       );
     }
     $('#sz-preview').innerHTML = zonePreview(edit);
+    updateCreditHint();
   }
   document.addEventListener('change', ({ target }) => {
     if (!edit || !target.matches('#rr .sz-editor [data-cut]')) return;
@@ -7108,13 +7193,18 @@
       if (field.dataset.cut === target.dataset.cut) field.value = zoneNumber(value + (edit.zoneBasis === 'place' ? Number(field.dataset.lower) : 0));
   });
   function refreshZones(focus) {
+    const open = $('.r2-conditions')?.open;
     $('.sz-editor').outerHTML = wizardZones(edit);
+    if (open) $('.r2-conditions').open = true;
     $(focus)?.focus({ preventScroll: true });
   }
   function wizardAssessment(x) {
     return box(
       wizardZones(x),
-      field('Если нет значения', sel('miss', ['Без места', 'Ноль за показатель'], x.miss)),
+      field('Если у школы нет данных', sel('miss', [
+        ['Без места', 'Оставить школу без места'],
+        ['Ноль за показатель', 'Начислить 0 за пропущенный показатель'],
+      ], x.miss)),
       scheduleUI(x),
     );
   }
@@ -8712,6 +8802,15 @@
         startWizard();
         panel = null;
         break;
+      case 'credit-preset': {
+        if (!edit || wStep !== 5 || panel || !['all', 'green'].includes(v)) return;
+        const excluded = v === 'green' ? zonePalette(edit).filter((z) => z !== 4).sort() : [];
+        edit.creditRule.excluded = excluded;
+        for (const box of document.querySelectorAll('#rr [data-f="zoneCredit"]'))
+          box.checked = !excluded.includes(+box.dataset.color);
+        $('#wz-error')?.replaceChildren();
+        return updateCreditHint();
+      }
       case 'zone-order':
         if (!edit || wStep !== 5 || panel || !['asc', 'desc'].includes(v)) return;
         edit.zoneOrder = v;
@@ -9046,16 +9145,26 @@
         if (v) excluded.delete(+el.dataset.color);
         else excluded.add(+el.dataset.color);
         edit.creditRule.excluded = [...excluded].sort();
-        return;
+        return updateCreditHint();
       }
       if (k === 'goalMetric') {
         edit.creditRule.metric = v;
         edit.creditRule.target = null;
         return refreshZones('[data-f="' + (v ? 'goalValue' : 'goalMetric') + '"]');
       }
-      if (k === 'goalValue') return void (edit.creditRule.target = v === '' ? null : el.valueAsNumber);
-      if (k === 'goalTop') return void (edit.creditRule.top = v === '' ? null : el.valueAsNumber);
-      if (k === 'goalMode') return void (edit.creditRule.full = v === 'full');
+      if (k === 'goalValue' || k === 'goalTop' || k === 'goalMode') {
+        const rule = edit.creditRule;
+        if (k === 'goalMode') rule.full = v === 'full';
+        else {
+          const value = v === '' && !el.validity.badInput ? null : el.valueAsNumber;
+          if (k === 'goalTop') rule.top = value;
+          else {
+            if (edit.ms.length === 1) rule.metric = value == null ? '' : edit.ms[0].id;
+            rule.target = value;
+          }
+        }
+        return updateCreditHint();
+      }
       if (k === 'zoneBasis') {
         alignZones(edit, v);
         return refreshZones('[data-f="zoneBasis"]');
