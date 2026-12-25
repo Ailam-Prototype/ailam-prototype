@@ -1475,7 +1475,8 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
 .rr .pr-share input { text-align:right; min-height:36px; width:84px; padding:8px 10px }
 .rr .pr-share input[readonly], .rr .rw-row input[readonly] { color:#555d65; background:#edf0f3 }
 .rr .pr-allocation .bare { padding-left:0 }
-.rr #pr-total { margin-left:auto }
+.rr #pr-total { margin-left:auto; background:transparent }
+.rr #pr-norm-error { background:transparent }
 @container (max-width:620px) {
   .rr .wz[data-step="5"] .wz-body .grid2 { grid-template-columns:minmax(0,1fr) }
 }

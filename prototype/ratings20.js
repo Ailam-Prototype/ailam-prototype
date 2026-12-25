@@ -7655,7 +7655,7 @@
       field('Показатель для норматива', metric),
       field(label, input('normValue', Number.isFinite(value) ? zoneNumber(value) : value ?? '',
         'type="text" inputmode="decimal" autocomplete="off" placeholder="Без норматива" aria-invalid="' +
-        !!problem + '" aria-describedby="pr-norm-error"') +
+        !!problem + '" aria-label="' + e(label) + '" aria-describedby="pr-norm-error"') +
         '<span class="bad" role="alert" id="pr-norm-error">' + e(problem) + '</span>'),
     ) + '</div>';
   }
@@ -8744,6 +8744,11 @@
     }
   }
   function error(err) {
+    const invalidNorm = $('[data-f="normValue"][aria-invalid="true"]');
+    if (invalidNorm && edit && !panel && err.message === normProblem(edit)) {
+      invalidNorm.focus();
+      return;
+    }
     const invalidBound = $('.sz-editor [aria-invalid="true"]');
     if (invalidBound && edit && !panel && err.message === zoneError(edit)) {
       invalidBound.focus();
