@@ -1444,50 +1444,40 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
   .rr .r2-archive .rd-content { padding: 14px }
 }
 
-/* Step 5. The preview uses the same rule as the published table. */
-.rr .pr-settings { display:grid; gap:20px; grid-template-columns:minmax(0,1fr); container-type:inline-size }
-.rr .pr-scope, .rr .pr-title, .rr .pr-folds summary { display:flex; align-items:center; gap:14px; justify-content:space-between; }
-.rr .pr-scope .tick { display:flex; align-items:center; gap:11px; font-size:16px; font-weight:650; color:#15171d; cursor:pointer }
-.rr .pr-scope .tick input { flex:0 0 21px; width:21px; height:21px; padding:0; margin:0; accent-color:#ffbd00; cursor:pointer }
-.rr .pr-scope small, .rr .pr-schedule, .rr .pr-title span { white-space:nowrap; font-size:14px; font-weight:400; color:#606573 }
-.rr .pr-criterion { display:grid; grid-template-columns:minmax(0,1.55fr) minmax(232px,1fr); gap:18px; margin-bottom:7px }
-.rr .pr-criterion label, .rr .pr-only { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:8px; color:#121419; font-size:15px; font-weight:630 }
-.rr .pr-criterion select, .rr .pr-limit, .rr .pr-only strong {
-  display:flex; align-items:center; min-height:43px; padding:0 13px; font-size:15px; font-weight:400;
-  border:1px solid #d5d8df; border-radius:10px; background:white;
+/* Оценивание использует сетку, поля и подписи остальных шагов. */
+.rr .pr-overall { display:grid; gap:15px; min-width:0 }
+.rr .pr-overall:empty, .rr #pr-norm-error:empty { display:none }
+.rr .pr-overall .pair { font-size:14px }
+.rr .pr-overall .tick { font-size:14px; gap:9px }
+.rr .pr-overall .tick input { flex:none; padding:0 }
+.rr .pr-inputs input[readonly] { text-overflow:ellipsis }
+.rr .wz[data-step="5"] input[aria-invalid="true"] { border-color:#cf3936 }
+.rr .pr-zones { border-top:1px solid var(--line); min-width:0 }
+.rr .pr-zones summary {
+  display:flex; align-items:center; gap:12px; font-size:14px; font-weight:500;
+  cursor:pointer; padding:17px 2px 0 0; list-style:none;
 }
-.rr .pr-only strong { background:#f7f8fa; padding-block:8px; line-height:1.35 }
-.rr .pr-limit { gap:8px; color:#646976; white-space:nowrap }
-.rr .pr-limit:focus-within { border-color:#dfa400; box-shadow:0 0 0 3px #ffbd0026 }
-.rr .pr-limit:has([aria-invalid=true]) { border-color:#ce402e }
-.rr .pr-limit input { height:40px; min-height:0; border:none; outline:none; box-shadow:none; padding:0 4px; background:none; flex:1; width:100%; font-size:16px; color:#15171d }
-.rr .pr-preview { border:1px solid #dfe3e9; background:#f7f9fa; border-radius:13px; padding:16px 18px; font-size:15px }
-.rr .pr-title { font-size:17px; margin-bottom:8px }
-.rr .pr-line { display:grid; align-items:center; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; border-bottom:1px solid #dfe3e8; padding:10px 0; font-variant-numeric:tabular-nums }
-.rr .pr-line > :nth-child(n+2) { text-align:center }
-.rr .pr-head { font-size:14px; color:#4b505b }
+.rr .pr-zones summary::-webkit-details-marker { display:none }
+.rr .pr-zones summary::after {
+  content:''; width:8px; height:8px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:rotate(45deg); margin:-4px 4px 0 2px; flex:none; transition:transform .18s;
+}
+.rr .pr-zones[open] summary::after { transform:rotate(225deg); margin-top:4px }
+.rr .pr-zones[open] summary { padding-bottom:16px }
+.rr .pr-dots { margin-left:auto; display:flex; gap:5px; align-items:center }
+.rr .pr-dots .sz-dot { width:11px; height:11px; margin:0 }
 .rr .pr-fail, .rr small.pr-fail { color:#b83a20 }
-.rr .pr-note { display:flex; gap:11px; align-items:center; font-size:14px; line-height:1.45; color:#424754 }
-.rr .pr-line + .pr-note { margin-top:14px }
-.rr .pr-note > span { flex:none; border:1.6px solid #747a86; color:#5f6572; border-radius:50%; font-weight:700; font-size:13px; text-align:center; width:18px; line-height:15px; height:18px }
-.rr .pr-folds details { border-top:1px solid #e6e8ec }
-.rr .pr-folds summary { font-size:16px; font-weight:620; padding:16px 2px; cursor:pointer; list-style:none }
-.rr .pr-folds summary::-webkit-details-marker { display:none }
-.rr .pr-folds summary::after { content:''; width:9px; height:9px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin:-4px 4px 0 5px; flex:none; transition:transform .18s }
-.rr .pr-folds details[open] summary::after { transform:rotate(225deg); margin-top:4px }
-.rr .pr-folds summary span { margin-left:auto }
-.rr .pr-dots { display:flex; gap:6px; align-items:center }
-.rr .pr-dots .sz-dot { width:14px; height:14px; margin:0 }
-.rr .pr-folds .sz-editor { margin-bottom:18px }
-.rr .wz[data-step="5"] .wz-body { padding-bottom:6px }
-@container (max-width:570px) {
-  .rr .pr-criterion { grid-template-columns:minmax(0,1fr); gap:12px }
-  .rr .pr-scope { flex-wrap:wrap; gap:6px }
-  .rr .pr-scope small { padding-left:32px }
-  .rr .pr-settings .pr-preview { padding:12px; font-size:14px }
-  .rr .pr-head, .rr .pr-note, .rr .pr-schedule { font-size:12px; white-space:normal }
-  .rr .pr-folds summary, .rr .pr-scope .tick, .rr .pr-title { font-size:14px; gap:8px }
-  .rr .pr-title span { display:none }
+.rr .pr-allocation { display:grid; gap:10px; padding:16px 0; border-block:1px solid var(--line) }
+.rr .pr-allocation .pr-share {
+  grid-template-columns:minmax(0,1fr) 108px; align-items:center; gap:12px; font-size:14px; overflow-wrap:anywhere;
+}
+.rr .pr-share > span:last-child { display:flex; gap:8px; align-items:center }
+.rr .pr-share input { text-align:right; min-height:36px; width:84px; padding:8px 10px }
+.rr .pr-share input[readonly], .rr .rw-row input[readonly] { color:#555d65; background:#edf0f3 }
+.rr .pr-allocation .bare { padding-left:0 }
+.rr #pr-total { margin-left:auto }
+@container (max-width:620px) {
+  .rr .wz[data-step="5"] .wz-body .grid2 { grid-template-columns:minmax(0,1fr) }
 }
 .rr .rd-table .pr-rule { padding:10px 18px; font-size:13px; line-height:1.55; color:#525969; background:#f7f9fa; border-block:1px solid #eaecf0 }
 .rr .rd-table td small.pr-fail { white-space:nowrap; font-size:12px; color:#b83a20 }
@@ -1522,16 +1512,3 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
   .rr .r2-lab summary b { margin-left:0 }
   .rr .r2-lab summary span { width:100% }
 }
-
-/* Overall shares in the assessment step */
-.rr .pr-overall { display:grid; gap:10px; min-width:0 }
-.rr .pr-allocation { display:grid; gap:9px; padding:16px; border:1px solid #e0e3e7; border-radius:12px; background:#f8f9fa }
-.rr .pr-allocation .pair { gap:8px; flex-wrap:wrap }
-.rr .pr-allocation .pr-share { display:grid; grid-template-columns:minmax(0,1fr) 112px; align-items:center; gap:12px; font-size:14px; color:#23272f; font-weight:500; overflow-wrap:anywhere }
-.rr .pr-share > span:last-child { display:flex; gap:8px; align-items:center }
-.rr .pr-share input { text-align:right; min-height:36px; width:83px; padding:8px 10px; font-size:15px; background:#fff }
-.rr .pr-share input[readonly], .rr .rw-row input[readonly] { color:#555d65; background:#edf0f3 }
-.rr #pr-balance, .rr #pr-years, .rr .pr-overall > small { color:#535c68; font-size:13px; font-weight:400 }
-.rr .pr-life[open] { padding-bottom:14px }
-.rr .pr-life small { display:block; line-height:1.55; margin:8px 0 }
-.rr .pr-life label { max-width:295px }

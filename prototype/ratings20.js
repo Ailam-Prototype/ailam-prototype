@@ -2092,7 +2092,6 @@
     const schedule = x.schedule || { mode: modes[0][0], dates: [] };
     const custom = schedule.mode === 'custom';
     const dates = schedule.dates || [];
-    const next = custom && !dates.length ? '' : nextFix({ ...x, schedule });
     const add =
       custom &&
       '<div class="rr-fix-add">' +
@@ -2120,38 +2119,21 @@
               e(day) +
               '" aria-label="Убрать дату ' +
               shown +
-              '" title="Убрать дату">×</button></span>'
+              '">×</button></span>'
             );
           })
           .join('') +
         '</div>';
     return (
       '<div class="rr-fix-card">' +
-      card(
-        field(
-          reminder ? 'Когда напоминать об обновлении и сохранять результаты' : 'Когда сохранять результаты',
-          sel('fix-mode', modes, schedule.mode),
-        ),
-        add,
-        list,
-        schedule.mode !== 'off' &&
-          '<div class="rr-fix-note" aria-live="polite">' +
-            (next
-              ? '<b>' +
-                (reminder ? 'Следующая фиксация опубликованных данных' : 'Следующая фиксация') +
-                ' — ' +
-                e(pretty(next)) +
-                '</b>'
-              : sm(custom && !dates.length ? 'Добавьте дату.' : 'В выбранном периоде нет предстоящих дат.')) +
-            '</div>',
-      ) +
+      box(field(reminder ? 'Напоминания и фиксация результатов' : 'Фиксация результатов',
+        sel('fix-mode', modes, schedule.mode)), add, list) +
       '</div>'
     );
   }
   function refreshScheduleUI() {
     const block = $('.rr-fix-card');
     if (block && edit) block.outerHTML = scheduleUI(edit);
-    if ($('.pr-schedule') && edit) $('.pr-schedule').textContent = scheduleLabel(edit);
   }
   function scheduleInput(k, v, el) {
     if (k === 'fix-mode') {
@@ -2555,24 +2537,21 @@
     rows.forEach((r,j) => weights[r.id] = numbers[j]);
     return {rows, raw, numbers, total, message, weights};
   }
-  function allocationEditor(x) {
-    const plan = allocation(x);
-    if (!plan) {
-      if (!x.includeOverall || !canSeeWeights()) return '';
-      const row = settingsRows().find((r) => r.id === x.id);
-      return row ? sm('Вес в общем рейтинге — ' + num(row.weight) + '%' + (row.paused ? ' · на паузе, вклад 0' : '')) : '';
-    }
-    if (!plan.rows.length) return sm('В общем расчёте не останется рейтингов.');
+  function allocationEditor(x, plan = allocation(x)) {
+    if (!plan?.rows.length) return '';
+    const spread = plan.rows.some((r) => !r.paused && r.id !== x.id);
     return '<div class="pr-allocation">' +
-      pair('<strong>Веса в общем рейтинге</strong>', '<b id="pr-total">' + num(plan.total) + '% из 100%</b>') +
+      '<h3>Веса в общем рейтинге</h3>' +
       plan.rows.map((r,j) => '<label class="pr-share"><span>' + e(r.title) +
-        (r.paused ? sm('На паузе · вклад 0') : '') + '</span><span>' +
-        input('pr-weight',plan.raw[j], 'type="text" inputmode="decimal" autocomplete="off" placeholder="—" data-share="' +
+        (r.paused ? ' · На паузе' : '') + '</span><span>' +
+        input('pr-weight',plan.raw[j], 'type="text" inputmode="decimal" autocomplete="off" required data-share="' +
           e(r.id) + '" aria-label="Вес в общем рейтинге · ' + e(r.title) + '"' + (r.paused ? ' readonly' : '')) +
         ' %</span></label>').join('') +
-      pair('<span id="pr-balance" role="status">' + e(plan.message || 'Распределено 100%.') + '</span>',
-        plan.rows.some((r) => !r.paused && r.id !== x.id)
-          ? btn('pr-spread','Распределить остаток','bare') : '') + '</div>';
+      pair(spread && btn('pr-spread','Распределить остаток','bare'),
+        '<b id="pr-total" role="status" class="' + totalStyle(plan) + '">Итого ' + num(plan.total) + '%</b>') + '</div>';
+  }
+  function totalStyle(plan) {
+    return plan.raw.includes('') ? '' : plan.message ? 'bad' : 'good';
   }
   function spreadShares() {
     const plan = allocation(edit);
@@ -2592,8 +2571,9 @@
     if (!allocation(edit)?.rows.some((r) => r.id === key && !r.paused)) return;
     (edit.shareDraft ??= {})[key] = el.value.trim();
     const plan = allocation(edit);
-    $('#pr-total').textContent = num(plan.total) + '% из 100%';
-    $('#pr-balance').textContent = plan.message || 'Распределено 100%.';
+    const total = $('#pr-total');
+    total.className = totalStyle(plan);
+    total.textContent = 'Итого ' + num(plan.total) + '%';
   }
   let weightRows = null;
   async function commitWeights() {
@@ -7628,9 +7608,6 @@
             )
             .join('')}
         </div>
-        ${sm(place ? 'Обе границы включены. Одинаковые места всегда в одной зоне.' :
-          zoneAxis(x).reversed ? 'Значение на границе входит в зону, где оно указано в столбце «До».' :
-            'Значение на границе входит в зону, где оно указано в столбце «От».')}
       </div>`;
   }
   function changeZoneBound(el) {
@@ -7665,80 +7642,48 @@
     $(focus)?.focus({ preventScroll: true });
   }
   const beforeOverall = new WeakMap();
-  function standardPreview(x) {
-    const problem = normProblem(x);
-    if (problem) return '<div class="bad" role="alert">' + e(problem) + '</div>';
-    const n = x.people.length, m = normMetric(x), has = !!m && x.standard.value != null;
-    const count = x.includeOverall;
-    const sample = (value, place) => {
-      const vals = x.ms.map((item) => item === m ? value : null);
-      const d = countedPlace(x, { place, vals });
-      return '<div class="pr-line"><span>' + (place == null ? 'Нет данных' : metricValue(m,value)) +
-        '</span><span>' + (place ? place + '-е' : '—') + '</span><b class="' +
-        (d.passed ? '' : 'pr-fail') + '">' + (count ? d.value + '-е' : place == null ? '—' :
-          d.passed ? 'Выполнен' : 'Не выполнен') + '</b></div>';
-    };
-    const rows = [];
-    if (has) {
-      const v = x.standard.value;
-      const { min, max } = valueRange(m);
-      const limit = m.dir === -1 ? max : min;
-      const step = m.unit === 'grade' ? 0.2 : m.unit === 'number' ? Math.max(1, Math.abs(v) / 10) : 2;
-      const fail = Math.abs(limit - v) < step ? limit : +(v - m.dir * step).toFixed(8);
-      const first = x.ms.length === 1 && v === (m.dir === -1 ? min : max) ? 1 : Math.min(n, 2);
-      rows.push(sample(v, first));
-      if (fail !== v && !dataError(m,fail) && n > first) rows.push(sample(fail, Math.min(n, 4)));
-      if (count) rows.push(sample(null, null));
-    }
-    const note = count ? (has
-      ? (n + 1) + '-е место — число школ плюс один. Место в этом рейтинге сохраняется.'
-      : 'В общий расчёт идёт фактическое место. Без данных учитывается ' + (n + 1) + '-е место.') :
-      'В общий рейтинг не входит. ' + (has ? 'Норматив не меняет место школы.' : 'Школы с одинаковым результатом занимают одно место.');
-    return (has ? '<div class="pr-preview"><div class="pr-title"><strong>Как учитывается место</strong>' +
-      '<span>Пример</span></div><div class="pr-line pr-head"><span>Значение</span><span>Место в рейтинге</span><span>' +
-      (count ? 'Для общего расчёта' : 'Норматив') + '</span></div>' + rows.join('') : '<div class="pr-preview pr-empty">') +
-      '<div class="pr-note"><span aria-hidden="true">i</span>' + e(note) + '</div></div>';
-  }
   function standardFields(x) {
     const m = normMetric(x) || x.ms[0];
-    const v = x.standard?.value;
-    const title = '<span>Показатель для норматива</span>';
-    const choice = x.ms.length > 1 ?
-      '<label>' + title + sel('normMetric', x.ms.map((f) => [f.id, f.name]), m.id) + '</label>' :
-      '<div class="pr-only">' + title + '<strong>' + e(m.name) + '</strong></div>';
-    return '<div class="pr-inputs"><div class="pr-criterion">' + choice +
-      '<label><span>Норматив</span><span class="pr-limit"><span>' + thresholdLabel(m) + '</span>' +
-      input('normValue', Number.isFinite(v) ? zoneNumber(v) : v ?? '',
-        'type="text" inputmode="decimal" autocomplete="off" placeholder="—" aria-label="Норматив" aria-invalid="' +
-        !!normProblem(x) + '"') + '<span>' + unitOf(m) + '</span></span></label></div>' +
-      sm('Если норматива нет, оставьте поле пустым.') + '</div>';
+    const value = x.standard?.value;
+    const metric = x.ms.length > 1
+      ? sel('normMetric', x.ms.map((f) => [f.id, f.name]), m.id)
+      : '<input readonly value="' + e(m.name) + '">';
+    const unit = unitOf(m).trim();
+    const label = 'Норматив' + (unit ? ', ' + unit : '') + ' (' + thresholdLabel(m).toLowerCase() + ')';
+    const problem = normProblem(x);
+    return '<div class="pr-inputs">' + grid(
+      field('Показатель для норматива', metric),
+      field(label, input('normValue', Number.isFinite(value) ? zoneNumber(value) : value ?? '',
+        'type="text" inputmode="decimal" autocomplete="off" placeholder="Без норматива" aria-invalid="' +
+        !!problem + '" aria-describedby="pr-norm-error"') +
+        '<span class="bad" role="alert" id="pr-norm-error">' + e(problem) + '</span>'),
+    ) + '</div>';
   }
   function participation(x) {
-    const count = x.people.length;
-    return '<div class="pr-scope">' +
-      (canSetWeights() && canJoinOverall(x) && x.status !== 2
-        ? tick('includeOverall','Применяется для расчёта общего рейтинга', x.includeOverall)
-        : '<b>' + (x.includeOverall ? 'Входит в общий рейтинг' : 'Самостоятельный рейтинг') + '</b>') +
-      sm((x.includeOverall ? 'Все ' : '') + count + ' ' + plural(count,['школа','школы','школ'])) + '</div>';
+    const editable = canSetWeights() && canJoinOverall(x) && x.status !== 2;
+    if (!editable && !x.includeOverall) return '';
+    const plan = allocation(x);
+    const current = !plan && x.includeOverall && canSeeWeights() && settingsRows().find((r) => r.id === x.id);
+    return pair(editable ? tick('includeOverall','Применяется для расчёта общего рейтинга', x.includeOverall)
+      : '<span>Входит в общий рейтинг</span>',
+      current && '<span>Вес ' + num(current.weight) + '%' + (current.paused ? ' · На паузе' : '') + '</span>') +
+      allocationEditor(x, plan);
   }
   const zoneDots = (x) => zonePalette(x).map(zoneDot).join('');
-  const scheduleLabel = (x) => wizardModes(x).find(([key]) => key === x.schedule?.mode)?.[1] || 'Без расписания';
   function wizardAssessment(x) {
     alignZones(x);
-    return '<div class="pr-settings"><div class="pr-overall">' + participation(x) + allocationEditor(x) + '</div>' + standardFields(x) +
-      '<div class="pr-example" aria-live="polite">' + standardPreview(x) + '</div>' +
-      '<div class="pr-folds"><details class="pr-zones"' + (zoneProblem(x) ? ' open' : '') +
-      '><summary>Цветовые зоны<span class="pr-dots">' + zoneDots(x) + '</span></summary>' + wizardZones(x) +
-      '</details><details class="pr-life"><summary>Срок действия данных<span id="pr-years">' + e(ageLimitLabel(x)) + '</span></summary>' +
-      field('Максимальный возраст данных, дней',input('validDays',x.validDays ?? '',
-        'type="number" step="1" min="0" placeholder="Без ограничения"')) +
-      sm('Пустое поле разрешает использовать прошлые данные без ограничения. При значении 0 учитываются только данные на дату расчёта. Если срок истёк, значение считается отсутствующим.') +
-      '</details><details class="pr-dates"><summary>Напоминания и фиксация результатов<span class="pr-schedule">' +
-      e(scheduleLabel(x)) + '</span></summary>' + scheduleUI(x) + '</details></div></div>';
-  }
-  function updateStandard() {
-    const example = $('.pr-example');
-    if (example) example.innerHTML = standardPreview(edit);
+    return box(
+      '<div class="pr-overall">' + participation(x) + '</div>',
+      standardFields(x),
+      grid(
+        field('Срок действия данных, дней', input('validDays', x.validDays ?? '',
+          'type="number" step="1" min="0" placeholder="Без ограничения"')),
+        scheduleUI(x),
+      ),
+      '<details class="pr-zones"' + (zoneProblem(x) ? ' open' : '') +
+        '><summary>Цветовые зоны<span class="pr-dots">' + zoneDots(x) + '</span></summary>' +
+        wizardZones(x) + '</details>',
+    );
   }
   function standardInput(k, v, el) {
     if (k === 'includeOverall') {
@@ -7749,7 +7694,7 @@
       } else if (beforeOverall.has(edit)) edit.people = beforeOverall.get(edit);
       edit.includeOverall = v;
       delete edit.shareDraft;
-      $('.pr-overall').innerHTML = participation(edit) + allocationEditor(edit);
+      $('.pr-overall').innerHTML = participation(edit);
       $('[data-f=includeOverall]')?.focus({preventScroll:true});
       refreshZones('[data-f=includeOverall]');
       if (v) $('[data-f=pr-weight]')?.focus({preventScroll:true});
@@ -7762,9 +7707,10 @@
       const raw = v.trim();
       const value = !raw ? null : /^-?\d+(?:[.,]\d{1,8})?$/.test(raw) ? Number(raw.replace(',', '.')) : raw;
       edit.standard = { id: (normMetric(edit) || edit.ms[0]).id, value };
-      el.setAttribute('aria-invalid', String(!!normProblem(edit)));
+      const error = normProblem(edit);
+      el.setAttribute('aria-invalid', String(!!error));
+      $('#pr-norm-error').textContent = error;
     }
-    updateStandard();
   }
   async function releaseStandard(metrics) {
     const selected = metrics.find((m) => m.id === edit.standard?.id);
@@ -7837,8 +7783,7 @@
       wizardNav() +
       '<section class="wz-body" aria-labelledby="wz-heading"><header><h2 tabindex="-1" id="wz-heading">' +
       heading +
-      '</h2>' + (wStep === 5 ? sm(x.title) : '') +
-      '</header>' +
+      '</h2></header>' +
       '<div id="wz-error" role="alert"></div>' +
       screens[wStep - 1](x) +
       '</section>' +
@@ -9714,7 +9659,7 @@
       if (notice?.firstChild) notice.replaceChildren();
       if (k === 'validDays') {
         edit.validDays = !v && !el.validity.badInput ? null : el.valueAsNumber;
-        $('#pr-years').textContent = el.validity.valid ? ageLimitLabel(edit) : 'Проверьте срок';
+        el.setAttribute('aria-invalid', String(!el.validity.valid));
         return;
       }
       if (k === 'pr-weight') return shareInput(el);
