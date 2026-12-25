@@ -1493,3 +1493,31 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
 .rr .rd-table td small.pr-fail { white-space:nowrap; font-size:12px; color:#b83a20 }
 .rr .rd-table .sz-dot { margin-right:6px; flex:none }
 .rr .rd-table .rr-sort:nth-child(3) { min-width:138px; max-width:177px; white-space:normal }
+
+/* Context and scenario shortcuts in the isolated teaching example. */
+.rr a.r2-lab-link, .rr .r2-lab a { color:#545967; text-underline-offset:3px; font-size:13px }
+.rr .r2-lab { border:1px solid #f0dfb0; background:#fffaf0; border-radius:12px; color:#282a32; font-size:14px }
+.rr .r2-lab summary { display:flex; align-items:center; flex-wrap:wrap; gap:5px 12px; cursor:pointer; padding:11px 16px; list-style:none }
+.rr .r2-lab summary::-webkit-details-marker { display:none }
+.rr .r2-lab summary::after { content:""; width:7px; height:7px; transform:rotate(45deg); border:solid currentColor; border-width:0 1.5px 1.5px 0; margin:-3px 4px 0 0 }
+.rr .r2-lab[open] summary::after { transform:rotate(225deg); margin-top:3px }
+.rr .r2-lab summary strong { display:flex; align-items:center; gap:8px; font-weight:650 }
+.rr .r2-lab summary strong::before { content:""; display:block; width:8px; height:8px; background:#ffb900; border-radius:50% }
+.rr .r2-lab summary span { color:#69624f; font-size:13px }
+.rr .r2-lab summary b { margin-left:auto; font-size:13px; font-weight:600 }
+.rr .r2-lab-content { display:grid; grid-template-columns:1.55fr 1fr 1fr; gap:20px; padding:18px; border-top:1px solid #f0dfb0; background:white; border-radius:0 0 12px 12px; line-height:1.48 }
+.rr .r2-lab-content p { margin:0 0 10px; font-size:14px }
+.rr .r2-lab-content a { display:inline-block; margin-top:12px }
+.rr .r2-lab-content button { display:flex; width:100%; min-height:36px; border:0; justify-content:space-between; gap:7px; background:none; padding:8px 4px; font-size:13px; text-align:left; white-space:normal; font-weight:500; line-height:1.3; border-radius:6px }
+.rr .r2-lab-content button:hover, .rr .r2-lab-content button:focus-visible { background:#fff5da }
+.rr .r2-lab-content button span { color:#895800 }
+.rr .r2-lab-content div > b { display:block; padding:0 4px 6px }
+@media (max-width:980px) {
+  .rr .r2-lab-content { grid-template-columns:1fr 1fr }
+  .rr .r2-lab-content div:first-child { grid-column:1/-1 }
+}
+@media (max-width:600px) {
+  .rr .r2-lab-content { grid-template-columns:1fr }
+  .rr .r2-lab summary b { margin-left:0 }
+  .rr .r2-lab summary span { width:100% }
+}

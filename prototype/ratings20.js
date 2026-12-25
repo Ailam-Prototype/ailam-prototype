@@ -1,11 +1,12 @@
 (() => {
   'use strict';
+  const schoolLab = /(?:^|[?&])sample=region(?:&|$)/.test(window.location?.search || '');
   const P = AilamPortal,
     D = P.D,
     A = P.A,
     UI = AilamPortalUI,
     me = P.actor,
-    K = 'ailam.ratings.14.edition2',
+    K = 'ailam.ratings.14.edition2' + (schoolLab ? '.region' : ''),
     copy = structuredClone,
     uid = () => crypto.randomUUID(),
     date = () => A.today(),
@@ -2926,7 +2927,7 @@
     return {
       town: o.town || p.town || '',
       schoolType: o.schoolType || p.schoolType || '',
-      size: rdSizes.counts.get(o.org) ?? o.demoEnrollment ?? null,
+      size: db?.demoRoll?.[p.id] ?? rdSizes.counts.get(o.org) ?? o.demoEnrollment ?? null,
       headName: reg.get(o.head)?.name || '',
       district: o.district || '',
       uo: o.uo || '',
@@ -3472,7 +3473,7 @@
         s.size,
         p.id,
         ...inputs.map((m) => p.raw?.[m.id] ?? null),
-        x.title,
+        (schoolLab ? 'Учебный пример · ' : '') + x.title,
         pretty(x._frame?.day || x.day || date()),
         x._compareDay ? pretty(x._compareDay) : '',
         s.uo,
@@ -3481,7 +3482,7 @@
         ...x.ms.map((m, i) => (p.vals[i] == null ? '' : pretty(sourceDate(x, p, m) || x.day || date()))),
       ];
     });
-    fdWrite([header, ...values], 'Ailam-Schools-' + (x._frame?.day || x.day || date()) + '.xlsx', 'Рейтинг школ');
+    fdWrite([header, ...values], (schoolLab ? 'Ailam-DEMO-' : 'Ailam-Schools-') + (x._frame?.day || x.day || date()) + '.xlsx', 'Рейтинг школ');
   }
   // Originals are kept separately from the compact ranking record. Only commit
   // an accepted import in the same IndexedDB transaction as its saved rating.
@@ -4269,6 +4270,8 @@
       '<div class="rd-foot">' +
       row(
         btn('method', 'Методика', 'bare'),
+        !schoolLab && '<a class="r2-lab-link" href="' + exampleLink +
+          '&amp;sample=region" target="_blank" rel="noopener">Примеры рейтингов на 150 школах ↗</a>',
         writable && !localFields(x).length && btn('history', 'История расчётов', 'bare'),
         !x._overall && star(x),
       ) +
@@ -4297,6 +4300,7 @@
       '">' +
       heading +
       sub +
+      schoolExamples(x) +
       (dateBanner(x) || '') +
       (x.reviewRoster && writable
         ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
@@ -4911,6 +4915,95 @@
   function directoryStamp() {
     return native.map((o) => window.AilamPassport?.revision(o) || 0).join('|');
   }
+  // A separate IndexedDB database and channel keep scenario edits out of ordinary work.
+  function seedSchoolExamples(book, store) {
+    if (book.regionSeed) return false;
+    const { catalog, dates, schoolNo, enrollment, values } = window.AilamRatingExamples;
+    const owner = D.people.rankadmin, roster = people(0, owner);
+    if (!roster.length || !roster.every((p) => Number.isInteger(schoolNo(p))))
+      throw Error('Не удалось получить реестр школ для примера.');
+    const data = dates.map((_,t) => roster.map((p) => values(schoolNo(p),t)));
+    const writes = [], weights = {};
+    book.demoRoll = Object.fromEntries(roster.map((p) => [p.id, enrollment(schoolNo(p))]));
+    for (const def of catalog) {
+      const ms = def.ms.map((field) => {
+        const m = wzUnit(manualMetric(field.name, field.w), field.unit);
+        m.dir = field.dir;
+        m.id = 'example-' + field.key;
+        return m;
+      });
+      const byPosition = ms.length > 1;
+      const x = {
+        id: 'example-' + def.id, owner: owner.id, org: owner.org, title: def.title,
+        desc: 'Учебный пример. ' + def.usage, type: 0, status: 1, people: copy(roster),
+        period: 'Учебный год', start: '2026-09-01', end: '2027-05-31', publishFrom: '', publishTo: '',
+        captureFrom: dates[0], schedule: { mode: 'off', dates: [] }, subject: '', dynamic: false,
+        vis: 'Все участники', miss: 'Без места', tie: 'Одинаковое место', ms, source: 'Учебные данные',
+        includeOverall: def.weight > 0, placeMode: true, nextMethod: false, history: [], epochs: [], frames: [],
+        standard: def.threshold == null ? null : { id: ms[0].id, value: def.threshold },
+        zones: [...def.cuts], zoneBasis: byPosition ? 'place' : 'metric',
+        zoneOrder: byPosition || ms[0].dir === -1 ? 'desc' : 'asc',
+      };
+      x.zoneDomain = zoneAxis(x);
+      weights[x.id] = def.weight;
+      markData(x);
+      dates.forEach((day,t) => {
+        x.day = day;
+        x.at = pretty(day) + ' 17:00:00';
+        x.values = {};
+        x.origins = {};
+        let complete = 0;
+        roster.forEach((p,i) => {
+          const raw = data[t][i], row = {}, origins = {};
+          def.ms.forEach((field,j) => {
+            const v = raw[field.key];
+            if (v == null) return;
+            if (dataError(ms[j],v)) throw Error('Проверьте пример «' + def.title + '».');
+            const carried = field.key === 'delay' && schoolNo(p) === 14 && t === dates.length - 1;
+            const sourceDay = carried ? dates[t-1] : day;
+            row[ms[j].id] = v;
+            origins[ms[j].id] = { day: sourceDay, at: pretty(sourceDay) + ' 17:00:00', by: owner.id,
+              label: 'Учебный пример · ' + def.source };
+          });
+          if (Object.keys(row).length === ms.length) complete++;
+          x.values[p.id] = row;
+          x.origins[p.id] = origins;
+        });
+        addEntry(x, x, day, writes, 'Учебные данные');
+        Object.assign(x.frames.at(-1), { by: owner.id, at: x.at, total: roster.length, complete, reason: '', fileIds: [] });
+      });
+      x.published = { ...framePeriod(x), day: x.day, values: copy(x.values) };
+      book.items.push(x);
+    }
+    for (const { key, buffer } of writes) store.add(buffer,key);
+    book.schoolWeights = [{day: dates[0], values: weights}];
+    book.regionSeed = 1;
+    book.rev++;
+    return true;
+  }
+  const exampleLink = '../?published=1&version=1.4-ratings-2';
+  function schoolExamples(x) {
+    if (!schoolLab) return '';
+    const { catalog } = window.AilamRatingExamples;
+    const original = catalog.find((d) => 'example-' + d.id === x.id);
+    const available = rdRatings();
+    const jump = (r) => '<button data-r="rd-select" data-v="' + e(r.id) + '" type="button">' +
+      e(r.title) + '<span aria-hidden="true">→</span></button>';
+    const links = (included) => available.filter((r) => r.id !== x.id &&
+      !!r.includeOverall === included && catalog.some((d) => 'example-' + d.id === r.id)).map(jump).join('');
+    const overall = {id: overallId, title: overallTitle};
+    const copyText = original ? '<p><b>Источник · ' + e(original.source) + '</b><br>' + e(original.usage) +
+      '</p><p><b>Пример за декабрь</b><br>' + e(original.example) + '</p>' :
+      '<p><b>Как проверить расчёт</b><br>Выберите декабрь и сравните школы № 4 и № 5. Откройте строку школы и вкладку «Расчёт места». Из четырёх исходных рейтингов они различаются только посещаемостью.</p>' +
+      '<p><b>Что смотреть отдельно</b><br>Сопоставьте число участников олимпиад с охватом в школах № 31 и № 32. Для планирования закупок откройте обеспеченность компьютерами.</p>';
+    return '<details class="r2-lab"><summary><strong>Учебный пример</strong><span>Данные вымышлены</span>' +
+      '<b>Как использовать рейтинги</b></summary><div class="r2-lab-content"><div>' + copyText +
+      sm('Примеры относятся к исходным данным от 23.12.2026. Численность школ, нормативы и веса условные. Изменения хранятся отдельно в этом браузере.') +
+      '<a href="' + exampleLink + '" target="_top">К основным рейтингам →</a></div>' +
+      '<div><b>Общий расчёт</b>' + (x._overall ? '' : jump(overall)) + links(true) + '</div>' +
+      '<div><b>Для анализа</b>' + links(false) + '</div></div></details>';
+  }
+
   function seedRatings30(db, store) {
     if (db.seededRatings30 || !me()?.id || !reg || !D.people.rankadmin) return false;
     const owner = D.people.rankadmin;
@@ -5081,6 +5174,10 @@
 
   async function boot() {
     if (booting || db || loadError) return;
+    if (schoolLab && !window.AilamRatingExamples) {
+      loadError = 'Не удалось загрузить учебные примеры. Обновите страницу.';
+      return;
+    }
     booting = true;
     if ((await window.RatingOrdersReady) === false)
       orderWarning = 'Не удалось открыть хранилище поручений. Изменения доступны только в текущем сеансе.';
@@ -5091,7 +5188,7 @@
     };
     let r;
     try {
-      r = indexedDB.open('ailam.ratings.14.edition2', 1);
+      r = indexedDB.open(K, 1);
     } catch {
       return fail();
     }
@@ -5105,7 +5202,8 @@
       req.onsuccess = () => {
         try {
           db = req.result || { items: [], fav: {}, rev: 0, ratingFiles: [] };
-          if (seedRatings30(db, st) || !req.result) st.put(db, 'db');
+          const seed = schoolLab ? seedSchoolExamples : seedRatings30;
+          if (seed(db, st) || !req.result) st.put(db, 'db');
           db.items = db.items.map((r) => fullCohort(currentScale(r)));
         } catch (err) {
           console.error(err);
@@ -5125,7 +5223,7 @@
     };
   }
   const updates =
-    typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ailam-ratings-14-edition2') : null;
+    typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ailam-ratings-14-edition2' + (schoolLab ? '-region' : '')) : null;
   if (updates)
     updates.onmessage = ({ data }) => {
       if (
