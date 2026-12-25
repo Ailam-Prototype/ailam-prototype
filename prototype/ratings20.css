@@ -104,25 +104,6 @@
   width: 32px;
   height: 32px;
 }
-.rr .sz-example {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 10px;
-  align-items: center;
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: #f7f8fa;
-  font-size: 13px;
-  color: #60656d;
-}
-.rr .sz-example b {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  color: #1d2826;
-  font-weight: 600;
-}
 .rr .r2-title {
   font-size: 16px;
   font-weight: 600;
@@ -1392,11 +1373,7 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
   .rr.r2-confirm[open],
   .rr #rd-actions:not([hidden]) { animation: rating-open .17s ease-out }
 }
-.rr .wz .sz-range-head, .rr .wz .sz-range {
-  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) 74px;
-}
-.rr .sz-range-head span:last-child { padding: 0; text-align: center }
-.rr .wz .sz-range input[type=checkbox], .rr .rw-row .tick input[type=checkbox] {
+.rr .wz .sz-award-box input[type=checkbox], .rr .rw-row .tick input[type=checkbox] {
   justify-self: center;
   accent-color: #23755b;
   flex: none;
@@ -1411,71 +1388,69 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
 .rr .rw-row:has(:disabled) { background: #f9fafb; color: #78838b }
 .rr .rw-row input:disabled { background: #eef0f3; border-color: transparent }
 .rr .rw-dialog .rd-modal-header > .pair { width: 100% }
-.rr .r2-zone-choices { flex-wrap: wrap; gap: 8px; }
-.rr .r2-zone-choices .flex { gap: 6px; }
-.rr .r2-zone-choices button {
-  min-height: 34px;
-  padding: 6px 12px;
-  font-size: 13px;
-  font-weight: 500;
-  gap: 6px;
-}
-.rr .r2-zone-choices button[aria-pressed='true'] {
-  border-color: #efb41a;
-  background: #fff5d8;
-  color: #654908;
-}
-.rr .r2-goal {
-  display: grid;
+.rr .wz .sz-points :is(.sz-range-head, .sz-range) {
+  grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+.rr .sz-points .sz-range-head span:nth-last-child(-n+2) { color: #17684d; font-weight: 600 }
+.rr .wz .sz-range input { width: 100%; font-variant-numeric: tabular-nums }
+.rr .wz .sz-amount { min-width: 0 }
+.rr .wz .sz-amount input { background-color: #f5faf7; border-color: #cfdfd8; color: #16533f; font-weight: 600 }
+.rr .wz .sz-editor input[aria-invalid=true] { border-color: #cf3936; background: #fff7f5 }
+.rr .wz .sz-editor > .pair { gap: 8px; flex-wrap: wrap }
+.rr .wz button[data-r=score-example] { color: #186049; font-size: 13px; font-weight: 600; padding: 3px 0; min-height: 24px }
+.rr .wz button[data-r=score-example]:hover { text-decoration: underline }
+.rr .sz-award-box {
+  display: grid;
+  padding: 13px 15px;
   min-width: 0;
-  background: #f7faf9;
-  padding: 16px;
-  border: 1px solid #dfeae4;
+  gap: 12px;
+  border: 1px solid #e1e6e3;
   border-radius: 12px;
 }
-.rr #r2-credit-hint { color: #414e4b; font-size: 13px; overflow-wrap: anywhere; }
-.rr #r2-credit-hint strong { color: #186049; font-weight: 600; }
-.rr #r2-credit-hint small { margin-top: 3px; }
-.rr .r2-credit-options {
+.rr .sz-award-box:has(:checked) { background: #f7faf9; border-color: #d7e8e2 }
+.rr .wz .sz-award-box label.tick { font-weight: 600; font-size: 14px; color: #19382f; gap: 10px }
+.rr .sz-awards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px }
+.rr .sz-trial + small { margin-top: 6px }
+.rr .sz-trial {
+  font-size: 13px;
+  border: 1px solid #e2e8e5;
+  border-radius: 12px;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.rr .sz-trial-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  grid-template-columns: minmax(0,2fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,.65fr);
   gap: 10px;
+  padding: 10px 15px;
+  text-align: right;
 }
-.rr .wz .r2-credit-option {
-  background: #fff;
-  border: 1px solid #dfe4e3;
-  border-radius: 10px;
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  cursor: pointer;
-  padding: 12px;
-  color: #252d2a;
-}
-.rr .wz .r2-credit-option:hover { border-color: #9ab7ac; }
-.rr .wz .r2-credit-option:has(:checked) {
-  border-color: #308166;
-  background: #f1faf6;
-}
-.rr .wz .r2-credit-option input[type=radio] {
-  flex: none;
-  padding: 0;
-  margin: 2px 0 0;
-  width: 16px;
-  min-height: 16px;
-  height: 16px;
-  accent-color: #23755b;
-}
-.rr .r2-credit-option small { margin-top: 4px; font-weight: 400; line-height: 1.4; }
-.rr .r2-conditions { border-top: 1px solid #dfeae4; padding-top: 10px; }
-.rr .r2-conditions summary { cursor: pointer; color: #235d4a; font-weight: 550; font-size: 13px; }
-.rr .r2-conditions > :not(summary) { margin-top: 10px; }
-.rr .r2-conditions .grid2 { align-items: end; }
-@container (max-width: 590px) {
-  .rr .r2-credit-options, .rr .r2-conditions .grid2 { grid-template-columns: 1fr; }
-  .rr .r2-goal { padding: 12px; }
-  .rr .r2-zone-choices button { padding-inline: 9px; }
+.rr .sz-trial-row + .sz-trial-row { border-top: 1px solid #eef2f0 }
+.rr .sz-trial-row > :first-child { text-align: left }
+.rr .sz-trial-row > b:last-child { color: #135f45; font-size: 15px }
+.rr .sz-trial-head { background: #f4f7f6; color: #4a5d55; font-size: 12px; font-weight: 500 }
+.rr .sz-sample-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.rr .sz-editor .sz-sample-name .sz-dot { margin-right: 7px }
+.rr .r2-conditions summary { cursor: pointer; color: #235d4a; font-weight: 550; font-size: 13px }
+.rr .r2-conditions > :not(summary) { margin-top: 10px }
+.rr .r2-conditions .grid2 { align-items: end }
+.rr .rd-table .r2-award, .rr .r2-award { display: block; color: #17684d; font-size: 11px; white-space: nowrap }
+@container (max-width: 630px) {
+  .rr .wz .sz-points :is(.sz-range-head, .sz-range) {
+    grid-template-columns: minmax(0,1.3fr) repeat(2, minmax(0,1fr));
+    gap: 7px;
+  }
+  .rr .wz .sz-points .sz-range-head span:nth-last-child(-n+2) { display: none }
+  .rr .wz .sz-points .sz-range > span { grid-row: span 2; overflow-wrap: anywhere }
+  .rr .wz .sz-amount::before { content: attr(data-label); display: block; font-size: 11px; color: #17684d; margin-bottom: 4px }
+  .rr .sz-trial-row { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) minmax(0,.7fr); font-size: 12px; gap: 6px; padding: 8px }
+  .rr .sz-sample-name { white-space: normal; overflow-wrap: anywhere }
+  .rr .sz-awards { gap: 8px }
+  .rr .wz .sz-awards input { padding-inline: 8px }
+  .rr .wz .sz-awards label { font-size: 12px }
+  .rr .wz .wz-body .r2-conditions .grid2 { grid-template-columns: 1fr }
 }
 .rr .rd-table .r2-fail { display: block; color: #ac3d29; white-space: nowrap; font-size: 11px }
 .rr .rd-list-row[data-r] { cursor: pointer; transition: background-color .15s }
@@ -1517,13 +1492,4 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
   .rr .r2-archive-filters > button { grid-column: span 2; justify-self: end; min-height: 26px; padding: 0 }
   .rr .r2-archive .rd-modal-header { padding: 12px; gap: 6px }
   .rr .r2-archive .rd-content { padding: 14px }
-}
-@container (max-width: 520px) {
-  .rr .wz .sz-range-head, .rr .wz .sz-range {
-    grid-template-columns: minmax(0,1.6fr) repeat(2, minmax(0,1fr)) 44px;
-    gap: 5px;
-  }
-  .rr .wz .sz-range > span { font-size: 12px; overflow-wrap: anywhere; gap: 3px }
-  .rr .sz-range-head span:last-child { padding: 0; font-size: 11px }
-  .rr .r2-goal .grid2 { grid-template-columns: 1fr }
 }
