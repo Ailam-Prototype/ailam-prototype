@@ -22,9 +22,9 @@
     create = () => can('create') && admin(),
     own = (x) => x && can('edit') && (admin() || teacher()) && x.owner === me().id;
   for (let [id, org, name, title] of [
-    ['rankadmin', 'ministry', 'Демо · Министерство', 'Администратор министерства'],
-    ['rankuo', 'education', 'Демо · Управление', 'Администратор УО'],
-    ['rankschool', '1', 'Демо · Школа', 'Администратор школы'],
+    ['rankadmin', 'ministry', 'Министерство', 'Администратор министерства'],
+    ['rankuo', 'education', 'Управление', 'Администратор УО'],
+    ['rankschool', '1', 'Школа', 'Администратор школы'],
   ])
     D.people[id] = { ...D.people[D.orgs[org].head], lead: false, role: 'admin', id, name, title, org };
   const $ = (q) => document.querySelector('#rr ' + q),
@@ -74,7 +74,7 @@
     role: 'parent',
     id: 'parent',
     title: 'Родитель',
-    name: 'Демо · Родитель',
+    name: 'Родитель',
     studentId: originalStudent.studentId,
   };
   const allowBase = P.allowed;
@@ -118,7 +118,7 @@
   };
   // Parse once per metric. Expressions can read numeric cells only, never JavaScript names.
   function compileRatingFormula(text, count) {
-    if (typeof text !== 'string' || !text.trim()) throw Error('Введите формулу, например A / B.');
+    if (typeof text !== 'string' || !text.trim()) throw Error('Введите формулу.');
     if (text.length > 512) throw Error('Сократите формулу до 512 символов.');
     if (!Number.isInteger(count) || count < 1) throw Error('Добавьте исходный показатель A.');
     const tokens =
@@ -1178,7 +1178,7 @@
       '<div class="r2-symbol">' +
       rdIcon('school', 32) +
       '</div><h2>' +
-      (create() ? 'Создайте первый рейтинг' : 'Пока нет опубликованных рейтингов') +
+      (create() ? 'Нет рейтингов' : 'Пока нет опубликованных рейтингов') +
       '</h2>' +
       (create()
         ? row(btn('new', '＋ Создать рейтинг', 'primary'), fileAdmin() && btn('rf-files', 'Файлы рейтингов'))
@@ -1217,7 +1217,7 @@
     const f = frameFor(s.base, s.day);
     if (defaultMode(s.base, s.day) === 'full') return '';
     return box(
-      f && info('За ' + pretty(f.day) + ' уже есть данные. Исправление сохранится отдельной редакцией.'),
+      f && tag('Исправление за ' + pretty(f.day)),
       field(
         'Как обновить данные',
         sel('r2-mode', [
@@ -1225,14 +1225,7 @@
           ['full', 'Заменить все данные'],
         ], s.mode),
       ),
-      '<small id="r2-mode-help">' + modeHelp(s) + '</small>',
     );
-  }
-  function modeHelp(s) {
-    return s.mode === 'full'
-      ? 'У школ без новых значений в этой версии не будет данных.'
-      : 'Остальные значения сохранятся с исходными датами.' +
-        (s.base.validDays != null ? ' Срок действия — ' + ageLimitLabel(s.base).toLowerCase() + '. Просроченные значения не переносятся.' : '');
   }
   function updatePanel() {
     const s = updateSession,
@@ -1240,16 +1233,12 @@
     if (panel === 'update-review') return reviewPanel();
     const prev = x.entryDraft;
 
-    const action = (key, title, sub, visual) =>
+    const action = (key, title, visual) =>
       '<button type="button" class="r2-method" data-r="update-start" data-v="' +
       key +
       '"><span>' +
       visual +
-      '</span><div><b>' +
-      title +
-      '</b>' +
-      sm(sub) +
-      '</div><strong>›</strong></button>';
+      '</span><b>' + title + '</b><strong>›</strong></button>';
     return box(
       '<div class="r2-title">' + e(x.title) + '</div>',
       prev &&
@@ -1266,11 +1255,11 @@
             btn('update-start', 'Открыть таблицу', 'primary', 'excel'),
           )
         : '<div class="r2-methods">' +
-            action('excel', 'Загрузить Excel', 'С компьютера или из файлов рейтингов', rdIcon('download')) +
-            action('manual', 'Ввести вручную', 'Ввод или вставка значений в таблицу', '✎') +
+            action('excel', 'Загрузить Excel', rdIcon('download')) +
+            action('manual', 'Ввести вручную', '✎') +
             (x.latestDay ? '<div id="r2-repeat"' +
               (s.mode === 'partial' && !frameFor(x, s.day) ? '' : ' hidden') + '>' +
-              action('same', 'Подтвердить без изменений', 'Повторить данные предыдущей версии', '✓') + '</div>' : '') +
+              action('same', 'Подтвердить без изменений', '✓') + '</div>' : '') +
             '</div>',
       pair(
         can('export') && btn('update-template', '↓ Пустой шаблон Excel', 'bare'),
@@ -1561,10 +1550,7 @@
     const carried = edit.people.filter((p) => fields.some((m) =>
       readValue(edit, p, m) != null && edit.origins?.[p.id]?.[m.id]?.day < s.day
     )).length;
-    if (carried) warnings.push(
-      'Школ с данными за прошлые даты — ' + carried +
-      '. В полных строках они войдут в расчёт. Чтобы исключить старые значения, очистите их при вводе или выберите «Заменить все данные».'
-    );
+    if (carried) warnings.push('Перенесены прежние значения · школ — ' + carried);
     return warnings;
   }
   function publicationPreview(s, results, impact) {
@@ -1636,7 +1622,7 @@
     ];
     return box(
       r2EntryTitle(),
-      s.expired && info('Значений за пределами срока действия — ' + s.expired + '. Они не перенесены.'),
+      s.expired && info('Исключено просроченных значений · ' + s.expired),
       '<div class="r2-stats">' +
         details.map(([title, n]) => '<div>' + sm(title) + '<b>' + n + '</b></div>').join('') +
         '</div>',
@@ -1644,12 +1630,11 @@
       s.exact &&
         field(
           'Причина исправления',
-          input('r2-reason', s.reason, 'maxlength="240" required placeholder="Что изменилось"'),
+          input('r2-reason', s.reason, 'maxlength="240" required'),
         ),
       !byPlace(edit) && edit.miss !== 'Без места' &&
         no + partial > 0 &&
         info('Пропуски получат 0 баллов · школ — ' + (no + partial)),
-      compare && !compare.comparable && sm(compare.reason || 'Состав или правила изменились'),
       table(['Место', 'Школа', ...edit.ms.map(metricLabel), edit.includeOverall && byPlace(edit) ? 'Для общего расчёта' : resultTitle(edit), 'Динамика'], rows),
       pair(
         btn('update-back', '← Назад', 'bare'),
@@ -1907,6 +1892,11 @@
       busy = false;
     }
   }
+  function displaySource(value) {
+    const seeds = ['Демонстрационные данные', 'Пример · демонстрационные данные', 'Учебные данные'];
+    return String(value || '').split(', ').filter(label => !seeds.includes(label))
+      .map(label => label.replace(/^Учебный пример · /, '')).join(', ');
+  }
   function versionsPanel(x) {
     if (!x || !visible(x)) return '';
     const frames = updateFrames(x).reverse();
@@ -1924,7 +1914,7 @@
             ${btn('entry-show', pretty(f.day), 'r2-link', f.day)}
             ${f.day === x.latestDay ? '<span class="r2-latest">Актуальная</span>' : ''}
           </div>
-          <small>${e(f.method)}</small>
+          ${displaySource(f.method) ? sm(displaySource(f.method)) : ''}
         </div>
         ${versionCoverage(f)}
         <div class="r2-version-actions">
@@ -1950,7 +1940,7 @@
       owner && btn('update', rdIcon('plus', 17) + 'Внести данные', 'primary'),
       items ? '<div class="r2-versions">' +
         (last ? '<div class="r2-undo-tools">' + btn('r2-undo', 'Отменить последнее обновление', '', last.key) +
-          sm(pretty(last.day) + ' · ' + last.method) + '</div>' : '') +
+          sm([pretty(last.day), displaySource(last.method)].filter(Boolean).join(' · ')) + '</div>' : '') +
         items + (owner ? cancelledHistory(x) : '') + '</div>' : sm('Нет опубликованных версий.'),
     );
   }
@@ -2229,10 +2219,6 @@
         '</optgroup>' : '') +
       '</select></label>';
   }
-  function comparisonLabel(x) {
-    if (x._base) return 'Изменение места с ' + pretty(x._base._frame.day);
-    return 'Нет предыдущей фиксации для сравнения';
-  }
   function chooseDate(day, version = false) {
     const x = get();
     if (!x) return;
@@ -2245,21 +2231,12 @@
     paint();
   }
   function dateBanner(x) {
-    const f = x._frame,
-      notes = [];
-    if (f) {
-      notes.push(f.kind === 'missing' ? 'Нет данных' : 'Данные на ' + pretty(f.day));
-      if (f.kind !== 'missing') notes.push('Только просмотр');
-    }
-    if (x._unchanged) notes.push('За период нет новых версий');
-    if (x._comparison?.reason) notes.push(x._comparison.reason);
-    if (!notes.length) return '';
-    const text = '<span>' + e(notes.join(' · ')) + '</span>';
-    return f
-      ? '<div class="rr-frozen">' +
-          pair(text, btn('asof-live', [3, 5].includes(lifecycle(x)) ? 'К итоговому рейтингу' : 'Сегодня')) +
-          '</div>'
-      : '<div class="r2-hist-note">' + text + '</div>';
+    const f = x._frame;
+    if (!f || f.kind === 'missing') return '';
+    const status = 'Данные на ' + pretty(f.day) + ' · Только просмотр';
+    return '<div class="rr-frozen">' +
+      pair('<span>' + e(status) + '</span>', btn('asof-live', [3, 5].includes(lifecycle(x)) ? 'К итоговому рейтингу' : 'Сегодня')) +
+      '</div>';
   }
 
   // Computed views never enter the list of source ratings.
@@ -2354,13 +2331,14 @@
       if (projected._reserved.length) change.shares += ' ' + reservedText(projected._reserved) + '.';
     }
     change.warning = change.blocked
-      ? 'Ни у одной школы не будет места в общем рейтинге. Проверьте состав школ и данные или измените состав в разделе «Настройка рейтинга».'
+      ? 'В общем рейтинге нет школ с местом.'
       : change.lost ? lossMessage(change.lost) : '';
     return change;
   }
   function impactPanel(impact, extra = []) {
     if (!impact && !extra.length) return '';
     const messages = [impact?.warning, impact?.shares, ...extra].filter(Boolean);
+    if (!messages.length && !impact.effects && impact.before === impact.after && impact.totalBefore === impact.total) return '';
     return '<div class="r2-impact' + (messages.length ? ' warn' : '') + '" role="status">' +
       (impact ? '<b>' + e(impact.summary) + '</b>' : '') +
       (impact?.effects ? '<div>' + e(impact.effects) + '</div>' : '') +
@@ -2377,7 +2355,7 @@
     const candidate = { ...x, status: x.status === 2 ? 2 : 1 };
     if (lifecycle(candidate) !== 1) return '';
     if (x.includeOverall && localFields(x).length && !x.latestDay)
-      return info('До первой публикации данных доля этого рейтинга сохранится. Его вклад для всех школ будет равен нулю.');
+      return pair('Вклад до первой публикации', '<b>0</b>');
     if (localFields(x).length) candidate.published = old?.published;
     trackMembership(candidate, old);
     const weights = allocation(x)?.weights || weightBook(date());
@@ -2758,11 +2736,10 @@
   }
   function overallInfo(x) {
     return box(
-      byPlace(x) && sm(ruleExplanation(x)),
       x._reserved?.length && sm(reservedText(x._reserved)),
       table(
         ['Рейтинг', 'Вес', 'Доля', 'Данные на'],
-        x.ms.map((m, i) => tr([e(m.name) + (m.standardText ? sm(m.standardText) : ''), num(m.factor), weightPercent(m.w), pretty(x._dates[i])])),
+        x.ms.map((m, i) => tr([e(m.name) + (m.standardText && m.standardText !== 'Без норматива' ? sm(m.standardText) : ''), num(m.factor), weightPercent(m.w), pretty(x._dates[i])])),
       ),
     );
   }
@@ -2798,8 +2775,6 @@
         '<button type="button" class="bare" data-r="close" aria-label="Закрыть">×</button>',
       )}</div>
       <div class="rd-content">
-        <p id="rw-hint">Задайте веса рейтингов. Участвуют все школы. При невыполнении норматива или отсутствии данных учитывается число школ плюс один.</p>
-        ${rows.some((r) => r.rounded) ? sm('Доли показаны с округлением до сотых. Пока вы их не меняете, сохраняются точные пропорции.') : ''}
         <div class="rw-list">
           <div class="rw-row rw-head"><span>В общем рейтинге</span><span>Доля, %</span><span>Вес рейтинга</span></div>
           ${content}
@@ -3223,7 +3198,7 @@
     }
     const schoolView = schools.includes(me().org),
       changes = schoolView ? ranked.map((p) => placeChange(x, p)).filter(Number.isFinite) : [];
-    const coverage = [missing ? 'Без данных · ' + num(missing) : '', partial ? 'Частично · ' + num(partial) : '']
+    const coverage = [missing && (partial || x.standard?.value != null) ? 'Без данных · ' + num(missing) : '', partial ? 'Частично · ' + num(partial) : '']
       .filter(Boolean)
       .join(' / ');
     const caption = matched.length
@@ -3365,21 +3340,7 @@
     const hidden = rdHiddenColumns(x);
     return rankingTable(x, rows, 'results', ([p], mask) => rdTableRow(x, p, mask), hidden);
   }
-  const legacyPartialNote = 'В этой архивной версии школы с неполными данными участвовали в сравнении по заполненным показателям.';
-  function ruleExplanation(x) {
-    if (!byPlace(x)) return '';
-    const n = x.people.length + 1;
-    if (x._overall) return 'Умножаем места на веса рейтингов и складываем. Чем меньше сумма, тем выше школа. Если норматив не выполнен или нет данных, за этот рейтинг учитывается ' + n + '-е место.' +
-      (x._legacyPartial ? ' ' + legacyPartialNote : '');
-    const rank = singleMeasure(x) ? (x.ms[0].dir === -1 ? 'Меньше — лучше.' : 'Больше — лучше.') :
-      'Места по показателям учитываются с их весами. Меньшее среднее место лучше.';
-    const has = x.standard?.value != null;
-    const cohort = x._legacyPartial ? ' ' + legacyPartialNote : !singleMeasure(x) && (!x._frame || x.completeRowsOnly)
-      ? ' По всем показателям сравниваются только школы с полными данными.' : '';
-    return rank + cohort + (has ? ' Норматив — ' + normText(x) + '.' : '') + (x.includeOverall ?
-      ' ' + (has ? 'При невыполнении норматива или отсутствии данных' : 'Без данных') +
-      ' в общем расчёте учитывается ' + n + '-е место.' : '');
-  }
+  const legacyPartialNote = 'Расчёт по заполненным показателям';
   function decisionLabel(d) {
     if (!d) return '—';
     return '<strong' + (!d.passed ? ' class="pr-fail"' : '') + '>' + d.value + '-е</strong>' +
@@ -3422,20 +3383,23 @@
     const head = overall ? ['Рейтинг','Место','В расчёте','Вес','Вклад'] :
       ['Показатель','Значение','Место',...(singleMeasure(x) ? [] : ['Вес','Вклад'])];
     const rows = x.ms.map((m,j) => {
-      const name = '<b>' + e(metricLabel(m)) + '</b>' + (details ? sm(overall ?
-        m.standardText : (m.dir === -1 ? 'Меньше — лучше' : 'Больше — лучше')) + sourceDateDetail(x,p,j) : expiryStatus(x,p,j));
+      const note = overall ? m.standardText : m.dir === -1 ? 'Меньше — лучше' : 'Больше — лучше';
+      const name = '<b>' + e(metricLabel(m)) + '</b>' + (details
+        ? (note && note !== 'Без норматива' ? sm(note) : '') + sourceDateDetail(x,p,j)
+        : expiryStatus(x,p,j));
       const weight = [weightPercent(m.w),num(p.part[j])];
       return tr(overall ? [name,num(p.positions[j]),decisionLabel(p.decisions[j]),...weight] :
         [name,metricValue(m,p.vals[j]),num(p.metricPlaces?.[j] ?? (singleMeasure(x) ? p.place : null)),...(singleMeasure(x) ? [] : weight)]);
     });
     const calculation = !singleMeasure(x) && p.place && details ?
       sm(x.ms.map((m,j) => num(overall ? p.decisions[j].value : p.metricPlaces?.[j]) + ' × ' + weightPercent(m.w)).join(' + ') +
-        ' ≈ ' + resultValue(x,p) + '. Место в рейтинге — ' + num(p.place) + '.') : '';
+        ' ≈ ' + resultValue(x,p)) : '';
     const incomplete = !overall && !singleMeasure(x) && !p.place && p.vals.some(Number.isFinite) &&
       (!x._frame || x.completeRowsOnly);
-    return box(details && sm(ruleExplanation(x)), table(head,rows), calculation,
+    return box(table(head,rows), calculation,
+      details && pair('Место в рейтинге', '<b>' + num(p.place) + '</b>'),
       x._reserved?.length && sm(reservedText(x._reserved)),
-      incomplete && sm('Данные неполные. Места по показателям будут рассчитаны после заполнения всех значений.'),
+      incomplete && sm('Неполные данные'),
       !overall && x.includeOverall && pair('Для общего расчёта',decisionLabel(countedPlace(x,p))),
       !overall && !x.includeOverall && x.standard?.value != null && sm(countedPlace(x,p).reason));
   }
@@ -3935,7 +3899,7 @@
     entry: 'Публикация данных', settings: 'Настройки', weights: 'Состав и доли',
     scheduled: 'По расписанию', status: 'Изменение статуса', undo: 'Восстановление',
     cancelled: 'Отменённая версия', overall: 'Общий расчёт', removed: 'Удаление',
-    close: 'Фиксация', demo: 'Демонстрационные данные', data: 'Обновление данных',
+    close: 'Фиксация', demo: 'Начальная версия', data: 'Обновление данных',
   };
   let archive = null;
   const mayBrowseHistory = () => can('view') && (canManageRatings() || canSeeWeights());
@@ -4057,7 +4021,7 @@
     return box('<h3>' + e(v.title) + ' · ' + pretty(v.day) + '</h3>',
       sm([historyTypes[v.kind], v.at, v.by && D.people[v.by]?.title, v.rev && 'Версия № ' + v.rev].filter(Boolean).join(' · ')),
       v.dataDay && v.dataDay !== v.day && sm('Данные на ' + pretty(v.dataDay)),
-      x._legacyPartial && info(legacyPartialNote),
+      x._legacyPartial && tag(legacyPartialNote),
       x._reserved?.length && info(e(reservedText(x._reserved))),
       v.reason && sm(v.reason), weights, v.noData || !values.length ? info('Нет опубликованных данных.') : table(headers, values));
   }
@@ -4345,7 +4309,8 @@
       row(
         writable && !x.status && btn('edit', 'Продолжить', 'primary'),
         !x._frame && x.status && x.day && tag((x._overall ? 'Расчёт на ' : 'Данные на ') + pretty(x.day)),
-        writable && x.nextMethod && sm('Новые настройки применятся со следующей версии'),
+        writable && x.nextMethod && tag('Новые настройки со следующей версии'),
+        ...(x._reserved || []).map(r => tag(r.name + (r.paused ? ' · на паузе' : ' · до первых данных'))),
         writable && reminder(get()),
         !x._frame &&
           !x._overall &&
@@ -4408,8 +4373,6 @@
     const board =
       '<section class="rd-table">' +
       toolbar +
-      (byPlace(x) && (x._overall || x.standard?.value != null || x.ms.length > 1)
-        ? '<div class="pr-rule">' + e(ruleExplanation(x)) + '</div>' : '') +
       (filtered ? '<div class="rd-chips">' + chips + btn('rd-reset', 'Сбросить всё', 'bare') + '</div>' : '') +
       (list.length
         ? rdResultsTable(x, list)
@@ -4428,8 +4391,6 @@
       '<div class="rd-foot">' +
       row(
         btn('method', 'Методика', 'bare'),
-        !schoolLab && '<a class="r2-lab-link" href="' + exampleLink +
-          '&amp;sample=region" target="_blank" rel="noopener">Примеры рейтингов на 150 школах ↗</a>',
         writable && !localFields(x).length && btn('history', 'История расчётов', 'bare'),
         !x._overall && star(x),
       ) +
@@ -4458,11 +4419,9 @@
       '">' +
       heading +
       sub +
-      schoolExamples(x) +
-      (dateBanner(x) || '') +
-      (x._reserved?.length ? info(e(reservedText(x._reserved))) : '') +
+      dateBanner(x) +
       (x.reviewRoster && writable
-        ? info('Состав реестра изменился. В расчёте сохранён прежний список школ.')
+        ? tag('Состав школ изменился')
         : '') +
       (active === 4 ? info('Публикация с ' + pretty(x.publishFrom || x.start)) : '') +
       summary +
@@ -4687,7 +4646,6 @@
   function rdHLabel(point) {
     const day = pretty(point.day);
     if (point.kind === 'current') return 'Сейчас';
-    if (point.kind === 'demo') return day + ' · демо';
     if (point.kind === 'finish') return day + ' · итог';
     return day;
   }
@@ -4986,7 +4944,7 @@
   }
   function rdAccrual(x, p) {
     if (byPlace(x)) return placeBreakdown(x,p,true);
-    const source = (f) => (f.key === 'rating' ? 'Балл рейтинга' : provenance(x, p, f));
+    const source = (f) => (f.key === 'rating' ? 'Балл рейтинга' : displaySource(provenance(x, p, f)) || '—');
     const items = rdPStats(x, p).map(({ m, j, name, score, credit }) => {
       const v = p.vals?.[j],
         valueText =
@@ -5096,7 +5054,7 @@
     const { catalog, dates, schoolNo, enrollment, values } = window.AilamRatingExamples;
     const owner = D.people.rankadmin, roster = people(0, owner);
     if (!roster.length || !roster.every((p) => Number.isInteger(schoolNo(p))))
-      throw Error('Не удалось получить реестр школ для примера.');
+      throw Error('Не удалось получить реестр школ.');
     const data = dates.map((_,t) => roster.map((p) => values(schoolNo(p),t)));
     const writes = [], weights = {};
     book.demoRoll = Object.fromEntries(roster.map((p) => [p.id, enrollment(schoolNo(p))]));
@@ -5110,7 +5068,7 @@
       const byPosition = ms.length > 1;
       const x = {
         id: 'example-' + def.id, owner: owner.id, org: owner.org, title: def.title,
-        desc: 'Учебный пример. ' + def.usage, type: 0, status: 1, people: copy(roster),
+        desc: '', type: 0, status: 1, people: copy(roster),
         period: 'Учебный год', start: '2026-09-01', end: '2027-05-31', publishFrom: '', publishTo: '',
         captureFrom: dates[0], schedule: exampleSchedule(def.id), subject: '', dynamic: false,
         vis: 'Все участники', miss: 'Без места', tie: 'Одинаковое место', ms, source: 'Учебные данные',
@@ -5133,7 +5091,7 @@
           def.ms.forEach((field,j) => {
             const v = raw[field.key];
             if (v == null) return;
-            if (dataError(ms[j],v)) throw Error('Проверьте пример «' + def.title + '».');
+            if (dataError(ms[j],v)) throw Error('Проверьте данные рейтинга «' + def.title + '».');
             const carried = field.key === 'delay' && schoolNo(p) === 14 && t === dates.length - 1;
             const sourceDay = carried ? dates[t-1] : day;
             row[ms[j].id] = v;
@@ -5156,27 +5114,11 @@
     book.rev++;
     return true;
   }
-  const exampleLink = '../?published=1&version=1.4-ratings-2';
-  function schoolExamples(x) {
-    if (!schoolLab) return '';
-    const { catalog } = window.AilamRatingExamples;
-    const original = catalog.find((d) => 'example-' + d.id === x.id);
-    const available = rdRatings();
-    const jump = (r) => '<button data-r="rd-select" data-v="' + e(r.id) + '" type="button">' +
-      e(r.title) + '<span aria-hidden="true">→</span></button>';
-    const links = (included) => available.filter((r) => r.id !== x.id &&
-      !!r.includeOverall === included && catalog.some((d) => 'example-' + d.id === r.id)).map(jump).join('');
-    const overall = {id: overallId, title: overallTitle};
-    const copyText = original ? '<p><b>Источник · ' + e(original.source) + '</b><br>' + e(original.usage) +
-      '</p><p><b>Пример за декабрь</b><br>' + e(original.example) + '</p>' :
-      '<p><b>Как проверить расчёт</b><br>Выберите декабрь и сравните школы № 4 и № 5. Откройте строку школы и вкладку «Расчёт места». Из четырёх исходных рейтингов они различаются только посещаемостью.</p>' +
-      '<p><b>Что смотреть отдельно</b><br>Сопоставьте число участников олимпиад с охватом в школах № 31 и № 32. Для планирования закупок откройте обеспеченность компьютерами.</p>';
-    return '<details class="r2-lab"><summary><strong>Учебный пример</strong><span>Данные вымышлены</span>' +
-      '<b>Как использовать рейтинги</b></summary><div class="r2-lab-content"><div>' + copyText +
-      sm('Примеры относятся к исходным данным от 23.12.2026. Численность школ, нормативы и веса условные. Изменения хранятся отдельно в этом браузере.') +
-      '<a href="' + exampleLink + '" target="_top">К основным рейтингам →</a></div>' +
-      '<div><b>Общий расчёт</b>' + (x._overall ? '' : jump(overall)) + links(true) + '</div>' +
-      '<div><b>Для анализа</b>' + links(false) + '</div></div></details>';
+  // Ignore only the original description of an older preloaded rating.
+  function ratingDescription(x) {
+    if (!schoolLab || !x.desc) return x.desc;
+    const seed = window.AilamRatingExamples?.catalog.find(d => x.id === 'example-' + d.id);
+    return seed && x.desc === 'Учебный пример. ' + seed.usage ? '' : x.desc;
   }
 
   function seedRatings30(db, store) {
@@ -5274,7 +5216,7 @@
     for (const sample of samples) {
       if (known.has(sample.id)) continue;
       let title = sample.title;
-      for (let k = 1; titles.has(norm(title)); k++) title = sample.title + (k === 1 ? ' · Демо' : ' · Демо ' + k);
+      for (let k = 1; titles.has(norm(title)); k++) title = sample.title + ' (' + (k + 1) + ')';
       const m = {
         ...manualMetric(sample.metric),
         id: sample.id + '-value',
@@ -5350,7 +5292,7 @@
   async function boot() {
     if (booting || db || loadError) return;
     if (schoolLab && !window.AilamRatingExamples) {
-      loadError = 'Не удалось загрузить учебные примеры. Обновите страницу.';
+      loadError = 'Не удалось загрузить рейтинги. Обновите страницу.';
       return;
     }
     booting = true;
@@ -5646,7 +5588,7 @@
       norm(x.title) === norm(overallTitle) ||
       db.items.some((y) => y.id !== x.id && norm(y.title) === norm(x.title) && (y.owner === x.owner || visible(y)))
     )
-      throw Error('Такой рейтинг уже существует. Уточните название, например добавьте период.');
+      throw Error('Такой рейтинг уже существует. Укажите другое название.');
   }
   function validate(x, full = true) {
     validateCalculation(x);
@@ -6218,7 +6160,7 @@
           ? 'Добавьте первого участника в свой список.'
           : 'Для вашего профиля нет доступных участников.';
     else if (w.selectedOnly && !w.ids.size)
-      empty = 'Выбор пуст. Снимите отметку «Только выбранные», чтобы вернуться к списку.';
+      empty = 'Нет выбранных участников.';
     return (
       '<div class="rr-picker-result">' +
       pair(
@@ -7102,7 +7044,7 @@
       m.dir = auto.dir;
       matches.push([i, m]);
     }
-    if (!matches.length) aiNote = 'Уточните показатель, например «Посещаемость» или «Средняя оценка учеников».';
+    if (!matches.length) aiNote = 'Уточните название показателя.';
     return matches.sort((a, b) => a[0] - b[0]).map(([, m]) => m);
   }
   const periodOptions = ['Учебный год', 'Свой период'];
@@ -7126,6 +7068,7 @@
   function startWizard(step = 1, ready = false) {
     if (edit) {
       edit = fullCohort(currentScale(edit));
+      edit.desc = ratingDescription(edit);
       edit.zones ??= [...defaultZones[3]];
       // Preserve the last known values and IDs when editing a legacy automatic source.
       for (const m of edit.ms.filter((m) => m.key === 'orders')) {
@@ -7186,7 +7129,7 @@
     const dateAttrs = x.period === 'Учебный год' ? 'type="date" disabled' : 'type="date" required';
     return box(
       field('Название рейтинга', input('title', x.title, 'maxlength="120" required')),
-      field('Описание · необязательно', input('desc', x.desc, 'placeholder="Что показывает этот рейтинг"')),
+      field('Описание', input('desc', x.desc)),
       grid(
         field('Кого сравниваем', sel('type', [[0, types[0]]], 0)),
         field('Период данных', sel('period', periodOptions, x.period)),
@@ -7198,8 +7141,7 @@
     );
   }
   function wizardRoster(x) {
-    if (x.includeOverall) return box('<h3>Все школы · ' + x.people.length + '</h3>',
-      sm('В общем расчёте участвуют все школы. Чтобы выбрать отдельные школы, снимите галочку на шаге «Оценивание».'));
+    if (x.includeOverall) return '<h3>Все школы · ' + x.people.length + '</h3>';
     const size = x.people.length;
     const people = size
       ? x.people
@@ -7756,7 +7698,6 @@
       zoneBar(x),
       pair('Норматив', '<b>' + e(normText(x)) + '</b>'),
       pair('Срок действия данных','<b>' + e(ageLimitLabel(x)) + '</b>'),
-      x.includeOverall && sm('Если нет данных или норматив не выполнен, в общем расчёте учитывается ' + (x.people.length + 1) + '-е место.'),
       pair('График обновления', '<b>' + e(scheduleText(x.schedule, true)) + '</b>'),
       !localFields(x).length && results(x, true),
     );
@@ -8037,12 +7978,12 @@
         x.status === 4 &&
         lifecycle(x) === 1 &&
         !isAuthor(x) &&
-        info('Публикация открыта. Новые данные появятся после пересчёта у автора.'),
+        tag('Ожидает пересчёта'),
       !preview &&
         x.reviewRoster &&
         writable &&
-        info('Состав реестра изменился. Откройте редактирование и подтвердите новый состав при пересчёте.'),
-      !preview && x.desc && sm(x.desc),
+        tag('Состав школ изменился'),
+      !preview && ratingDescription(x) && sm(ratingDescription(x)),
       usesOrders(x) && !ranked.length && info('Нет результатов.'),
       lifecycle(x) === 4 && info('Публикация с ' + pretty(x.publishFrom || x.start)),
       !preview &&
@@ -8058,7 +7999,7 @@
         pair(
           row(input('find', find, 'type="search" placeholder="Найти участника"')),
           row(
-            btn('method', 'ⓘ Методика', 'bare'),
+            btn('method', 'Методика', 'bare'),
             writable && btn('history', 'История · ' + x.history.length, 'bare'),
           ),
         ),
@@ -8107,7 +8048,7 @@
           )
           .join(' / '),
       ),
-      sm([h.miss, h.tie, h.source].filter(Boolean).join(' · ')),
+      sm([h.miss, h.tie, displaySource(h.source)].filter(Boolean).join(' · ')),
       rankingTable(h, rows, 'history', ([r, name]) =>
         tr([
           r.place || '—',
@@ -8170,11 +8111,11 @@
       x.dynamic = false;
       delete x.selection;
       if (!x.people.length) {
-        aiNote = 'Не нашёл таких участников в доступных школах. Проверьте школу и класс.';
+        aiNote = 'Участники не найдены. Проверьте школу и класс.';
         return;
       }
       if (cl && !aiOrg && new Set(x.people.map((p) => p.org)).size > 1)
-        aiNote += 'Нашёл этот класс в нескольких школах. Выберите школу или оставьте все.';
+        aiNote += 'Класс есть в нескольких школах.';
     }
     if (q.includes('учебный год')) {
       x.period = 'Учебный год';
@@ -8208,7 +8149,7 @@
       dates.some((d) => !validDay(d)) ||
       (dates.length === 2 && dates[1] < dates[0])
     ) {
-      aiNote = 'Укажите две существующие даты по порядку, например 01.12.2026 и 31.12.2026.';
+      aiNote = 'Проверьте даты начала и окончания.';
       return;
     }
     if (!dates.length && months.length > 1) {
@@ -8348,20 +8289,20 @@
         norm(question),
       )
     )
-      return info(
-        'Могу объяснить изменение места, показать вклад показателей или подсказать, как улучшить результат.',
-      );
+      return sm('Уточните вопрос о результате школы.');
     let q = prev(x, p),
       list = shown(x),
       above = list.filter((a) => a.place && a.place < p.place).at(-1),
       idx = x.ms.map((m, j) => j).sort((a, b) => x.ms[b].w - p.part[b] - (x.ms[a].w - p.part[a]))[0],
       parts = [];
-    if (p.score == null) return 'Для расчёта не хватает данных. Проверьте показатели без значений.';
+    if (p.score == null) return 'Нет данных для расчёта.';
     if (byPlace(x)) {
       const effective = !x._overall && x.includeOverall ? countedPlace(x,p) : null;
-      return 'Место школы — ' + p.place + '. ' + resultTitle(x) + ' — ' + resultValue(x,p) + '. ' +
-        (effective ? effective.reason + '. Для общего расчёта — ' + effective.value + '-е место. ' : '') +
-        ruleExplanation(x);
+      return box(
+        pair(e(resultTitle(x)), '<b>' + e(resultValue(x,p)) + '</b>'),
+        effective && pair('Для общего расчёта', decisionLabel(effective)),
+        q?.place && pair('Предыдущее место', '<b>' + num(q.place) + '</b>'),
+      );
     }
     if (q?.score != null) {
       let diff = round(p.score - q.score);
@@ -8390,7 +8331,7 @@
                 '.',
             );
         });
-      else parts.push('Период или правила менялись. Сравнение вкладов требует одинаковой методики.');
+      else parts.push('Сравнение вкладов недоступно.');
     } else parts.push('Нет предыдущего зафиксированного результата для сравнения.');
     if (q?.place && p.place !== q.place) parts.unshift('Место изменилось с ' + q.place + ' на ' + p.place + '.');
     if (above) parts.push('До участника на месте ' + above.place + ' — ' + num(above.score - p.score) + ' балла.');
@@ -8481,7 +8422,6 @@
       v = db.items.some(canUpdate)
         ? box(...db.items.filter(canUpdate).map((t) => btn('r2-attach', e(t.title), '', t.id)))
         : box(
-            sm('Сначала создайте рейтинг с ручным вводом или импортом.'),
             btn('new', 'Создать рейтинг', 'primary'),
           );
     }
@@ -8491,7 +8431,7 @@
     }
     if (['person', 'explain'].includes(panel) && !p) {
       t = 'Участник недоступен';
-      v = sm('Перейдите к доступным результатам.');
+      v = '';
     }
     if (panel === 'person' && p && !student()) return rdCard(x, p, list);
     if (panel === 'actions') {
@@ -8571,15 +8511,15 @@
               x.ms.map((m) =>
                 tr([
                   e(metricLabel(m)) +
-                    sm([...new Set(fieldsOf(m).map((f) => sourceSummary(x, f)))].join(', ')) +
+                    [...new Set(fieldsOf(m).map(f => displaySource(sourceSummary(x,f))).filter(Boolean))].map(sm).join('') +
                     (calculated(m) ? sm(methodNote(m)) : ''),
                   (byPlace(x) ? rangeLabel(m) : num(m.min) + '…' + num(m.max)) + (m.dir == 1 ? ' ↑' : ' ↓'),
                   ...(x.ms.length > 1 ? [num(m.w) + '%'] : []),
                 ]),
               ),
             ),
-            byPlace(x) && sm(ruleExplanation(x)),
-      x._reserved?.length && sm(reservedText(x._reserved)),
+            x.standard?.value != null && pair('Норматив', '<b>' + e(normText(x)) + '</b>'),
+            x._reserved?.length && sm(reservedText(x._reserved)),
             zoneBar(x),
             x._frame && x.creditRule && gateDescription(x),
           );
@@ -8590,7 +8530,7 @@
       v = historyUI(x);
     }
     if (panel === 'ai') {
-      t = '✦ Ailam AI';
+      t = 'ИИ-помощник';
       v = aiUI();
     }
     if (panel === 'directory') {
@@ -8615,12 +8555,13 @@
     }
     if (p && (panel === 'person' || panel === 'explain')) {
       let ai = panel === 'explain';
-      t = ai ? '✦ Ailam AI' : label(p, list.indexOf(p));
+      t = ai ? 'Помощник' : label(p, list.indexOf(p));
       v = box(
         x._frame && sm('Рейтинг на ' + pretty(x._frame.day)),
-        ai && '<div class="bubble">' + e(question) + '</div>',
+        ai && question && '<div class="bubble">' + e(question) + '</div>',
+        byPlace(x) ? '<b>' + e(label(p, list.indexOf(p))) + '</b>' :
         grid(stat('Место', p.place || '—', 'Из ' + x.people.length), stat('Балл', num(p.score), 'Из 100')),
-        table(
+        byPlace(x) ? placeBreakdown(x,p,true) : table(
           ['Показатель', 'Значение', 'Вес', 'Вклад'],
           x.ms.map((m, j) =>
             tr([
@@ -8634,13 +8575,13 @@
         mathDetails(x, p),
         ai
           ? box(
-              analysis(x, p),
+              question && analysis(x, p),
               btn('advice', 'Как улучшить результат?'),
-              row(input('ask', '', 'placeholder="Спросите про динамику или рост"'), btn('ask', '↑', 'primary')),
+              row(input('ask', '', 'placeholder="Ваш вопрос"'), btn('ask', '↑', 'primary')),
               btn('person', '← К расчёту', '', pid),
             )
           : box(
-              x._base &&
+              !byPlace(x) && x._base &&
                 sm(
                   'Предыдущее место · ' +
                     (prev(x, p)?.place || '—') +
@@ -9315,7 +9256,7 @@
         panel = a;
         break;
       case 'explain':
-        question = 'Почему такое место и каков вклад показателей?';
+        question = '';
         panel = a;
         break;
       case 'advice':
@@ -9325,9 +9266,8 @@
         question = $('[data-f=ask]').value;
         break;
       case 'ai':
-        question = 'Посещаемость 60% и успеваемость 40% за учебный год вручную';
-        aiOrg = '';
-        suggest();
+        question = aiNote = aiOrg = '';
+        proposal = null;
         panel = a;
         break;
       case 'suggest':
@@ -9560,7 +9500,6 @@
       if (panel === 'update' && k === 'r2-mode') {
         updateSession.mode = v;
         updateSession.choseMode = true;
-        $('#r2-mode-help').textContent = modeHelp(updateSession);
         const repeat = $('#r2-repeat');
         if (repeat) repeat.hidden = v !== 'partial' || !!frameFor(updateSession.base, updateSession.day);
         return;
