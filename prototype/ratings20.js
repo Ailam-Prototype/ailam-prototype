@@ -6,7 +6,7 @@
     A = P.A,
     UI = AilamPortalUI,
     me = P.actor,
-    K = 'ailam.ratings.14.edition2' + (schoolLab ? '.region' : ''),
+    K = (new URLSearchParams(location.search).get('release')==='1.5'?'ailam.ratings.15':'ailam.ratings.14.edition2') + (schoolLab ? '.region' : ''),
     copy = structuredClone,
     uid = () => crypto.randomUUID(),
     date = () => A.today(),

@@ -3,7 +3,7 @@
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const modes={ministry:'Министерство',uo:'Управление образования',school:'Школа',kindergarten:'Дошкольное учреждение',college:'СПО',student:'Ученик / студент',parent:'Родитель'};
  const defaultPeople={ministry:[{id:'minister',title:'Министр'}],uo:[{id:'education-head',title:'Руководитель УО'}],school:[{id:'school-director',title:'Директор школы'},{id:'school-deputy',title:'Заместитель директора'},{id:'teacher',title:'Учитель'}],kindergarten:[{id:'rainbow-director',title:'Заведующая ДО'}],college:[{id:'economy-director',title:'Директор СПО'}],student:[{id:'student-school',title:'Ученик школы'},{id:'student-college',title:'Студент СПО'}],parent:[{id:'parent',title:'Родитель'}]};
- let mode='school',actor='school-director',mid='tasks',onlyVersion=true,requestedRole='',inspector=false,inspect=false,drawerTab='interface',selected=null,people=[],ctx,frame,ready=false,notice='',requestView='',pendingSharedContext=null,studentLoginKey='',studentSignedIn=false;
+ let step15='',mode='school',actor='school-director',mid='tasks',onlyVersion=true,requestedRole='',inspector=false,inspect=false,drawerTab='interface',selected=null,people=[],ctx,frame,ready=false,notice='',requestView='',pendingSharedContext=null,studentLoginKey='',studentSignedIn=false;
  const view=m=>m?.id==='assessments'?'control-works':m?.id==='4ef89a6d-c098-4bde-9832-5af4988bbe30'?'rankings':m?.id;
  const mod=()=>ctx.catalog.modules.find(m=>m.id===mid);
  const v=()=>ctx.version;
@@ -15,7 +15,7 @@
  return matches.length?matches:mode==='student'&&ctx?.version?.studentAccessRevision?defaultPeople.student.filter(p=>p.id==='student-school'):defaultPeople[mode];};
  const currentRole=()=>requestedRole||window.AilamAccess.roleKey(profileList().find(p=>p.id===actor)||actor);
  const access=m=>window.AilamAccess.evaluate(v(),m,mode,currentRole(),!onlyVersion);
- const modules=()=>ctx.catalog.modules.filter(m=>(mode!=='parent'||frame?.dataset.ratings!=='true'||view(m)==='rankings')&&!m.archived&&access(m).available);
+ const modules=()=>ctx.catalog.modules.filter(m=>(mode!=='parent'||!['true','r15'].includes(frame?.dataset.ratings)||view(m)==='rankings')&&!m.archived&&access(m).available);
  function send(kind,data={}){if(ready&&frame?.contentWindow)frame.contentWindow.postMessage({ailam:true,kind,...data},location.origin)}
  function presentation(){
  const all=ctx.catalog.modules,knownViews=[...new Set(all.map(view).filter(Boolean))],allowed=modules().map(view).filter(Boolean);
@@ -24,7 +24,7 @@
  }
  function warn(s){notice=s;const b=$('designNotice');if(b){b.hidden=!s;b.textContent=s;b.parentElement.classList.toggle('is-unavailable',!!s)}}
  const studentEntryScreen='__student_login__';
- function hasStudentLogin(){return mode==='student'&&!!v()?.studentAccessRevision&&(ctx.theme==='ali'||/^(?:Айлам\s*)?1\.4$/i.test(v().name.trim()))}
+ function hasStudentLogin(){return mode==='student'&&!!v()?.studentAccessRevision&&(v().id===Ailam15.id||ctx.theme==='ali'||/^(?:Айлам\s*)?1\.4$/i.test(v().name.trim()))}
  function syncStudentLogin(){
   const key=hasStudentLogin()?v().id+'|'+actor:'';
   if(key!==studentLoginKey){studentLoginKey=key;studentSignedIn=false}
@@ -41,12 +41,12 @@
  function chooseView(){
  const m=mod();selected=null;requestView='';
  if(syncStudentLogin()){warn('');presentation();send('inspect',{enabled:false});return}
- if(mode==='parent'&&frame?.dataset.ratings!=='true'){warn('В Rev26 отдельный интерфейс родителя ещё не реализован. Права можно настроить в разделе «Версии».');return}
+ if(mode==='parent'&&!['true','r15'].includes(frame?.dataset.ratings)){warn('В Rev26 отдельный интерфейс родителя ещё не реализован. Права можно настроить в разделе «Версии».');return}
  if(requestedRole&&!profileList().some(p=>window.AilamAccess.roleKey(p)===requestedRole)){warn('Для роли «'+(window.AilamAccess.roles[mode]?.[requestedRole]||requestedRole)+'» нет демонстрационного профиля в Rev26.');return}
  if(!m){warn('Нет доступных модулей в выбранной версии и роли. Проверьте раздел «Состав и права».');presentation();return}
  const a=access(m);if(!a.available){warn(a.reason);presentation();return}
  requestView=view(m);if(!requestView){warn('У модуля «'+m.name+'» пока нет экрана в Rev26.');return}
- warn('');presentation();send('context',{actor,view:requestView});send('inspect',{enabled:inspect});
+ warn('');presentation();send('context',{actor,view:requestView,step15});if(ready)step15='';send('inspect',{enabled:inspect});
  }
  function updateSelectors(){const list=profileList(),matching=requestedRole?list.find(p=>window.AilamAccess.roleKey(p)===requestedRole):null;
  if(requestedRole&&matching)actor=matching.id;
@@ -84,14 +84,14 @@
   if(hidden&&inspector&&$('designWorkspace'))toggleInspector(false);
   if(remember){try{localStorage.setItem(headerPref,hidden?'1':'0')}catch{}}
  }
- function applySharedContext(p){mode=p.mode;actor=p.actor;mid=p.mid;onlyVersion=p.onlyVersion;requestedRole=p.requestedRole||'';requestView='';selected=null;inspector=false;inspect=false;}
+ function applySharedContext(p){step15=p.step||'';mode=p.mode;actor=p.actor;mid=p.mid;onlyVersion=p.onlyVersion;requestedRole=p.requestedRole||'';requestView='';selected=null;inspector=false;inspect=false;}
  function mount(args){
  ctx=args;ctx.theme=document.documentElement.dataset.ailamTheme||'';
  const root=$('content');
- const ratings14=v().id==='ailam-1.4-ratings-2'?'r2':ctx.theme!=='ali'&&/^((Айлам)\s*)?1\.4$/i.test(v().name.trim());
+ const ratings14=v().id===Ailam15.id?'r15':v().id==='ailam-1.4-ratings-2'?'r2':ctx.theme!=='ali'&&/^((Айлам)\s*)?1\.4$/i.test(v().name.trim());
  if(!$('designWorkspace')||frame?.dataset.theme!==ctx.theme||frame?.dataset.ratings!==String(ratings14)){
  people=[];
- const frameUrl=ratings14==='r2'?'prototype/ratings20.html?v=28&ratings=1.4'+(new URLSearchParams(location.search).get('sample')==='region'?'&sample=region':''):'prototype/index.html?v=54'+(ratings14?'&ratings=1.4':'')+(ctx.theme==='ali'?'&theme=ali':'');
+ const frameUrl=ratings14==='r15'?'prototype/ratings20.html?v=29&ratings=1.4&release=1.5':ratings14==='r2'?'prototype/ratings20.html?v=28&ratings=1.4'+(new URLSearchParams(location.search).get('sample')==='region'?'&sample=region':''):'prototype/index.html?v=54'+(ratings14?'&ratings=1.4':'')+(ctx.theme==='ali'?'&theme=ali':'');
  $('previewControls').innerHTML=`<select id="previewModule" aria-label="Модуль" title="Модуль"></select><label class="version-scope" title="Показывать только модули, включённые в выбранную версию"><input id="versionScope" type="checkbox"> Состав версии</label><button id="inspectorToggle" aria-expanded="false">Свойства</button><button id="fullPreview" title="Полноэкранный предпросмотр">⛶</button>`;root.innerHTML=`<div id="designWorkspace"><div class="preview-canvas"><iframe id="rev26Frame" title="Интерактивный прототип Айлам Rev26" data-theme="${ctx.theme}" data-ratings="${ratings14}" src="${frameUrl}"></iframe><div id="designNotice" class="design-notice" hidden></div><div id="designDrawer" hidden></div>${window.AilamStudentLogin.markup()}</div></div>`;
  window.AilamStudentLogin.bind(enterStudent);
  ready=false;frame=$('rev26Frame');$('previewModule').onchange=e=>{if(e.target.value===studentEntryScreen&&hasStudentLogin())studentSignedIn=false;else mid=e.target.value;chooseView();drawer()};$('versionScope').onchange=e=>{onlyVersion=e.target.checked;updateSelectors();chooseView();presentation();drawer()};$('inspectorToggle').onclick=()=>toggleInspector(!inspector);$('fullPreview').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}await $('designWorkspace').requestFullscreen()}catch{document.body.classList.toggle('preview-full');}};}

@@ -23,3 +23,15 @@ body{min-width:320px}#workspaceHeader{display:flex;flex-direction:column;align-i
 @media(max-width:760px){#hideWorkspaceHeader span{display:none}.topbar,.contextbar{padding:3px 8px}}
 .is-design.pupil-course-open #workspaceHeader,.is-design.pupil-course-open #restoreWorkspaceHeader{display:none!important}
 .is-design.pupil-course-open #designWorkspace{position:fixed;inset:0;width:100%;height:100%;z-index:30}
+
+.steps15{max-width:1100px;margin:12px auto 50px;color:#213652}
+.steps15 h1{font-size:23px;margin:0 0 16px}
+.steps15 section{padding:18px 22px;background:#fff;border:1px solid #dfe5ec;border-left:4px solid #3b6ea8;border-radius:12px;margin:12px 0}
+.steps15 section:nth-of-type(2),.steps15 section:nth-of-type(3){border-left-color:#148074}
+.steps15 section:nth-of-type(4){border-left-color:#8b69b0}
+.steps15 h2{font-size:18px;line-height:1.35;margin:5px 0}
+.steps15 p{color:#53647a;margin:5px 0 14px}
+.steps15 small{color:#395572;font-weight:650;font-size:12px}
+.steps15 section div{display:flex;flex-wrap:wrap;gap:7px}
+.steps15 button{font-weight:550;color:#204e81;padding:7px 12px}
+.steps15 button span{margin-left:7px;color:#537bac}

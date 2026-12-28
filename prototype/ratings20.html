@@ -10,4 +10,18 @@ if(new URL(location.href).searchParams.get('theme')==='ali'){
     .replace('</head>','<link rel="stylesheet" href="ali-shell.css?v=1"><link rel="stylesheet" href="ali-modules.css?v=1"><link rel="stylesheet" href="ali-learning.css?v=1"></head>')
     .replace('</body>',scriptTag('ali-shell.js?v=1')+scriptTag('ali-modules.js?v=1')+'</body>');
 }
+if(new URL(location.href).searchParams.get('release')==='1.5'){
+ const start="if(view==='overview')return dashboard();";
+ const list="['lms-journal','Журнал'],['rooms','Кабинеты']";
+ if(!h.includes(start)||!h.includes(list))throw Error('Не найдена навигация версии 1.5');
+ h=h.replace('<head>','<head>'+scriptTag('storage15.js?v=1')+'<link rel="stylesheet" href="stage15.css?v=1">')
+    .replace(anchor,scriptTag('stage15.js?v=1')+anchor)
+    .replace(start,"if(window.Stage15?.has(view))return Stage15.render(view);"+start)
+    .replace(list,"['lms-journal','Электронный журнал'],['teaching','Педагоги'],['rooms','Кабинеты']")
+    .replace("['Образовательный процесс','grid'","['Основное образование','grid'")
+    .replace("['classes','Классы и группы'],['lms-schedule'","['lms-schedule'")
+    .replace("['periods','Учебные периоды'],['directories','Справочники']","['periods','Учебный календарь и периоды'],['directories','Справочник предметов'],['classes','Классы и группы']")
+    .replace("['Учебно-методическое планирование','document'","['Учебно-методическое планирование и организация обучения','document'")
+    .replace('ratings20.js?v=28','ratings20.js?v=29');
+}
 document.open();document.write(h);document.close()}catch(e){document.body.textContent='Не удалось открыть модуль: '+e.message}})()</script></body></html>
