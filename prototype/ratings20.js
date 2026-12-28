@@ -702,18 +702,34 @@
     changed = false;
   // Calendar days are Moscow civil dates. UTC arithmetic here only advances ISO calendar labels.
   const dayAfter = (d) => A.plus(d, 1);
+  const weekdays = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+  const quarterMonths = ['Первый', 'Второй', 'Третий'];
+  // 0 means the last day. A selected 29–31 is capped in shorter months.
+  function monthlyDeadline(start, rule) {
+    const [year, month] = start.split('-').map(Number);
+    const quarterly = rule.mode === 'quarterly';
+    const first = quarterly ? Math.floor((month - 1) / 3) * 3 + (rule.month ?? 3) : month;
+    const deadline = (m) => {
+      const last = new Date(Date.UTC(year, m, 0));
+      if (rule.day) last.setUTCDate(Math.min(last.getUTCDate(), rule.day));
+      return last.toISOString().slice(0, 10);
+    };
+    const candidate = deadline(first);
+    return candidate >= start ? candidate : deadline(first + (quarterly ? 3 : 1));
+  }
+  const scheduleEnd = (x) => [x.end, x.publishTo].filter(Boolean).sort()[0];
   function nextFix(x, from = date()) {
-    const first = x.publishFrom || x.start || from;
-    const start = from < first ? first : from;
     const rule = x.schedule || { mode: localFields(x).length ? 'off' : 'daily' };
     if (rule.mode === 'off') return '';
+    const start = [from, x.start, x.publishFrom, rule.since].filter(Boolean).sort().at(-1);
+    const end = scheduleEnd(x);
+    if (end && start > end) return '';
     let day = start;
-    if (rule.mode === 'weekly') day = A.plus(start, (7 - new Date(start + 'T00:00:00Z').getUTCDay()) % 7);
-    else if (rule.mode === 'monthly') {
-      const [y, m] = start.split('-').map(Number);
-      day = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
-    } else if (rule.mode === 'custom') day = (rule.dates || []).find((d) => d >= start) || '';
-    return (x.publishTo && day > x.publishTo) || (x.end && day > x.end) ? '' : day;
+    if (rule.mode === 'weekly')
+      day = A.plus(start, (7 + (rule.weekday ?? 0) - new Date(start + 'T00:00:00Z').getUTCDay()) % 7);
+    else if (['monthly','quarterly'].includes(rule.mode)) day = monthlyDeadline(start, rule);
+    else if (rule.mode === 'custom') day = (rule.dates || []).find((d) => d >= start) || '';
+    return end && day > end ? '' : day;
   }
   function dueDates(x, today) {
     if (localFields(x).length && (!x.published || !x.schedule || x.schedule.mode === 'off')) return [];
@@ -722,12 +738,6 @@
     if (x.latestDay && start < x.latestDay) start = x.latestDay;
     const last = x.frames?.at(-1)?.day;
     if (last && last >= start) start = dayAfter(last);
-    if (x.schedule?.mode === 'custom') {
-      const first = x.publishFrom || x.start || start;
-      return x.schedule.dates.filter(
-        (d) => d >= start && d >= first && d < today && (!x.publishTo || d <= x.publishTo),
-      );
-    }
     const dates = [];
     for (let d = nextFix(x, start); d && d < today; d = nextFix(x, dayAfter(d))) dates.push(d);
     return dates;
@@ -1163,10 +1173,14 @@
   const entryMethods = { manual: 'Ручной ввод', excel: 'Импорт из таблицы', same: 'Подтверждение' };
   const readValue = (x, p, m) => x?.values?.[p.id]?.[m.id] ?? null;
   const frameFor = (x, d) => entryFrames(x).find((f) => f.day === d);
+  function updateDeadline(x) {
+    if (![1,4].includes(lifecycle(x)) || !x.schedule || x.schedule.mode === 'off') return '';
+    const from = x.latestDay ? dayAfter(x.latestDay) : x.schedule.since || x.captureFrom || date();
+    return nextFix(x, from);
+  }
   const reminder = (x) => {
-    if (!canUpdate(x) || !x.schedule || x.schedule.mode === 'off') return '';
-    const from = x.latestDay ? dayAfter(x.latestDay) : x.captureFrom || date();
-    const d = nextFix(x, from);
+    if (!canUpdate(x)) return '';
+    const d = updateDeadline(x);
     if (!d) return '';
     return tag(
       (d < date() ? 'Обновление просрочено · ' : d === date() ? 'Внести сегодня · ' : 'Следующее обновление · ') +
@@ -1201,6 +1215,7 @@
     const start = day || lastDay(base);
     updateSession = {
       base,
+      agenda: panel === 'agenda' ? agenda : updateSession?.agenda,
       listTop: panel === 'rd-list' ? ($('.rd-list-dialog .rd-content')?.scrollTop ?? 0) : updateSession?.listTop,
       day: start,
       mode: defaultMode(base, start),
@@ -1701,8 +1716,11 @@
       busy = false;
     }
     reset();
-    id = y.id;
-    paint();
+    if (s.agenda) restoreAgenda(s.agenda);
+    else {
+      id = y.id;
+      paint();
+    }
     toast(drop ? 'Черновик удалён' : 'Черновик сохранён');
   }
   async function commitUpdate() {
@@ -1765,9 +1783,12 @@
     }
     if (updateSession !== s) return;
     reset();
-    id = y.id;
-    if (s.day !== y.latestDay) showWindow(s.day, s.day);
-    else paint();
+    if (s.agenda) restoreAgenda(s.agenda);
+    else {
+      id = y.id;
+      if (s.day !== y.latestDay) showWindow(s.day, s.day);
+      else paint();
+    }
     toast('Опубликовано за ' + pretty(s.day));
   }
   function versionDialog(x, title, action, content, detail = false) {
@@ -2020,6 +2041,7 @@
       return;
     }
     updateSession = null;
+    if (s.agenda) return restoreAgenda(s.agenda);
     panel = s.listTop != null ? 'rd-list' : null;
     paint();
     if (panel === 'rd-list') focusRatingList('rd-entry', s.base.id, s.listTop);
@@ -2051,13 +2073,12 @@
     ['custom', 'Произвольные даты'],
   ];
   function fixStart(x) {
-    const first = x.publishFrom || x.start || '';
-    return first > date() ? first : date();
+    return [x.publishFrom, x.start, date()].filter(Boolean).sort().at(-1);
   }
   function fixIssue(x, day) {
     if (!validDay(day)) return 'Укажите дату.';
     if (day < fixStart(x)) return 'Выберите дату не раньше ' + pretty(fixStart(x)) + '.';
-    const end = x.publishTo || x.end;
+    const end = scheduleEnd(x);
     if (end && day > end) return 'Выберите дату не позже ' + pretty(end) + '.';
     return '';
   }
@@ -2066,16 +2087,42 @@
       ? [
           ['off', 'Без расписания'],
           ['daily', 'Каждый день'],
-          ['weekly', 'Каждое воскресенье'],
-          ['monthly', 'В последний день месяца'],
+          ['weekly', 'Еженедельно'],
+          ['monthly', 'Ежемесячно'],
+          ['quarterly', 'Ежеквартально'],
           ['custom', 'Выбрать даты'],
         ]
       : fixModes;
+  function scheduleText(rule, full = false) {
+    const day = rule?.day ? rule.day + '-го числа' : 'в последний день';
+    switch (rule?.mode) {
+      case 'daily': return 'Каждый день';
+      case 'weekly': return 'Еженедельно, ' + weekdays[rule.weekday ?? 0].toLowerCase();
+      case 'monthly': return rule.day ? 'Ежемесячно, ' + day : 'В последний день месяца';
+      case 'quarterly': return (rule.month ?? 3) === 3 && !rule.day ? 'В последний день квартала'
+        : quarterMonths[(rule.month ?? 3) - 1] + ' месяц квартала, ' + day;
+      case 'custom': return full ? rule.dates.map(pretty).join(', ') : 'По выбранным датам';
+      default: return 'Без расписания';
+    }
+  }
+  function scheduleRule(s) {
+    const rule = { mode: s.mode, dates: s.mode === 'custom' ? [...(s.dates || [])].sort() : [] };
+    const read = (key, min, max, fallback) => {
+      const n = s[key] ?? fallback;
+      if (!Number.isInteger(n) || n < min || n > max) throw Error('Проверьте график обновления.');
+      rule[key] = n;
+    };
+    if (s.mode === 'weekly') read('weekday', 0, 6, 0);
+    if (s.mode === 'quarterly') read('month', 1, 3, 3);
+    if (s.mode === 'monthly' || s.mode === 'quarterly') read('day', 0, 31, 0);
+    return rule;
+  }
   function validateSchedule(x, old) {
     const choices = wizardModes(x);
     const mode = x.schedule?.mode || choices[0][0];
     if (!choices.some(([key]) => key === mode)) throw Error('Выберите расписание.');
-    const dates = mode === 'custom' ? [...(x.schedule?.dates || [])].sort() : [];
+    const rule = scheduleRule(x.schedule || {mode});
+    const { dates } = rule;
     if (mode === 'custom' && !dates.length) throw Error('Добавьте хотя бы одну дату.');
     if (new Set(dates).size !== dates.length) throw Error('Удалите повторяющиеся даты.');
     const kept = new Set(old?.status && old.schedule?.mode === 'custom' ? old.schedule.dates : []);
@@ -2084,14 +2131,31 @@
       const issue = fixIssue(x, d);
       if (issue) throw Error(issue);
     }
-    x.schedule = { mode, dates };
+    // Saving a different field must not shift a missed deadline. A newly
+    // configured cadence starts today, never in the middle of past data.
+    if (mode !== 'off') {
+      const same = old?.status && old.schedule && (
+        (mode === 'custom' && old.schedule.mode === 'custom') ||
+        JSON.stringify(scheduleRule(old.schedule)) === JSON.stringify(rule));
+      if (!same) rule.since = date();
+      else if (old.schedule.since) rule.since = old.schedule.since;
+      else if (!old.latestDay) rule.since = old.captureFrom || date();
+    }
+    x.schedule = rule;
   }
   function scheduleUI(x) {
-    const reminder = localFields(x).length > 0;
     const modes = wizardModes(x);
     const schedule = x.schedule || { mode: modes[0][0], dates: [] };
     const custom = schedule.mode === 'custom';
     const dates = schedule.dates || [];
+    const repeat = schedule.mode === 'weekly'
+      ? field('День недели', sel('fix-weekday', [1,2,3,4,5,6,0].map(n => [n,weekdays[n]]), schedule.weekday ?? 0))
+      : ['monthly','quarterly'].includes(schedule.mode) && box(
+          schedule.mode === 'quarterly' && field('Месяц квартала',
+            sel('fix-month', quarterMonths.map((label,i) => [i+1,label]), schedule.month ?? 3)),
+          field('Число месяца', sel('fix-day', [[0,'Последний день'],
+            ...Array.from({ length: 31 }, (_,i) => [i+1, String(i+1)])], schedule.day ?? 0)),
+        );
     const add =
       custom &&
       '<div class="rr-fix-add">' +
@@ -2101,7 +2165,7 @@
           'type="date" aria-label="Дата" min="' +
             e(fixStart(x)) +
             '"' +
-            (x.publishTo || x.end ? ' max="' + e(x.publishTo || x.end) + '"' : ''),
+            (scheduleEnd(x) ? ' max="' + e(scheduleEnd(x)) + '"' : ''),
         ) +
         btn('fix-add', '＋ Добавить') +
         '<small class="bad" role="alert"></small></div>';
@@ -2126,8 +2190,7 @@
         '</div>';
     return (
       '<div class="rr-fix-card">' +
-      box(field(reminder ? 'Напоминания и фиксация результатов' : 'Фиксация результатов',
-        sel('fix-mode', modes, schedule.mode)), add, list) +
+      box(field('График обновления', sel('fix-mode', modes, schedule.mode)), repeat, add, list) +
       '</div>'
     );
   }
@@ -2137,9 +2200,11 @@
   }
   function scheduleInput(k, v, el) {
     if (k === 'fix-mode') {
-      edit.schedule = { mode: v, dates: edit.schedule?.dates || [] };
+      edit.schedule = { dates: [], ...edit.schedule, mode: v };
       refreshScheduleUI();
       $('[data-f=fix-mode]')?.focus({ preventScroll: true });
+    } else if (['fix-weekday','fix-day','fix-month'].includes(k)) {
+      edit.schedule[k.slice(4)] = Number(v);
     } else if (k === 'fix-date') {
       el.removeAttribute('aria-invalid');
       $('.rr-fix-add [role=alert]').textContent = '';
@@ -4190,6 +4255,76 @@
       </div></section></div>`;
   }
 
+  let agenda = null;
+  const agendaStatuses = [
+    ['', 'Все сроки'], ['late', 'Просрочено'], ['today', 'Сегодня'], ['upcoming', 'Предстоящие'],
+    ['off', 'Без расписания'], ['paused', 'На паузе'], ['done', 'Нет следующих дат'],
+  ];
+  function agendaItem(x) {
+    const state = lifecycle(x);
+    const due = updateDeadline(x);
+    const status = state === 2 ? 'paused' : !x.schedule || x.schedule.mode === 'off' ? 'off' :
+      !due ? 'done' : due < date() ? 'late' : due === date() ? 'today' : 'upcoming';
+    return { x, due, status };
+  }
+  function agendaList() {
+    const q = norm(agenda.query);
+    const rows = db.items.filter(x => x.type === 0 && !x._overall && [1,2,4].includes(lifecycle(x))
+      && localFields(x).length && (own(x) || visible(x)) && norm(x.title).includes(q))
+      .map(agendaItem).filter(r => !agenda.status || r.status === agenda.status)
+      .sort((a,b) => (a.due || 'z').localeCompare(b.due || 'z') || a.x.title.localeCompare(b.x.title,'ru'));
+    if (!rows.length) return '<div class="rd-blank">' +
+      (q || agenda.status ? 'Рейтинги не найдены' : 'Нет рейтингов для обновления') + '</div>';
+    const withActions = rows.some(({x}) => own(x) && canManageRatings());
+    const render = ({x, due, status}) => {
+      const editable = own(x) && canManageRatings();
+      const cadence = x.schedule?.mode === 'custom'
+        ? '<details><summary>По выбранным датам</summary>' + e(scheduleText(x.schedule, true)) + '</details>'
+        : e(scheduleText(x.schedule));
+      const badge = status === 'late' ? tag('Просрочено','bad') :
+        status === 'today' ? tag('Сегодня','rd-due-now') : status === 'paused' ? tag('На паузе') :
+        status === 'done' ? 'Нет следующих дат' : '';
+      const tools = editable ? '<div class="rd-agenda-actions">' +
+        (canUpdate(x) ? btn('agenda-entry','Внести данные','',x.id) : '') +
+        '<button type="button" class="bare" data-r="agenda-edit" data-v="' + e(x.id) +
+        '" aria-label="Изменить график «' + e(x.title) + '»">' + rdIcon('edit',16) + '</button></div>' : '';
+      return tr([
+        '<b>' + e(x.title) + '</b>', cadence, e(pretty(x.latestDay)),
+        '<div class="rd-due">' + (due ? pretty(due) : badge ? '' : '—') + badge + '</div>',
+        ...(withActions ? [tools] : []),
+      ]);
+    };
+    return table(['Рейтинг','Периодичность','Данные за','Срок обновления', ...(withActions ? ['Действия'] : [])], rows.map(render));
+  }
+  function agendaDialog() {
+    if (!mayBrowseHistory() || !agenda) return '';
+    agenda.day = date();
+    return '<div class="shade rd-overlay rd-card-shade"><section class="drawer rd-modal rd-list-dialog rd-agenda" role="dialog" aria-modal="true" aria-labelledby="rd-agenda-title">' +
+      '<header class="rd-modal-header"><span class="rd-symbol">' + calendarIcon + '</span>' +
+      '<h2 tabindex="-1" id="rd-agenda-title">График обновления</h2>' +
+      '<button type="button" class="bare" data-r="close" aria-label="Закрыть">' + rdIcon('close',19) + '</button></header>' +
+      '<div class="rd-content"><div id="rerror" role="alert"></div><div class="rd-agenda-filters">' +
+      input('agenda-query', agenda.query, 'type="search" aria-label="Поиск рейтинга" placeholder="Поиск рейтинга"') +
+      sel('agenda-status', agendaStatuses, agenda.status).replace('<select ', '<select aria-label="Срок обновления" ') +
+      '</div><div id="rd-agenda-list">' + agendaList() + '</div></div></section></div>';
+  }
+  function restoreAgenda(state) {
+    agenda = state;
+    panel = 'agenda';
+    id = state.origin;
+    paint();
+  }
+  function focusAgenda() {
+    const content = $('.rd-agenda .rd-content');
+    if (!content || !agenda) return;
+    if (agenda.top) content.scrollTop = agenda.top;
+    const table = content.querySelector('.tbl');
+    if (table) table.scrollTop = agenda.scroll || 0;
+    const target = Array.from(content.querySelectorAll('button[data-v]')).find(el =>
+      el.dataset.r === agenda.action && el.dataset.v === agenda.key);
+    (target || $('#rd-agenda-title'))?.focus({ preventScroll: true });
+  }
+
   function managementMenu() {
     const manage = canManageRatings();
     const weights = canSeeWeights() && configurableSchools().length;
@@ -4202,6 +4337,7 @@
       '<div id="rd-actions" hidden>' +
       (create() ? option('new', 'plus', 'Создать') : '') +
       (manage ? option('rd-list', 'list', 'Список рейтингов') : '') +
+      (mayBrowseHistory() ? btn('agenda', calendarIcon + 'График') : '') +
       (mayBrowseHistory() ? option('show-archive', 'history', 'История рейтингов') : '') +
       (weights
         ? option('weights', 'settings', 'Настройка рейтинга')
@@ -4290,6 +4426,7 @@
     inheritDates(source, updated, writes, day);
     delete updated.epoch;
     updated.status = enable ? 1 : 2;
+    if (enable && updated.schedule && updated.schedule.mode !== 'off') updated.schedule.since = day;
     // Activation is independent of the administrator's inclusion checkbox and stored weight.
     const history = (source.availability || (enable ? [{ day: '', on: false }] : [])).filter(
       (rule) => rule.day < day,
@@ -5080,6 +5217,7 @@
   }
 
   function reset() {
+    agenda = null;
     archive = null;
     r2Revision = null;
     listRemoval = '';
@@ -5100,6 +5238,21 @@
     return native.map((o) => window.AilamPassport?.revision(o) || 0).join('|');
   }
   // A separate IndexedDB database and channel keep scenario edits out of ordinary work.
+  // Only for the first load of a demonstration. Never change a saved schedule.
+  function exampleSchedule(key) {
+    const rules = {
+      attendance: { mode: 'weekly', weekday: 1 },
+      orders: { mode: 'monthly', day: 0 },
+      marks: { mode: 'weekly', weekday: 5 },
+      frequency: { mode: 'weekly', weekday: 5 },
+      delay: { mode: 'daily' },
+      progress: { mode: 'quarterly', month: 3, day: 0 },
+      support: { mode: 'monthly', day: 15 },
+      grade: { mode: 'monthly', day: 0 },
+      olympiad: { mode: 'custom', dates: ['2027-01-15', '2027-03-15', '2027-05-15'] },
+    };
+    return { mode: 'off', dates: [], since: date(), ...rules[key] };
+  }
   function seedSchoolExamples(book, store) {
     if (book.regionSeed) return false;
     const { catalog, dates, schoolNo, enrollment, values } = window.AilamRatingExamples;
@@ -5121,7 +5274,7 @@
         id: 'example-' + def.id, owner: owner.id, org: owner.org, title: def.title,
         desc: 'Учебный пример. ' + def.usage, type: 0, status: 1, people: copy(roster),
         period: 'Учебный год', start: '2026-09-01', end: '2027-05-31', publishFrom: '', publishTo: '',
-        captureFrom: dates[0], schedule: { mode: 'off', dates: [] }, subject: '', dynamic: false,
+        captureFrom: dates[0], schedule: exampleSchedule(def.id), subject: '', dynamic: false,
         vis: 'Все участники', miss: 'Без места', tie: 'Одинаковое место', ms, source: 'Учебные данные',
         includeOverall: def.weight > 0, placeMode: true, nextMethod: false, history: [], epochs: [], frames: [],
         standard: def.threshold == null ? null : { id: ms[0].id, value: def.threshold },
@@ -5308,7 +5461,7 @@
         publishFrom: '',
         publishTo: '',
         captureFrom: dates[0],
-        schedule: { mode: 'off', dates: [] },
+        schedule: exampleSchedule(sample.id.slice('demo30-'.length)),
         subject: '',
         status: 1,
         vis: 'Все участники',
@@ -5809,12 +5962,18 @@
     } finally {
       busy = false;
     }
+    const backToAgenda = listEditing === 'agenda' && agenda;
     const backToList = listEditing || x.status === 2;
     const previous = rdReturn;
     reset();
     if (!old?.status && canUpdate(x)) {
       id = x.id;
       return selectUpdate(x.id);
+    }
+    if (backToAgenda) {
+      restoreAgenda(backToAgenda);
+      toast('Настройки сохранены');
+      return;
     }
     if (backToList) {
       id = previous && previous !== x.id ? previous : overallId;
@@ -5839,6 +5998,10 @@
     refreshTimer = setTimeout(autoUpdate, 100);
   }
   async function autoUpdate() {
+    if (panel === 'agenda' && agenda && agenda.day !== date() && $('#rd-agenda-list')) {
+      agenda.day = date();
+      $('#rd-agenda-list').innerHTML = agendaList();
+    }
     if (!db || busy || edit || panel || !document.querySelector('#rr') || changed) return;
     let today = date();
     if (lastViewDay !== today) {
@@ -7723,8 +7886,6 @@
 
   function wizardReview(x) {
     const plan = allocation(x);
-    const sched = wizardModes(x).find(([key]) => key === x.schedule.mode)?.[1];
-    const label = 'Фиксация результатов';
     return box(
       '<div class="wz-summary">' +
         box(
@@ -7758,10 +7919,7 @@
       pair('Норматив', '<b>' + e(normText(x)) + '</b>'),
       pair('Срок действия данных','<b>' + e(ageLimitLabel(x)) + '</b>'),
       x.includeOverall && sm('Если нет данных или норматив не выполнен, в общем расчёте учитывается ' + (x.people.length + 1) + '-е место.'),
-      pair(
-        '<span>' + label + '</span>',
-        '<b>' + (x.schedule.mode === 'custom' ? x.schedule.dates.map(pretty).join(', ') : e(sched)) + '</b>',
-      ),
+      pair('График обновления', '<b>' + e(scheduleText(x.schedule, true)) + '</b>'),
       !localFields(x).length && results(x, true),
     );
   }
@@ -8432,6 +8590,7 @@
       t = 'Файлы рейтингов';
       v = panel === 'rf-files' ? fileLibrary() : filePreview;
     }
+    if (panel === 'agenda') return agendaDialog();
     if (panel === 'rd-list') return ratingListDialog();
     if (panel === 'archive' || panel === 'archive-detail') return archiveDialog();
     if (panel === 'weights') {
@@ -8734,6 +8893,7 @@
           {duration:185, easing:'ease-out'});
       }
       if (panel === 'rd-list') focusRatingList(focus?.r, focus?.v, listTop);
+      if (panel === 'agenda') focusAgenda();
       if (keep && oldBoard.dataset.view === $('.rd-board')?.dataset.view) {
         const currentTable = $('.rd-table .tbl');
         if (currentTable) {
@@ -9011,6 +9171,26 @@
         return fileAction(a, v);
       case 'manage':
         return toggleManagement();
+      case 'agenda':
+        if (!mayBrowseHistory() || edit || panel) return;
+        return restoreAgenda({ query: '', status: '', origin: id });
+      case 'agenda-entry':
+      case 'agenda-edit': {
+        if (panel !== 'agenda' || !agenda || !mayBrowseHistory() || !canManageRatings()) return;
+        const target = db.items.find(r => r.id === v && r.type === 0 && own(r) && localFields(r).length);
+        if (!target || ![1,2,4].includes(lifecycle(target))) return;
+        Object.assign(agenda, { key: v, action: a, top: $('.rd-agenda .rd-content')?.scrollTop || 0,
+          scroll: $('#rd-agenda-list .tbl')?.scrollTop || 0 });
+        if (a === 'agenda-entry') return canUpdate(target) && selectUpdate(v);
+        listEditing = 'agenda';
+        id = v;
+        edit = copy(target);
+        startWizard(5, true);
+        panel = null;
+        paint();
+        $('[data-f=fix-mode]')?.focus();
+        return;
+      }
       case 'show-archive':
         return openArchive(v || '');
       case 'archive-detail':
@@ -9054,7 +9234,7 @@
         return selectUpdate(v);
       case 'rd-target': {
         if (panel !== 'rd-list' || !manageable('rd-edit').some((r) => r.id === v)) return;
-        listEditing = true;
+        listEditing = 'rd-list';
         listRemoval = '';
         rdReturn = id;
         id = v;
@@ -9123,6 +9303,10 @@
       case 'cancel':
         if (await confirmAction('Выйти без сохранения изменений?')) {
           edit = panel = null;
+          if (listEditing === 'agenda') {
+            listEditing = false;
+            return restoreAgenda(agenda);
+          }
           if (listEditing) {
             listEditing = false;
             panel = 'rd-list';
@@ -9135,6 +9319,13 @@
         }
         break;
       case 'close':
+        if (panel === 'agenda') {
+          agenda = panel = null;
+          paint();
+          $('[data-r="manage"]')?.focus({ preventScroll: true });
+          scheduleRefresh();
+          return;
+        }
         if (panel === 'rd-list') {
           if (listRemoval) {
             const key = listRemoval;
@@ -9503,7 +9694,7 @@
         if (
           first &&
           ((ev.shiftKey &&
-            (ev.target === first || ev.target.id === 'r2-history-heading' || ev.target.id === 'rd-list-title')) ||
+            (ev.target === first || ev.target.id === 'r2-history-heading' || ev.target.id === 'rd-list-title' || ev.target.id === 'rd-agenda-title')) ||
             (!ev.shiftKey && ev.target === last))
         ) {
           ev.preventDefault();
@@ -9530,6 +9721,11 @@
     if (!k || !el.closest('#rr') || busy) return;
     let v = el.type === 'checkbox' ? el.checked : el.value;
     try {
+      if (panel === 'agenda' && ['agenda-query','agenda-status'].includes(k)) {
+        agenda[k.slice(7)] = v;
+        $('#rd-agenda-list').innerHTML = agendaList();
+        return;
+      }
       if (panel === 'archive' && ['archive-rating','archive-kind','archive-from','archive-to'].includes(k)) {
         archive[k.slice(8)] = v;
         $('#archive-table').innerHTML = historyList();

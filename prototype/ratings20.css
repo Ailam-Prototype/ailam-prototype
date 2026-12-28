@@ -1513,3 +1513,47 @@ dialog.rr.r2-confirm::backdrop { background: #10213063 }
   .rr .r2-lab summary b { margin-left:0 }
   .rr .r2-lab summary span { width:100% }
 }
+
+/* График обновления */
+.rr .wz .grid2:has(> .rr-fix-card) { align-items: start }
+.rr .drawer.rd-agenda { width: min(1050px, 100%) }
+.rr #rd-agenda-title { margin: 0; outline: 0 }
+.rr .rd-agenda-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(190px, 25%);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.rr .rd-agenda-filters :is(input, select) { width: 100%; min-width: 0 }
+.rr .rd-agenda .tbl { border-radius: 12px; max-height: 57dvh }
+.rr .rd-agenda :is(td, th) { padding: 11px 12px }
+.rr .rd-agenda tr:last-child td { border-bottom: 0 }
+.rr .rd-agenda td:nth-child(-n+2) { white-space: normal; overflow-wrap: anywhere }
+.rr .rd-agenda td:first-child { width: 30% }
+.rr .rd-agenda td:first-child b { font-weight: 600 }
+.rr .rd-agenda td:nth-child(2) { width: 23% }
+.rr .rd-agenda summary { cursor: pointer }
+.rr .rd-agenda-actions, .rr .rd-due { display: flex; align-items: center; gap: 8px }
+.rr .rd-due { flex-wrap: wrap; gap: 4px 8px }
+.rr .rd-due .badge { padding: 3px 8px }
+.rr .rd-due .bad { background: #ffefee; color: #b42c25 }
+.rr .rd-due-now { background: #fff2c9; color: #755000 }
+.rr .rd-agenda-actions { justify-content: flex-end; gap: 4px }
+.rr .rd-agenda-actions button { min-height: 34px; font-size: 13px; padding: 6px 10px; border-radius: 8px }
+.rr .rd-agenda-actions .bare { padding: 6px 8px; color: #555d68 }
+@media (max-width: 820px) {
+  .rr .rd-agenda .tbl { border: 0; border-radius: 0; max-height: none }
+  .rr .rd-agenda :is(table, tbody) { display: block }
+  .rr .rd-agenda thead { display: none }
+  .rr .rd-agenda tr { display: grid; gap: 7px; padding: 14px 0; border-top: 1px solid var(--edge) }
+  .rr .rd-agenda tr td:nth-child(n) { width: auto; height: auto; padding: 0; border: 0; white-space: normal }
+  .rr .rd-agenda td:nth-child(3), .rr .rd-agenda td:nth-child(4) { display: flex; align-items: center; gap: 10px; justify-content: space-between }
+  .rr .rd-agenda td:nth-child(3)::before { content: 'Данные за'; color: var(--mute) }
+  .rr .rd-agenda td:nth-child(4)::before { content: 'Срок обновления'; color: var(--mute) }
+  .rr .rd-due { justify-content: flex-end }
+  .rr .rd-agenda-actions { justify-content: space-between; margin-top: 4px }
+}
+@media (max-width: 540px) {
+  .rr .rd-agenda-filters { grid-template-columns: 1fr; gap: 8px }
+  .rr .rd-agenda .rd-content { padding: 12px 16px }
+}
