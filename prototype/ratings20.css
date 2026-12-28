@@ -48,14 +48,6 @@
   color: #684f12;
   font-size: 13px;
 }
-.rr .rd-tools .r2period-long select {
-  width: 255px;
-}
-@container (max-width:670px) {
-  .rr .rd-tools .r2period-long select {
-    width: 100%;
-  }
-}
 .rr .rd-board > .rd-only {
   justify-self: start;
 }
@@ -465,7 +457,7 @@
 @container (min-width:1001px) and (max-width:1180px) {
   .rr .rd-tools {padding-inline: 15px;gap: 8px}
   .rr .rd-tools > .flex:first-child {gap: 8px}
-  .rr .rd-tools .rd-period:not(.r2period-long) select {width: 220px}
+  .rr .rd-tools .rd-period select {width: 220px}
   .rr .rd-tools > .flex:last-child button {padding-inline: 10px}
 }
 @container (max-width:520px) {

@@ -920,8 +920,7 @@
     const scope = (live.epochs || []).map((meta) => visible(dateMeta(live, meta)));
     return (live.frames || []).filter((f) => scope[f.epoch]);
   }
-  let windowDates = null,
-    updateSession = null;
+  let updateSession = null;
   const localFields = (x) => x.ms.filter((m) => m.key !== 'orders');
   const canUpdate = (x) =>
     !!x && admin() && own(x) && x.type === 0 && lifecycle(x) === 1 && localFields(x).length > 0;
@@ -958,26 +957,6 @@
         x.frames[i] = { ...x.frames[i], epoch: f.epoch, key: f.key };
     }
     x.latestDay = entryFrames(x).at(-1).day;
-  }
-  function datePanel() {
-    const to = windowDates?.to || (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(asofDay) ? asofDay : date());
-    const from = windowDates?.from || to.slice(0, 8) + '01';
-    return box(
-      grid(
-        field('С', input('rangeFrom', from, 'type="date" max="' + date() + '"')),
-        field('По', input('rangeTo', to, 'type="date" max="' + date() + '"')),
-      ),
-      pair(btn('asof-live', 'Сегодня'), btn('range-show', 'Показать', 'primary')),
-    );
-  }
-  function showWindow(from, to) {
-    if (!validDay(from) || !validDay(to) || from > to || to > date())
-      throw Error('Проверьте начало и конец периода. Будущие даты недоступны.');
-    windowDates = { from, to };
-    asofDay = to;
-    dateView = null;
-    panel = pid = null;
-    paint();
   }
   // The cut-off selected by the viewer and the day of observation are distinct.
   function r2Automatic(x) {
@@ -1108,34 +1087,32 @@
     x.values = values;
     return fullCohort(x);
   }
-  function rangeView(live, frames) {
-    const today = date(),
-      window = windowDates,
-      monthly = !window && asofDay.length === 7;
-    const month = monthly ? asofDay : null;
-    const monthEnd = month
-      ? new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).toISOString().slice(0, 10)
-      : '';
-    const from = window?.from || (month ? month + '-01' : asofDay);
-    const to = window?.to || monthEnd || asofDay;
-    const current =
-      !to || (to >= today && from <= today && lifecycle(live) === 1 && (live._overall || r2Automatic(live)));
-    const state = (dateView = { live, actor: me().id, day: asofDay, today, frames, result: null });
-    const closing = to && from <= today ? frames.findLast((f) => f.day <= to) : null;
-    const single = !from || from === to;
+  // The version menu follows published entries. A date entered manually can
+  // also resolve to a scheduled or settings snapshot in the full timeline.
+  function updateFrames(live) {
+    if (live._overall) return r2Frames(live).filter(f => f.parts.length);
+    const dated = new Map();
+    for (const f of accessibleFrames(live)) {
+      if (f.day <= date() && !f.noData && (f.kind === 'entry' || r2Automatic(live) && f.kind !== 'no-orders'))
+        dated.set(f.day, f);
+    }
+    return [...dated.values()].sort((a,b) => a.day.localeCompare(b.day));
+  }
+  function dayView(live, frames) {
+    const today = date(), to = asofDay;
+    const state = (dateView = { live, actor: me().id, day: to, today, frames, result: null });
+    const closing = !to ? null : versionSelected
+      ? updateFrames(live).find(f => f.day === to)
+      : frames.findLast(f => f.day <= to);
     const load = async () => {
-      const x = current ? await r2ReadCurrent(live, frames) : closing ? await readFrame(live, closing) : null;
+      const x = !to ? await r2ReadCurrent(live, frames) : closing ? await readFrame(live, closing) : null;
       if (!x || (to && (x._empty || (x._overall && !x.ms.length)))) {
         return { ...live, _frame: { day: to, kind: 'missing' }, _rows: [], _base: null, latestDay: '', day: '' };
       }
       const d = r2Day(x);
       x.day = x.latestDay = d;
-      if (to && !x._frame) x._frame = { day: d, kind: 'live' };
-      const start = single ? frames.findLast((f) => f.day < d) : frames.findLast((f) => f.day <= from);
-      if (start) {
-        if (start.day === d) x._unchanged = true;
-        else r2Attach(x, await readFrame(live, start));
-      } else if (!single && d) x._noStart = true;
+      const start = frames.findLast(f => f.day < d);
+      if (start) r2Attach(x, await readFrame(live, start));
       return x;
     };
     load()
@@ -1786,7 +1763,7 @@
     if (s.agenda) restoreAgenda(s.agenda);
     else {
       id = y.id;
-      if (s.day !== y.latestDay) showWindow(s.day, s.day);
+      if (s.day !== y.latestDay) chooseDate(s.day, true);
       else paint();
     }
     toast('Опубликовано за ' + pretty(s.day));
@@ -1932,9 +1909,7 @@
   }
   function versionsPanel(x) {
     if (!x || !visible(x)) return '';
-    const frames = accessibleFrames(x)
-      .filter((f) => f.kind === 'entry')
-      .reverse();
+    const frames = updateFrames(x).reverse();
     const owner = canUpdate(x);
     const last = owner && lastUpdate(x);
     const catalog = new Map(
@@ -2047,10 +2022,11 @@
     if (panel === 'rd-list') focusRatingList('rd-entry', s.base.id, s.listTop);
   }
   let asofDay = '',
+    versionSelected = false,
     dateView = null;
   function clearDay() {
     sorts = {};
-    windowDates = null;
+    versionSelected = false;
     asofDay = '';
     dateView = null;
   }
@@ -2063,7 +2039,7 @@
       dateView.today === date()
     )
       return dateView.result;
-    return rangeView(live, r2Frames(live));
+    return dayView(live, r2Frames(live));
   }
 
   const fixModes = [
@@ -2238,170 +2214,32 @@
 
   const calendarIcon =
     '<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2M8 17h2"/></svg>';
-  const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  function monthlyFrames(frames) {
-    const last = new Map();
-    for (const f of frames) last.set(f.day.slice(0, 7), f);
-    return [...last.values()];
-  }
-  const monthKey = (day) => day.slice(0, 7);
-  function monthText(day) {
-    const name = monthName.format(new Date(day.slice(0, 7) + '-01T00:00:00Z')).replace(/\s*г\.$/, '');
-    return name.charAt(0).toUpperCase() + name.slice(1);
-  }
-  function schoolMonths(frames) {
-    const framesByMonth = new Map(monthlyFrames(frames).map((f) => [monthKey(f.day), f.day]));
-    const year = date().slice(0, 4);
-    const older = [...framesByMonth]
-      .filter(([key]) => key.slice(0, 4) !== year)
-      .sort(([a], [b]) => b.localeCompare(a));
-    return Array.from({ length: 12 }, (_, i) => {
-      const month = year + '-' + String(i + 1).padStart(2, '0');
-      return [month, framesByMonth.get(month)];
-    }).concat(older);
-  }
-  function schoolPeriodSelect(x) {
+  function ratingDateSelect(x) {
     if (!x.status) return '';
-    const live = get(),
-      frames = r2Frames(live);
-    const versions = frames.slice().reverse();
-    const selected = windowDates ? '' : monthKey(asofDay || '');
-    const current = [3, 5].includes(lifecycle(x))
-      ? 'Итоговый рейтинг'
-      : lifecycle(x) === 2
-        ? 'До паузы'
-        : 'Актуальное состояние';
-    const options = schoolMonths(frames)
-      .map(([m]) => {
-        const day = frames.findLast((f) => monthKey(f.day) <= m)?.day;
-        const title =
-          m > monthKey(date()) ? 'Будущий период' : day ? 'Данные на ' + pretty(day) : 'Нет сохранённых данных';
-        return (
-          '<option value="' +
-          m +
-          '"' +
-          (selected === m ? ' selected' : '') +
-          (m > monthKey(date()) ? ' disabled' : '') +
-          ' title="' +
-          e(title) +
-          '">' +
-          e(m.slice(0, 4) === date().slice(0, 4) ? monthText(m).split(' ')[0] : monthText(m)) +
-          '</option>'
-        );
-      })
-      .join('');
-    const exact =
-      windowDates && windowDates.from === windowDates.to && versions.some((f) => f.day === windowDates.to);
-    return (
-      '<label class="rd-period' +
-      (windowDates && windowDates.from !== windowDates.to ? ' r2period-long' : '') +
-      '">' +
-      calendarIcon +
-      '<select aria-label="Период рейтинга" data-f="rd-month"><option value="">' +
-      e(current) +
-      '</option>' +
-      (windowDates && !exact
-        ? '<option selected value="chosen">' +
-          pretty(windowDates.from) +
-          (windowDates.to !== windowDates.from ? ' – ' + pretty(windowDates.to) : '') +
-          '</option>'
-        : '') +
-      '<option value="one-day">Выбрать дату…</option><option value="range">Диапазон дат…</option>' +
-      (versions.length
-        ? '<optgroup label="Версии">' +
-          versions
-            .map(
-              (f) =>
-                '<option value="' +
-                f.day +
-                '"' +
-                (exact && f.day === windowDates.to ? ' selected' : '') +
-                '>' +
-                pretty(f.day) +
-                '</option>',
-            )
-            .join('') +
-          '</optgroup>'
-        : '') +
-      options +
-      '</select></label>'
-    );
+    const versions = updateFrames(get()).reverse();
+    const picked = asofDay && !versionSelected;
+    return '<label class="rd-period">' + calendarIcon +
+      '<select aria-label="Дата рейтинга" data-f="rd-month">' +
+      '<option value="">Сегодня</option>' +
+      (picked ? '<option value="chosen" selected hidden>' + pretty(asofDay) + '</option>' : '') +
+      '<option value="one-day">Выбрать дату…</option>' +
+      (versions.length ? '<optgroup label="Версии">' +
+        versions.map(({day}) => '<option value="' + e(day) + '"' +
+          (versionSelected && asofDay === day ? ' selected' : '') + '>' + e(pretty(day)) + '</option>').join('') +
+        '</optgroup>' : '') +
+      '</select></label>';
   }
-  function dateControl(x) {
-    if (!x.status) return '';
-    const day = x._frame?.day,
-      expanded = panel === 'asof',
-      months = monthlyFrames(dateView?.frames || []).reverse();
-    const todayLabel = 'Сегодня, ' + pretty(date());
-    const name = day
-      ? monthText(day)
-      : [3, 5].includes(lifecycle(x))
-        ? 'Итоговый рейтинг'
-        : lifecycle(x) === 2
-          ? 'До паузы'
-          : todayLabel;
-    const trigger =
-      '<button type="button" class="rr-date-trigger ' +
-      (day || expanded ? 'chosen' : '') +
-      '" data-r="asof" aria-label="Период рейтинга. ' +
-      e(name) +
-      '" aria-expanded="' +
-      expanded +
-      '" aria-haspopup="dialog">' +
-      calendarIcon +
-      e(name) +
-      '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button>';
-    let popup = '';
-    if (expanded) {
-      const current = [3, 5].includes(lifecycle(x))
-        ? 'Итоговый рейтинг'
-        : lifecycle(x) === 2
-          ? 'До паузы'
-          : todayLabel;
-      popup =
-        '<div class="rr-date-scrim" data-r="close"></div><div class="rr-date-menu" role="dialog" aria-label="Период рейтинга">' +
-        pair('<b>Период рейтинга</b>', btn('close', '×', 'bare rr-date-x')) +
-        btn(
-          'asof-live',
-          calendarIcon + current + (!day ? '<span>✓</span>' : ''),
-          'rr-date-item' + (!day ? ' chosen' : ''),
-        ) +
-        (months.length
-          ? '<div class="rr-date-list">' +
-            months
-              .map((f) => {
-                const selected = day === f.day;
-                return btn(
-                  'asof-pick',
-                  'range-show',
-                  '<b>' + e(monthText(f.day)) + '</b>' + sm(pretty(f.day)) + (selected ? '<span>✓</span>' : ''),
-                  'rr-date-item' + (selected ? ' chosen' : ''),
-                  f.day,
-                );
-              })
-              .join('') +
-            '</div>'
-          : sm('Нет фиксаций')) +
-        '</div>';
-    }
-    return '<div class="rr-date-wrap">' + trigger + popup + '</div>';
-  }
-
   function comparisonLabel(x) {
     if (x._base) return 'Изменение места с ' + pretty(x._base._frame.day);
     return 'Нет предыдущей фиксации для сравнения';
   }
-  function chooseDate(day) {
+  function chooseDate(day, version = false) {
     const x = get();
     if (!x) return;
-    if (day && day.length === 7) {
-      if (!schoolMonths(r2Frames(x)).some(([m]) => m === day)) throw Error('Этот месяц недоступен.');
-    } else if (day) {
-      if (!r2Frames(x).some((f) => f.day === day)) throw Error('Эта дата недоступна.');
-      return showWindow(day, day);
-    }
-    windowDates = null;
-    asofDay = day;
+    if (day && (!validDay(day) || day > date())) throw Error('Выберите дату не позднее сегодняшней.');
+    if (version && !updateFrames(x).some(f => f.day === day)) throw Error('Эта версия недоступна.');
+    asofDay = !version && day === date() ? '' : day;
+    versionSelected = version;
     dateView = null;
     panel = pid = null;
     paint();
@@ -2414,7 +2252,6 @@
       if (f.kind !== 'missing') notes.push('Только просмотр');
     }
     if (x._unchanged) notes.push('За период нет новых версий');
-    if (x._noStart) notes.push('Нет версии на начало периода');
     if (x._comparison?.reason) notes.push(x._comparison.reason);
     if (!notes.length) return '';
     const text = '<span>' + e(notes.join(' · ')) + '</span>';
@@ -3171,13 +3008,13 @@
     const target =
       key === overallId ? overallLive() : db.items.find((t) => t.id === key && visible(t) && lifecycle(t) !== 2);
     if (!target) return;
-    const selectedDay = asofDay,
-      selectedRange = windowDates;
+    const selectedDay = asofDay, keepVersion = versionSelected;
     scheduleRefresh();
     clearDay();
-    if (selectedDay && target.type === 0 && target.status) {
+    if (selectedDay && target.type === 0 && target.status &&
+        (!keepVersion || updateFrames(target).some(f => f.day === selectedDay))) {
       asofDay = selectedDay;
-      windowDates = selectedRange;
+      versionSelected = keepVersion;
     }
     rdInList = false;
     rdReturn = null;
@@ -3716,8 +3553,9 @@
         pretty(x._frame?.day || x.day || date()),
         x._compareDay ? pretty(x._compareDay) : '',
         s.uo,
-        windowDates ? pretty(windowDates.from) : '',
-        windowDates ? pretty(windowDates.to) : '',
+        // Preserve the established spreadsheet columns for a single day.
+        asofDay ? pretty(asofDay) : '',
+        asofDay ? pretty(asofDay) : '',
         ...x.ms.map((m, i) => (p.vals[i] == null ? '' : pretty(sourceDate(x, p, m) || x.day || date()))),
         ...(x._reserved || []).flatMap((r) => [r.share, 0, r.paused ? 'На паузе' : 'До первых данных']),
       ];
@@ -4519,7 +4357,7 @@
     const controls = row(
       '<h2>Таблица рейтинга</h2>',
       selectRating,
-      schoolPeriodSelect(x),
+      ratingDateSelect(x),
       ratings.some((t) => favorites.has(t.id)) && btn('rd-favorites', '★ Избранное'),
     );
     const toolbar =
@@ -8182,7 +8020,7 @@
     return box(
       !preview &&
         pair(
-          row(btn('home', '← Реестр', 'bare'), x._frame ? '' : status(x), dateControl(x)),
+          row(btn('home', '← Реестр', 'bare'), x._frame ? '' : status(x), ratingDateSelect(x)),
           row(star(x), !student() && can('export') && btn('export', '↓ Excel'), writable && btn('actions', '•••')),
         ),
       !preview &&
@@ -8617,13 +8455,9 @@
     if (panel === 'r2-date') {
       t = 'Состояние на дату';
       v = box(
-        field('Дата', input('oneDay', windowDates?.to || date(), 'type="date" max="' + date() + '" required')),
+        field('Дата', input('oneDay', asofDay || date(), 'type="date" max="' + date() + '" required')),
         pair(btn('asof-live', 'Сегодня'), btn('r2-show-date', 'Показать', 'primary')),
       );
-    }
-    if (panel === 'range') {
-      t = 'Период рейтинга';
-      v = datePanel();
     }
     if (panel === 'update' || panel === 'update-review') {
       t = panel === 'update' ? (updateSession.base.latestDay ? 'Обновить показатели' : 'Внести данные') : 'Проверка данных';
@@ -8859,7 +8693,7 @@
             ? rdDashboard(x)
             : results(x)
           : home()) +
-      (panel && panel !== 'asof' ? drawer(x) : '') +
+      (panel ? drawer(x) : '') +
       '</div>'
     );
   }
@@ -8949,10 +8783,7 @@
       ![
         'home',
         'fav',
-        'asof',
         'asof-live',
-        'asof-pick',
-        'range-show',
         'r2-show-date',
         'rd-favorites',
         'rd-filters',
@@ -9033,11 +8864,6 @@
       case 'weights-equal':
         if (panel === 'weights' && canSetWeights()) weightsEqual();
         return;
-      case 'asof':
-        panel = panel === 'asof' ? null : 'asof';
-        break;
-      case 'asof-pick':
-        return chooseDate(v);
       case 'asof-live':
         return chooseDate('');
       case 'rd-tab':
@@ -9049,17 +8875,16 @@
         return;
       case 'r2-show-date': {
         const d = $('[data-f=oneDay]').value;
-        return showWindow(d, d);
+        if (!d) throw Error('Выберите дату.');
+        return chooseDate(d);
       }
-      case 'range-show':
-        return showWindow($('[data-f=rangeFrom]').value, $('[data-f=rangeTo]').value);
       case 'update':
         return selectUpdate(get()?.id);
       case 'entry-show': {
         const key = updateSession?.base.id || get()?.id;
         updateSession = null;
         rdOpen(key);
-        return showWindow(v, v);
+        return chooseDate(v, true);
       }
       case 'r2-correct':
         return selectUpdate(get()?.id, null, v);
@@ -9792,14 +9617,7 @@
           paint();
           return;
         }
-        if (v === 'range') {
-          panel = 'range';
-          paint();
-          return;
-        }
-        if (v === 'chosen') return;
-        if (v.length === 10) return showWindow(v, v);
-        chooseDate(v);
+        if (v !== 'chosen') chooseDate(v, !!v);
         return;
       }
       if (!panel && !edit && k === 'rd-rating') {
