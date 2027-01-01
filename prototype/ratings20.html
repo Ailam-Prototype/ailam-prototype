@@ -2,7 +2,7 @@
 h=h.replace('<head>', '<head>'+scriptTag('history-atlas.js?v=2')+scriptTag('history-practice.js?v=2')+scriptTag('pupil-lessons.js?v=3'));
 if(new URL(location.href).searchParams.get('ratings')==='1.4'){
  h=h.replace('</head>','<link rel="stylesheet" href="ratings14.css?v=16"><link rel="stylesheet" href="ratings20.css?v=24"></head>')
-    .replace(anchor,scriptTag('vendor/xlsx.full.min.js?v=0.20.3')+scriptTag('registry20.js?v=2')+scriptTag('assignments20.js?v=1')+(new URL(location.href).searchParams.get('sample')==='region'?scriptTag('ratings20.examples.js?v=1'):'')+scriptTag('ratings20.js?v=28')+anchor);
+    .replace(anchor,scriptTag('vendor/xlsx.full.min.js?v=0.20.3')+scriptTag('registry20.js?v=2')+scriptTag('assignments20.js?v=1')+(new URL(location.href).searchParams.get('sample')==='region'?scriptTag('ratings20.examples.js?v=1'):'')+scriptTag('ratings20.js?v=30')+anchor);
 }
 if(new URL(location.href).searchParams.get('theme')==='ali'){
  h=h.replace('<html lang="ru">','<html lang="ru" data-ailam-theme="ali">')
@@ -22,6 +22,6 @@ if(new URL(location.href).searchParams.get('release')==='1.5'){
     .replace("['classes','Классы и группы'],['lms-schedule'","['lms-schedule'")
     .replace("['periods','Учебные периоды'],['directories','Справочники']","['periods','Учебный календарь и периоды'],['directories','Справочник предметов'],['classes','Классы и группы']")
     .replace("['Учебно-методическое планирование','document'","['Учебно-методическое планирование и организация обучения','document'")
-    .replace('ratings20.js?v=28','ratings20.js?v=29');
+    .replace('ratings20.js?v=30','ratings20.js?v=31');
 }
 document.open();document.write(h);document.close()}catch(e){document.body.textContent='Не удалось открыть модуль: '+e.message}})()</script></body></html>

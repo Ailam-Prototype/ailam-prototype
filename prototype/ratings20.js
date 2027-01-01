@@ -1170,7 +1170,7 @@
       '<div class="rd-board">' +
       pair(
         '<div><h1>Рейтинги</h1>' + sm(D.orgs[me().org]?.name || 'Школы') + '</div>',
-        create() && managementMenu(),
+        managementMenu(),
       ) +
       '<div class="rd-only">' +
       rdIcon('school') +
@@ -2361,8 +2361,8 @@
     const weights = allocation(x)?.weights || weightBook(date());
     return impactPanel(overallImpact(candidate, weights));
   }
-  const canSetWeights = () => me().id === 'rankadmin' && can('edit');
-  const canSeeWeights = () => leader() && !schools.includes(me().org);
+  const canViewRules = () => can('view') && !student();
+  const canSetWeights = () => me().id === 'rankadmin' && can('edit') && canViewRules();
   const weightBook = (day) => (db.schoolWeights || []).findLast((entry) => entry.day <= day)?.values || {};
   function weightedSchools(ratings, day, saved = weightBook(day)) {
     return ratings.map((r) => ({ id: r.id, title: r.title, weight: saved[r.id] ?? 1 }));
@@ -3902,7 +3902,6 @@
     close: 'Фиксация', demo: 'Начальная версия', data: 'Обновление данных',
   };
   let archive = null;
-  const mayBrowseHistory = () => can('view') && (canManageRatings() || canSeeWeights());
   function historyItems() {
     const records = [...db.items, ...(db.retired || [])].filter((r) =>
       r.type === 0 && (own(r) || visible(r)));
@@ -3946,7 +3945,7 @@
     return { all, sources };
   }
   function openArchive(rating) {
-    if (!mayBrowseHistory() || edit || (panel && panel !== 'rd-list')) return;
+    if (!canViewRules() || edit || (panel && panel !== 'rd-list')) return;
     const items = historyItems();
     if (rating && rating !== overallId && !items.sources.has(rating)) return;
     archive = { ...items, rating, from: '', to: '', kind: '', detail: null,
@@ -4027,9 +4026,9 @@
   }
   async function openEdition(i) {
     const state = archive, v = state?.all[i];
-    if (!v || !mayBrowseHistory() || panel !== 'archive') return;
+    if (!v || !canViewRules() || panel !== 'archive') return;
     const x = v.source ? await readFrame(v.source, v.frame) : await readOverallFrame(v.frame);
-    if (panel !== 'archive' || state !== archive || !mayBrowseHistory() || !visible(x)) return;
+    if (panel !== 'archive' || state !== archive || !canViewRules() || !visible(x)) return;
     state.top = $('.r2-archive .rd-content')?.scrollTop || 0;
     state.scroll = $('.r2-archive .tbl')?.scrollTop || 0;
     state.detail = historicalResults(v, x);
@@ -4038,7 +4037,7 @@
     $('#archive-title')?.focus({preventScroll:true});
   }
   function archiveDialog() {
-    if (!archive || !mayBrowseHistory()) return '';
+    if (!archive || !canViewRules()) return '';
     const { sources, all, rating, from, to, kind, detail } = archive;
     const ratings = [['', 'Все рейтинги'], [overallId, overallTitle], ...[...sources.values()].map((r) => [r.id, r.title])];
     const kinds = [...new Set(all.map((v) => v.kind))].map((k) => [k, historyTypes[k] || 'Версия']);
@@ -4099,7 +4098,7 @@
     return table(['Рейтинг','Периодичность','Данные за','Срок обновления', ...(withActions ? ['Действия'] : [])], rows.map(render));
   }
   function agendaDialog() {
-    if (!mayBrowseHistory() || !agenda) return '';
+    if (!canViewRules() || !agenda) return '';
     agenda.day = date();
     return '<div class="shade rd-overlay rd-card-shade"><section class="drawer rd-modal rd-list-dialog rd-agenda" role="dialog" aria-modal="true" aria-labelledby="rd-agenda-title">' +
       '<header class="rd-modal-header"><span class="rd-symbol">' + calendarIcon + '</span>' +
@@ -4128,9 +4127,7 @@
   }
 
   function managementMenu() {
-    const manage = canManageRatings();
-    const weights = canSeeWeights() && configurableSchools().length;
-    if (!manage && !weights && !mayBrowseHistory()) return '';
+    if (!canViewRules()) return '';
     const option = (action, icon, text) => btn(action, rdIcon(icon, 16) + text);
     return (
       '<div class="rd-manage"><button type="button" class="primary" data-r="manage" aria-expanded="false" aria-controls="rd-actions">Управление рейтингами' +
@@ -4138,16 +4135,13 @@
       '</button>' +
       '<div id="rd-actions" hidden>' +
       (create() ? option('new', 'plus', 'Создать') : '') +
-      (manage ? option('rd-list', 'list', 'Список рейтингов') : '') +
-      (mayBrowseHistory() ? btn('agenda', calendarIcon + 'График') : '') +
-      (mayBrowseHistory() ? option('show-archive', 'history', 'История рейтингов') : '') +
-      (weights
+      (canManageRatings() ? option('rd-list', 'list', 'Список рейтингов') : '') +
+      btn('agenda', calendarIcon + 'График') +
+      option('show-archive', 'history', 'История рейтингов') +
+      (configurableSchools().length
         ? option('weights', 'settings', 'Настройка рейтинга')
-        : canSetWeights()
-          ? '<button type="button" disabled title="Нет активных рейтингов с данными">' +
-            rdIcon('settings', 16) +
-            'Настройка рейтинга</button>'
-          : '') +
+        : '<button type="button" disabled title="Нет активных рейтингов с данными">' +
+          rdIcon('settings', 16) + 'Настройка рейтинга</button>') +
       (fileAdmin() ? option('rf-files', 'folder', 'Файлы рейтингов') : '') +
       '</div></div>'
     );
@@ -5461,8 +5455,6 @@
     });
   }
   const isAuthor = (x) => x?.owner === me().id;
-  const leader = () =>
-    admin() || ['minister', 'school-director', 'education-head', 'school-deputy', 'deputy'].includes(me().role);
   function lifecycle(x) {
     if ([0, 3, 5].includes(x.status)) return x.status;
     if (x.publishTo && x.publishTo < date()) return 3;
@@ -7606,7 +7598,7 @@
     const editable = canSetWeights() && canJoinOverall(x) && x.status !== 2;
     if (!editable && !x.includeOverall) return '';
     const plan = allocation(x);
-    const current = !plan && x.includeOverall && canSeeWeights() && settingsRows().find((r) => r.id === x.id);
+    const current = !plan && x.includeOverall && canViewRules() && settingsRows().find((r) => r.id === x.id);
     return pair(editable ? tick('includeOverall','Применяется для расчёта общего рейтинга', x.includeOverall)
       : '<span>Входит в общий рейтинг</span>',
       current && '<span>Вес ' + num(current.weight) + '%' + (current.paused ? ' · На паузе' : '') + '</span>') +
@@ -8373,6 +8365,7 @@
     if (panel === 'rd-list') return ratingListDialog();
     if (panel === 'archive' || panel === 'archive-detail') return archiveDialog();
     if (panel === 'weights') {
+      if (!canViewRules()) return '';
       if (canSetWeights()) return weightsDialog(weightRows);
       t = 'Настройка рейтинга';
       const weights = weightsState(weightRows.map((r) => r.weight));
@@ -8792,7 +8785,7 @@
         rdInList = true;
         break;
       case 'weights':
-        if (!canSeeWeights() || edit || !x) return;
+        if (!canViewRules() || edit) return;
         weightRows = settingsRows();
         if (!weightRows.length) return;
         panel = 'weights';
@@ -8938,11 +8931,11 @@
       case 'manage':
         return toggleManagement();
       case 'agenda':
-        if (!mayBrowseHistory() || edit || panel) return;
+        if (!canViewRules() || edit || panel) return;
         return restoreAgenda({ query: '', status: '', origin: id });
       case 'agenda-entry':
       case 'agenda-edit': {
-        if (panel !== 'agenda' || !agenda || !mayBrowseHistory() || !canManageRatings()) return;
+        if (panel !== 'agenda' || !agenda || !canViewRules() || !canManageRatings()) return;
         const target = db.items.find(r => r.id === v && r.type === 0 && own(r) && localFields(r).length);
         if (!target || ![1,2,4].includes(lifecycle(target))) return;
         Object.assign(agenda, { key: v, action: a, top: $('.rd-agenda .rd-content')?.scrollTop || 0,
